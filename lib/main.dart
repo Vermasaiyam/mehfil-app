@@ -7,13 +7,21 @@ import 'package:provider/provider.dart';
 
 import 'screens/home_screen.dart';
 import 'services/audio_handler.dart';
+import 'services/auth_service.dart';
+import 'services/firebase_service.dart';
+import 'services/library_service.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
+import 'services/stats_service.dart';
+import 'services/sync_service.dart';
 import 'state/player_controller.dart';
 import 'theme.dart';
 
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
+final StatsService statsService = StatsService();
+final AuthService authService = AuthService();
+final SyncService syncService = SyncService(authService, statsService, LibraryService());
 
 Future<void> main() async {
   // Catch anything that escapes so a stray error never becomes a blank screen.
@@ -25,7 +33,11 @@ Future<void> main() async {
       if (kDebugMode) debugPrint('Mehfil error: ${details.exception}');
     };
 
+    // Firebase first, but optional: with no config the whole accounts layer is
+    // a no-op and the app runs exactly as before (guest, local-only).
+    await FirebaseService.init();
     await settings.load();
+    await statsService.load();
     // Integrity check runs in the background; the UI reads the result later and
     // only ever shows a dismissible notice.
     unawaited(SecurityService.check());
@@ -46,15 +58,57 @@ Future<void> main() async {
   });
 }
 
-class MehfilApp extends StatelessWidget {
+class MehfilApp extends StatefulWidget {
   const MehfilApp({super.key});
+
+  @override
+  State<MehfilApp> createState() => _MehfilAppState();
+}
+
+class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
+  late final PlayerController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PlayerController(audioHandler, stats: statsService, sync: syncService);
+    // The library follows a listener between devices: pull the account down and
+    // push this device up on sign-in, reload the UI after a pull, and wipe the
+    // device copy on sign-out.
+    syncService.onLibraryChanged = _controller.reloadLibrary;
+    authService.onSignedIn = () async {
+      await syncService.syncOnSignIn();
+    };
+    authService.onSignedOut = (uid) async {
+      await syncService.clearLocalAfterSignOut(uid);
+    };
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Going to background is the one moment a phone tab is guaranteed to run
+    // code, and the website's one-write-per-session point — push then.
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      unawaited(_controller.pushToAccount());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => PlayerController(audioHandler)),
+        ChangeNotifierProvider.value(value: _controller),
         ChangeNotifierProvider.value(value: settings),
+        ChangeNotifierProvider.value(value: statsService),
+        ChangeNotifierProvider.value(value: authService),
       ],
       child: MaterialApp(
         title: 'Mehfil',

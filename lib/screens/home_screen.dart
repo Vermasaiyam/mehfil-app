@@ -7,6 +7,8 @@ import '../services/audio_handler.dart';
 import '../services/security_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'account_sheet.dart';
+import 'home_intro.dart';
 import 'library_sheet.dart';
 import 'lyrics_sheet.dart';
 import 'settings_sheet.dart';
@@ -40,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             _Header(controller: c, input: _input),
             Expanded(
-              child: hasQueue ? _Queue(controller: c) : const _EmptyHint(),
+              child: hasQueue ? _Queue(controller: c) : const HomeIntro(),
             ),
             if (hasQueue) _NowPlaying(controller: c),
           ],
@@ -72,6 +74,16 @@ class _Header extends StatelessWidget {
               const Text('महफ़िल',
                   style: TextStyle(fontSize: 30, color: Cream.c50, height: 1)),
               const Spacer(),
+              IconButton(
+                tooltip: 'You',
+                onPressed: () => showModalBottomSheet(
+                  context: context,
+                  backgroundColor: Colors.transparent,
+                  isScrollControlled: true,
+                  builder: (_) => const AccountSheet(),
+                ),
+                icon: const Icon(Icons.person_outline, color: Gold.c400),
+              ),
               IconButton(
                 tooltip: 'Text size',
                 onPressed: () => showModalBottomSheet(
@@ -199,24 +211,6 @@ class _SecurityNoticeState extends State<_SecurityNotice> {
             child: Icon(Icons.close, color: Cream.c600, size: 16),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _EmptyHint extends StatelessWidget {
-  const _EmptyHint();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Text(
-          'Paste a link from YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — or just search for a song.\n\nIt plays start to finish, and keeps playing when you lock your phone.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Cream.c400, height: 1.6, fontSize: 15),
-        ),
       ),
     );
   }

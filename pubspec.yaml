@@ -37,6 +37,18 @@ dependencies:
   pointycastle: ^4.0.0
   asn1lib: ^1.6.4
 
+  # ── Accounts (the same Firebase project the website uses) ──────────────────
+  # Sign-in is an UPGRADE, never a gate: everything works signed-out, and with
+  # no Firebase config the whole layer is a no-op (guest, local-only) — exactly
+  # like the website. Auth + Firestore let a listener's library follow them
+  # between the website and this app; analytics/performance mirror the site.
+  firebase_core: ^3.8.0
+  firebase_auth: ^5.3.4
+  cloud_firestore: ^5.6.0
+  google_sign_in: ^6.2.2
+  firebase_analytics: ^11.3.6
+  firebase_performance: ^0.10.0+11
+
   # ── Polish ─────────────────────────────────────────────────────────────────
   cached_network_image: ^3.3.0
   flutter_svg: ^2.0.9

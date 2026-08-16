@@ -4,6 +4,53 @@ The code is done; these are the one-time human steps. Nothing here is urgent for
 development (`flutter run` works without any of it) — it's for cutting a signed
 APK people can download.
 
+## 0. Accounts — connect Firebase (once)
+
+Sign-in, the library following a person between the website and the app, listening
+stats, feedback and curated stations all run on **the same Firebase project the
+website already uses**. That shared project is the whole point: a playlist saved
+on the website shows up in the app, and the other way round.
+
+Until this is done the app still runs perfectly — it just stays guest-only and
+local-only (no sign-in, no cross-device library). Nothing below is required to
+ship the APK; it's required to turn accounts *on*.
+
+1. **Add an Android app to the website's Firebase project.** Firebase console →
+   the existing Mehfil project → Project settings → *Your apps* → Add app →
+   Android. Use this exact package name:
+   ```
+   ai.mehfil.mehfil_app
+   ```
+2. **Download `google-services.json`** and put it at `android/app/google-services.json`.
+   Commit it — it isn't a secret (it ships inside every APK anyway; access is
+   protected by the Firestore rules and the SHA restriction below), and the
+   release pipeline needs it in the repo to build a Firebase-enabled APK. Without
+   the file the build still succeeds — as a guest-only app.
+3. **Turn on the sign-in methods.** Console → Authentication → Sign-in method →
+   enable **Google** and **Email/Password**.
+4. **Register the app's signing fingerprints** (Google Sign-In refuses to work
+   without them). Console → Project settings → your Android app → *Add
+   fingerprint*, and add the SHA-1 (and SHA-256) of both keystores:
+   ```bash
+   # debug key — for `flutter run` on your own phone
+   keytool -list -v -alias androiddebugkey -keystore ~/.android/debug.keystore \
+     -storepass android -keypass android | grep -E 'SHA1|SHA256'
+
+   # release key — for the downloadable APK (the keystore from step 1 below)
+   keytool -list -v -alias upload -keystore upload-keystore.jks | grep -E 'SHA1|SHA256'
+   ```
+5. **Firestore rules.** The website already deploys rules that cover the app too
+   (`users/{uid}`, `feedback`, `stations`, `admin`) — nothing to change. If they
+   aren't live yet, paste the website repo's `firestore.rules` into console →
+   Firestore → Rules → Publish.
+6. **(Optional) iOS.** Add an iOS app (bundle id from `ios/Runner`), download
+   `GoogleService-Info.plist` into `ios/Runner/`, and add it in Xcode.
+
+That's it — rebuild and the person icon in the app signs in, the library syncs
+both ways, and stats/feedback/stations light up. Curated stations are rows you
+add in console → Firestore → `stations` collection (`list`, `title`, `subtitle`,
+`order`); they appear on the home screen with no release.
+
 ## 1. Make a signing key (once, ~2 minutes)
 
 An Android release APK must be signed with a key that never changes (or updates

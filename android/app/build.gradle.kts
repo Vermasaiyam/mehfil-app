@@ -8,6 +8,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase's google-services plugin would FAIL the build if google-services.json
+// is missing, so it is applied only when the file exists. Before Firebase is set
+// up the app builds and ships as a guest-only, local-only player; drop the file
+// in and accounts light up. Mirrors the website's "no config = no-op".
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Release signing (same pattern as ecommerce_app): a key.properties file — never
 // committed — supplies the keystore. Present in CI (written from secrets) and on
 // a release machine; absent everywhere else, where the build falls back to debug

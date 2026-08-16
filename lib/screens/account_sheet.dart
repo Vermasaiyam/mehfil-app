@@ -1,0 +1,153 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../services/auth_service.dart';
+import '../services/firebase_service.dart';
+import '../services/greeting.dart';
+import '../services/stats_service.dart';
+import '../theme.dart';
+import 'auth_sheet.dart';
+import 'feedback_sheet.dart';
+
+/// You: a greeting, your listening (counted only on your device, and carried to
+/// your account when signed in), sign-in/out, and a word to us.
+class AccountSheet extends StatelessWidget {
+  const AccountSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthService>();
+    final stats = context.watch<StatsService>().stats;
+    final user = auth.user;
+    final hello = greetingFor(DateTime.now()).hello;
+
+    return SafeArea(
+      child: Container(
+        decoration: const BoxDecoration(
+          color: AppInk.c800,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(user == null ? hello : '$hello, ${user.name}',
+                style: const TextStyle(
+                    color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
+            if (user != null && user.email.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(user.email, style: const TextStyle(color: Cream.c400, fontSize: 12.5)),
+            ],
+            const SizedBox(height: 18),
+
+            // ── your listening ──
+            _StatsCard(
+              songs: stats.songs,
+              time: StatsService.humanTime(stats.seconds),
+              days: stats.days,
+            ),
+            const SizedBox(height: 16),
+
+            if (FirebaseService.enabled) ...[
+              if (user == null)
+                FilledButton(
+                  onPressed: () => _open(context, const AuthSheet()),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Cream.c50,
+                    foregroundColor: AppInk.c900,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Sign in — carry your library between devices'),
+                )
+              else
+                OutlinedButton(
+                  onPressed: () {
+                    auth.signOut();
+                    Navigator.of(context).pop();
+                  },
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Sign out', style: TextStyle(color: Cream.c200)),
+                ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () => _open(context, const FeedbackSheet()),
+                child: Text('Tell us what you think',
+                    style: TextStyle(color: Gold.c400, fontSize: 13)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _open(BuildContext context, Widget sheet) {
+    Navigator.of(context).pop();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => sheet,
+    );
+  }
+}
+
+class _StatsCard extends StatelessWidget {
+  const _StatsCard({required this.songs, required this.time, required this.days});
+  final int songs;
+  final String time;
+  final int days;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        color: AppInk.c700,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _stat('$songs', songs == 1 ? 'song' : 'songs'),
+          _divider(),
+          _stat(time, 'listened'),
+          _divider(),
+          _stat('$days', days == 1 ? 'day' : 'days'),
+        ],
+      ),
+    );
+  }
+
+  Widget _divider() =>
+      Container(width: 1, height: 28, color: Colors.white12);
+
+  Widget _stat(String value, String label) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: Gold.c400, fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(color: Cream.c400, fontSize: 11)),
+        ],
+      );
+}

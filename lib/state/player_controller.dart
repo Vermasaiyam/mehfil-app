@@ -11,6 +11,8 @@ import '../services/library_service.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 import '../services/session_service.dart';
+import '../services/stats_service.dart';
+import '../services/sync_service.dart';
 
 /// The bridge between the UI and the audio service.
 ///
@@ -19,7 +21,7 @@ import '../services/session_service.dart';
 /// hands it to the handler, and exposes playback, the library, lyrics and
 /// sharing to the widgets.
 class PlayerController extends ChangeNotifier {
-  PlayerController(this.handler) {
+  PlayerController(this.handler, {required this.stats, this.sync}) {
     // Repaint the UI on any playback change so buttons and the current row
     // stay right — the handler owns the actual state.
     handler.playbackState.listen((_) {
@@ -29,15 +31,36 @@ class PlayerController extends ChangeNotifier {
     handler.mediaItem.listen((_) => notifyListeners());
     _loadLibrary();
     _restoreSession();
+    // Count listening on your own device (the website's stats). One tick a few
+    // seconds in counts the song, and the seconds add up while it plays.
+    _statsTimer = Timer.periodic(const Duration(seconds: 15), (_) => _countListening());
   }
 
   final MehfilAudioHandler handler;
+  final StatsService stats;
+  final SyncService? sync;
   final Resolver _resolver = Resolver();
   final ApiClient _api = ApiClient();
   final LyricsService lyrics = LyricsService();
   final LibraryService _library = LibraryService();
   final SessionService _session = SessionService();
   Timer? _saveTimer;
+  Timer? _statsTimer;
+
+  void _countListening() {
+    if (!playing) return;
+    stats.addSeconds(15);
+    final id = current?.videoId;
+    if (id != null) stats.addSong(id); // dedups by last-counted song
+  }
+
+  /// Push what's on this device up to the account (throttled inside). Called on
+  /// the app going to background — the one write per session, like the website.
+  Future<void> pushToAccount() async => sync?.pushEverything();
+
+  /// Reload the on-device library into the UI — used after a sync pull rewrites
+  /// it from the account.
+  Future<void> reloadLibrary() => _loadLibrary();
 
   bool loading = false;
   String? error;
@@ -126,6 +149,12 @@ class PlayerController extends ChangeNotifier {
 
   /// Reopen a saved list without any network round-trip for the list itself.
   Future<void> openSaved(SavedList entry) async {
+    // A list pulled from the account carries no tracks — re-import it from its
+    // source the moment it is opened.
+    if (entry.tracks.isEmpty) {
+      await open(entry.id);
+      return;
+    }
     _sourceInput = entry.id;
     _listTitle = entry.title;
     // Fresh copies, so playback's per-track resolution does not mutate the
@@ -287,6 +316,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _statsTimer?.cancel();
     _resolver.dispose();
     super.dispose();
   }

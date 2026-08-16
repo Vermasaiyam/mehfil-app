@@ -1,0 +1,181 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../models/account.dart';
+import 'firebase_service.dart';
+
+/// Signing in — Google, or an email and password. The website's `lib/auth.ts`,
+/// carried over one-for-one.
+///
+/// SIGN-IN IS AN UPGRADE, NEVER A GATE. Every feature that works signed-out
+/// keeps working; signing in only adds the library following you between
+/// devices. With Firebase off, this whole object is inert and [user] is null.
+class AuthService extends ChangeNotifier {
+  AuthService() {
+    _watch();
+  }
+
+  Account? _user;
+  Account? get user => _user;
+
+  /// False until Firebase has restored a session, so the UI never flashes
+  /// "Sign in" at somebody who is already signed in.
+  bool ready = false;
+
+  /// Called when the session becomes signed-in (fresh sign-in OR a cold start
+  /// that restored one) and when it becomes signed-out. Set by [main] to drive
+  /// library sync. Centralised here so both paths are covered by one listener.
+  Future<void> Function()? onSignedIn;
+  Future<void> Function(String uid)? onSignedOut;
+
+  void _watch() {
+    if (!FirebaseService.enabled) {
+      ready = true;
+      return;
+    }
+    String? prevUid;
+    FirebaseAuth.instance.authStateChanges().listen((u) {
+      _user = u == null ? null : _toAccount(u);
+      ready = true;
+      notifyListeners();
+
+      final newUid = u?.uid;
+      if (newUid != null && newUid != prevUid) {
+        onSignedIn?.call(); // pull the account down, then push this device up
+      } else if (newUid == null && prevUid != null) {
+        onSignedOut?.call(prevUid!); // wipe the device copy off a shared phone
+      }
+      prevUid = newUid;
+    });
+  }
+
+  Account _toAccount(User u) => Account(
+        uid: u.uid,
+        name: (u.displayName?.isNotEmpty ?? false)
+            ? u.displayName!
+            : (u.email != null ? u.email!.split('@').first : 'friend'),
+        email: u.email ?? '',
+        photo: u.photoURL,
+      );
+
+  // ── routes ─────────────────────────────────────────────────────────────────
+
+  Future<AuthResult> signInWithGoogle() async {
+    if (!FirebaseService.enabled) return _off();
+    try {
+      final gUser = await GoogleSignIn().signIn();
+      if (gUser == null) return const AuthResult.cancelled();
+      final gAuth = await gUser.authentication;
+      final cred = GoogleAuthProvider.credential(
+        accessToken: gAuth.accessToken,
+        idToken: gAuth.idToken,
+      );
+      final result = await FirebaseAuth.instance.signInWithCredential(cred);
+      return _welcome(result);
+    } catch (e) {
+      return AuthResult.failure(_message(e));
+    }
+  }
+
+  Future<AuthResult> signUpWithEmail(String email, String password) async {
+    if (!FirebaseService.enabled) return _off();
+    try {
+      final result = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(email: email.trim(), password: password);
+      return _welcome(result);
+    } catch (e) {
+      return AuthResult.failure(_message(e));
+    }
+  }
+
+  Future<AuthResult> signInWithEmail(String email, String password) async {
+    if (!FirebaseService.enabled) return _off();
+    try {
+      final result = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(email: email.trim(), password: password);
+      return _welcome(result);
+    } catch (e) {
+      return AuthResult.failure(_message(e));
+    }
+  }
+
+  Future<AuthResult> sendReset(String email) async {
+    if (!FirebaseService.enabled) return _off();
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email.trim());
+      // Said the same whether or not the account exists — confirming which
+      // emails are registered is exactly what we avoid giving away.
+      return const AuthResult.notice(
+          'If there is an account with that email, a reset link is on its way.');
+    } catch (e) {
+      return AuthResult.failure(_message(e));
+    }
+  }
+
+  Future<void> signOut() async {
+    if (!FirebaseService.enabled) return;
+    try {
+      await GoogleSignIn().signOut();
+    } catch (_) {/* may not have used Google; ignore */}
+    // The auth-state listener fires onSignedOut with the uid once this lands.
+    await FirebaseAuth.instance.signOut();
+  }
+
+  AuthResult _welcome(UserCredential result) {
+    final isNew =
+        result.user?.metadata.creationTime == result.user?.metadata.lastSignInTime;
+    FirebaseService.track(isNew ? 'sign_up' : 'login');
+    final name = result.user == null ? 'friend' : _toAccount(result.user!).name;
+    // Sync is driven by the auth-state listener in [_watch], so both a fresh
+    // sign-in and a cold start with a session are covered by one path.
+    return AuthResult.success(
+      isNew
+          ? 'Welcome to Mehfil, $name. Your playlists will follow you from now on.'
+          : 'Welcome back, $name.',
+    );
+  }
+
+  AuthResult _off() => const AuthResult.failure('Sign-in is switched off in this copy of Mehfil.');
+
+  /// Human, never technical — Firebase's codes turned into a sentence.
+  String _message(Object e) {
+    final code = e is FirebaseAuthException ? e.code : '';
+    switch (code) {
+      case 'invalid-email':
+        return 'That does not look like an email address.';
+      case 'user-disabled':
+        return 'That account has been turned off.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'That email and password do not match.';
+      case 'email-already-in-use':
+        return 'There is already an account with that email. Try signing in.';
+      case 'weak-password':
+        return 'Pick a longer password — at least six characters.';
+      case 'too-many-requests':
+        return 'Too many tries. Give it a minute and try again.';
+      case 'network-request-failed':
+        return 'No connection. Check your internet and try again.';
+      case 'account-exists-with-different-credential':
+        return 'You have signed in before with a different method for this email.';
+      default:
+        if (kDebugMode) debugPrint('Mehfil auth: $e');
+        return 'Could not sign you in. Try again in a moment.';
+    }
+  }
+}
+
+/// The outcome of a sign-in attempt, for the sheet to show a toast/error.
+class AuthResult {
+  const AuthResult._(this.ok, this.message, {this.cancelled = false});
+  const AuthResult.success(String message) : this._(true, message);
+  const AuthResult.failure(String message) : this._(false, message);
+  const AuthResult.notice(String message) : this._(true, message);
+  const AuthResult.cancelled() : this._(false, null, cancelled: true);
+
+  final bool ok;
+  final String? message;
+  final bool cancelled;
+}
