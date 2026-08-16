@@ -1,33 +1,55 @@
 import 'package:flutter/foundation.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../config.dart';
 import '../models/track.dart';
 import '../services/api_client.dart';
 import '../services/audio_handler.dart';
+import '../services/library_service.dart';
+import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 
 /// The bridge between the UI and the audio service.
 ///
-/// It parses whatever the listener pasted (a YouTube link, a video id, a
-/// playlist link, or a plain search) into a queue, hands it to the handler, and
-/// exposes the handler's streams to the widgets. Importing from Spotify / Apple
-/// Music / JioSaavn / Gaana / Deezer reuses the website's backend and is added
-/// in a later phase (see docs/ROADMAP.md); this phase covers YouTube and
-/// search, which is what proves background playback end to end.
+/// It parses whatever the listener pasted (a YouTube link/video/playlist, a
+/// Spotify/Apple/JioSaavn/Gaana/Deezer link, or a plain search) into a queue,
+/// hands it to the handler, and exposes playback, the library, lyrics and
+/// sharing to the widgets.
 class PlayerController extends ChangeNotifier {
-  PlayerController(this.handler);
+  PlayerController(this.handler) {
+    // Repaint the UI on any playback change so buttons and the current row
+    // stay right — the handler owns the actual state.
+    handler.playbackState.listen((_) => notifyListeners());
+    handler.mediaItem.listen((_) => notifyListeners());
+    _loadLibrary();
+  }
 
   final MehfilAudioHandler handler;
   final Resolver _resolver = Resolver();
   final ApiClient _api = ApiClient();
+  final LyricsService lyrics = LyricsService();
+  final LibraryService _library = LibraryService();
 
   bool loading = false;
   String? error;
 
+  /// What the current queue was opened from, for saving and sharing.
+  String? _sourceInput;
+  String _listTitle = '';
+
   List<Track> get tracks => handler.tracks;
   int get currentIndex => handler.currentIndex;
   Track? get current => handler.current;
+  bool get playing => handler.player.playing;
+  RepeatMode get repeat => handler.repeat;
+  bool get shuffle => handler.shuffle;
+  double get speed => handler.speed;
+  String get listTitle => _listTitle;
 
-  /// Accepts a pasted link or a search phrase and starts playing.
+  List<SavedList> savedLists = [];
+
+  // ── opening ────────────────────────────────────────────────────────────────
+
   Future<void> open(String input) async {
     final text = input.trim();
     if (text.isEmpty) return;
@@ -36,13 +58,14 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // A Spotify / Apple Music / JioSaavn / Gaana / Deezer link → read the
-      // song list from the backend, then match each to YouTube as it plays.
+      _sourceInput = text;
+
       if (_isImportLink(text)) {
         final list = await _api.import(text);
         if (list.isEmpty) {
           error = 'That list came back empty. It may be private.';
         } else {
+          _listTitle = _titleFromInput(text);
           await handler.setQueue(list);
         }
         return;
@@ -54,6 +77,7 @@ class PlayerController extends ChangeNotifier {
         if (list.isEmpty) {
           error = 'That playlist could not be opened. It may be private.';
         } else {
+          _listTitle = 'YouTube playlist';
           await handler.setQueue(list);
         }
         return;
@@ -65,6 +89,7 @@ class PlayerController extends ChangeNotifier {
         if (track == null) {
           error = 'That video could not be opened.';
         } else {
+          _listTitle = track.title;
           await handler.setQueue([track]);
         }
         return;
@@ -76,8 +101,9 @@ class PlayerController extends ChangeNotifier {
         error = 'Nothing was found for that. Try a different search.';
         return;
       }
-      final track = await _resolver.videoTrack(id) ??
-          Track(videoId: id, title: text);
+      final track =
+          await _resolver.videoTrack(id) ?? Track(videoId: id, title: text);
+      _listTitle = track.title;
       await handler.setQueue([track]);
     } on ImportException catch (e) {
       error = e.message;
@@ -89,14 +115,88 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Reopen a saved list without any network round-trip for the list itself.
+  Future<void> openSaved(SavedList entry) async {
+    _sourceInput = entry.id;
+    _listTitle = entry.title;
+    // Fresh copies, so playback's per-track resolution does not mutate the
+    // stored list.
+    await handler.setQueue(entry.tracks.map((t) => Track.fromJson(t.toJson())).toList());
+    notifyListeners();
+  }
+
+  // ── transport ────────────────────────────────────────────────────────────
+
   Future<void> playAt(int index) => handler.playAt(index);
   Future<void> toggle() =>
       handler.player.playing ? handler.pause() : handler.play();
   Future<void> next() => handler.skipToNext();
   Future<void> prev() => handler.skipToPrevious();
   Future<void> seek(Duration to) => handler.seek(to);
+  void moveTrack(int from, int to) {
+    handler.moveTrack(from, to);
+    notifyListeners();
+  }
 
-  // ── input parsing (mirrors the website's lib/yt parsing) ───────────────────
+  void toggleShuffle() {
+    handler.setShuffle(!handler.shuffle);
+    notifyListeners();
+  }
+
+  /// off → all → one → off, the website's cycle.
+  void cycleRepeat() {
+    handler.setRepeat(RepeatMode.values[(handler.repeat.index + 1) % 3]);
+    notifyListeners();
+  }
+
+  Future<void> setSpeed(double speed) async {
+    await handler.setSpeed(speed);
+    notifyListeners();
+  }
+
+  // ── library ──────────────────────────────────────────────────────────────
+
+  Future<void> _loadLibrary() async {
+    savedLists = await _library.load();
+    notifyListeners();
+  }
+
+  bool get canSave => tracks.isNotEmpty && _sourceInput != null;
+  bool get isSaved => savedLists.any((e) => e.id == _sourceInput);
+
+  Future<void> saveCurrent() async {
+    if (!canSave) return;
+    if (isSaved) {
+      await _library.remove(_sourceInput!);
+    } else {
+      await _library.save(SavedList(
+        id: _sourceInput!,
+        title: _listTitle.isEmpty ? 'Playlist' : _listTitle,
+        artUrl: current?.artUrl,
+        tracks: tracks,
+        savedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+    }
+    await _loadLibrary();
+  }
+
+  Future<void> removeSaved(String id) async {
+    await _library.remove(id);
+    await _loadLibrary();
+  }
+
+  // ── sharing ──────────────────────────────────────────────────────────────
+
+  Future<void> shareCurrent() async {
+    final link = _sourceInput != null &&
+            (_sourceInput!.startsWith('http') || _sourceInput!.startsWith('spotify:'))
+        ? _sourceInput!
+        : AppConfig.backendUrl;
+    final what = _listTitle.isEmpty ? 'this on Mehfil' : '"$_listTitle" on Mehfil';
+    await SharePlus.instance.share(ShareParams(text: 'Listening to $what — $link'));
+  }
+
+  // ── input parsing (mirrors the website's lib/yt parsing) ──────────────────
 
   static final _idRe = RegExp(r'^[A-Za-z0-9_-]{11}$');
   static final _listRe = RegExp(r'[?&]list=([A-Za-z0-9_-]+)');
@@ -112,13 +212,19 @@ class PlayerController extends ChangeNotifier {
   bool _isImportLink(String s) =>
       s.startsWith('spotify:') || _importHostRe.hasMatch(s);
 
+  String _titleFromInput(String s) {
+    if (s.contains('spotify')) return 'Spotify playlist';
+    if (s.contains('apple')) return 'Apple Music';
+    if (s.contains('jiosaavn')) return 'JioSaavn';
+    if (s.contains('gaana')) return 'Gaana';
+    if (s.contains('deezer')) return 'Deezer';
+    return 'Playlist';
+  }
+
   String? _playlistId(String s) {
-    // A watch URL that also carries &list= is treated as a video (plays that
-    // one); a bare list= link opens the playlist.
     if (_vRe.hasMatch(s)) return null;
     final m = _listRe.firstMatch(s);
     final id = m?.group(1);
-    // Radio/mix ids (RD…) have no scrapable playlist page here — skip for now.
     if (id != null && !id.startsWith('RD')) return id;
     return null;
   }

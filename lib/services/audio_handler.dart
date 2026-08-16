@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/track.dart';
 import 'resolver.dart';
+
+/// off → play to the end and stop · all → loop the list · one → repeat the song.
+/// Matches the website's cycle (off → all → one).
+enum RepeatMode { off, all, one }
 
 /// The playback engine, running behind a foreground service + MediaSession.
 ///
@@ -24,7 +29,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // Advance the queue ourselves when a track ends — we own the order, so
     // just_audio plays one source at a time and we decide what comes next.
     _player.processingStateStream.listen((state) {
-      if (state == ProcessingState.completed) skipToNext();
+      if (state != ProcessingState.completed) return;
+      if (repeat == RepeatMode.one) {
+        _player.seek(Duration.zero);
+        _player.play();
+      } else {
+        _advance();
+      }
     });
 
     // Keep position fresh in the notification/lock screen even mid-track.
@@ -39,6 +50,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Guards against a slow resolve for track A winning after the user has
   /// already skipped to track B.
   int _loadToken = 0;
+
+  RepeatMode repeat = RepeatMode.all;
+  bool shuffle = false;
+  final _rng = Random();
+
+  void setRepeat(RepeatMode mode) => repeat = mode;
+  void setShuffle(bool on) => shuffle = on;
+  @override
+  Future<void> setSpeed(double speed) => _player.setSpeed(speed);
+  double get speed => _player.speed;
 
   List<Track> get tracks => List.unmodifiable(_queue);
   int get currentIndex => _index;
@@ -57,6 +78,22 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Add to the end without disturbing what is playing.
   void addAll(List<Track> tracks) {
     _queue.addAll(tracks);
+    _publishQueue();
+  }
+
+  /// Reorder the queue, keeping the currently-playing track current.
+  void moveTrack(int from, int to) {
+    if (from < 0 || from >= _queue.length || to < 0 || to >= _queue.length) return;
+    final moved = _queue.removeAt(from);
+    _queue.insert(to, moved);
+    // Follow the current track to its new position so nothing restarts.
+    if (from == _index) {
+      _index = to;
+    } else if (from < _index && to >= _index) {
+      _index -= 1;
+    } else if (from > _index && to <= _index) {
+      _index += 1;
+    }
     _publishQueue();
   }
 
@@ -109,10 +146,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   @override
-  Future<void> skipToNext() async {
+  Future<void> skipToNext() => _advance();
+
+  /// The natural end-of-track / Next step: honours shuffle and repeat, and
+  /// stops at the end when repeat is off.
+  Future<void> _advance() async {
     if (_queue.isEmpty) return;
-    final next = _nextPlayable(forward: true);
-    if (next != null) await playAt(next);
+    if (shuffle) {
+      final pick = _randomPlayable();
+      if (pick != null) await playAt(pick);
+      return;
+    }
+    final next = _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
+    if (next != null) {
+      await playAt(next);
+    } else {
+      // End of the list, repeat off — stop cleanly.
+      await _player.pause();
+    }
   }
 
   @override
@@ -123,25 +174,41 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       await _player.seek(Duration.zero);
       return;
     }
-    final prev = _nextPlayable(forward: false);
+    final prev = shuffle
+        ? _randomPlayable()
+        : _nextPlayable(forward: false, loop: repeat == RepeatMode.all);
     if (prev != null) await playAt(prev);
   }
 
   @override
   Future<void> skipToQueueItem(int index) => playAt(index);
 
-  int? _nextPlayable({required bool forward}) {
+  int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;
     for (var i = _index + step; i >= 0 && i < _queue.length; i += step) {
       if (!_queue[i].missing) return i;
     }
-    // Loop the list, like the website's repeat-all default.
+    if (!loop) return null;
+    // Wrap around.
     if (forward) {
       for (var i = 0; i < _index; i++) {
         if (!_queue[i].missing) return i;
       }
+    } else {
+      for (var i = _queue.length - 1; i > _index; i--) {
+        if (!_queue[i].missing) return i;
+      }
     }
     return null;
+  }
+
+  int? _randomPlayable() {
+    final choices = [
+      for (var i = 0; i < _queue.length; i++)
+        if (i != _index && !_queue[i].missing) i,
+    ];
+    if (choices.isEmpty) return null;
+    return choices[_rng.nextInt(choices.length)];
   }
 
   void _setMediaItem(Track track, {required bool buffering}) {
