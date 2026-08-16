@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../services/audio_handler.dart';
+import '../services/security_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'library_sheet.dart';
 import 'lyrics_sheet.dart';
+import 'settings_sheet.dart';
 
 /// The whole app on one quiet screen — a paste box, what is playing with its
 /// controls, and the queue.
@@ -71,6 +73,16 @@ class _Header extends StatelessWidget {
                   style: TextStyle(fontSize: 30, color: Cream.c50, height: 1)),
               const Spacer(),
               IconButton(
+                tooltip: 'Text size',
+                onPressed: () => showModalBottomSheet(
+                  context: context,
+                  backgroundColor: Colors.transparent,
+                  isScrollControlled: true,
+                  builder: (_) => const SettingsSheet(),
+                ),
+                icon: const Icon(Icons.text_fields, color: Gold.c400),
+              ),
+              IconButton(
                 tooltip: 'Your library',
                 onPressed: () => showModalBottomSheet(
                   context: context,
@@ -83,6 +95,7 @@ class _Header extends StatelessWidget {
               ),
             ],
           ),
+          const _SecurityNotice(),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -133,6 +146,58 @@ class _Header extends StatelessWidget {
             Text(controller.error!,
                 style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A one-time, dismissible heads-up when the device is rooted or has Developer
+/// Options on. It never blocks anything — a music player has nothing to lock
+/// down; it just explains, once, why background playback can behave oddly on
+/// such a device (some ROMs and dev toggles kill background services).
+class _SecurityNotice extends StatefulWidget {
+  const _SecurityNotice();
+  @override
+  State<_SecurityNotice> createState() => _SecurityNoticeState();
+}
+
+class _SecurityNoticeState extends State<_SecurityNotice> {
+  bool _dismissed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = SecurityService.last;
+    if (_dismissed || !status.anyFlag) return const SizedBox.shrink();
+
+    final what = status.rooted && status.developerMode
+        ? 'Developer options and a rooted device'
+        : status.rooted
+            ? 'A rooted device'
+            : 'Developer options';
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Gold.c400.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Gold.c400.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: Gold.c400, size: 16),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$what detected. Music still plays — but such settings can make some phones stop background audio.',
+              style: TextStyle(color: Cream.c200, fontSize: 11.5, height: 1.35),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => setState(() => _dismissed = true),
+            child: Icon(Icons.close, color: Cream.c600, size: 16),
+          ),
         ],
       ),
     );
