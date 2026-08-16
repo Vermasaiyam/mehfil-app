@@ -1,46 +1,53 @@
-# Roadmap
+# Status
 
-The app was built in phases so the riskiest thing — background playback — was
-proven before the rest was layered on. This tracks what is done and what is next.
+All the website's music features are in the app, plus true background playback.
 
-## Phase 1 — foundation & background playback ✅ (done)
+## Done
 
-- On-device stream resolution (`youtube_explode_dart`) — no server needed.
-- Background playback via `audio_service` + `just_audio`: keeps playing with the
-  screen off, with lock-screen / headset / Bluetooth / Android Auto controls.
-- Queue with lazy per-track resolution (imports stay cheap until reached).
-- Paste a YouTube link, a playlist, or plain search words.
-- Now-playing controls, queue list, Mehfil theme, launcher icon + splash.
-- Release-APK signing + CI pipeline; website download button.
+**Playback (the reason the app exists)**
+- Background audio via a foreground media service + MediaSession: keeps playing
+  with the screen off; lock-screen / headset / Bluetooth / Android Auto controls.
+- On-device stream resolution (`youtube_explode_dart`) — no server, no bandwidth
+  bill, each phone uses its own connection.
 
-## Phase 2 — import the other services
+**Everything the website does**
+- Open a YouTube link, video, playlist, or plain search.
+- Import from Spotify / Apple Music / JioSaavn / Gaana / Deezer (reuses the
+  website's `/api/import`, speaking its RSA+AES response handshake).
+- Songs matched to YouTube lazily as the queue advances.
+- Synced lyrics (LRCLIB) — each line lights up, tap to seek.
+- Saved library on-device; save / reopen / remove.
+- Shuffle, repeat (off / all / one), playback speed.
+- Reorderable queue; share the current list/song.
+- Resume the same queue and position on reopen.
 
-Reuse the **website's existing backend** (`/api/import`) rather than re-writing
-the Spotify / Apple Music / JioSaavn / Gaana / Deezer parsers in Dart. The app
-sends the pasted link, gets back the list of song names, and its existing lazy
-resolver matches each to YouTube as the queue advances — exactly the website's
-model. The one piece of work is speaking the backend's encrypted-response
-handshake in Dart (`pointycastle`, mirrored from ecommerce_app), or exposing an
-app-scoped endpoint.
+**Hardening (from ecommerce_app, where it fits)**
+- Font/display-size cap + in-app Normal/Large/Larger text control.
+- Developer-mode + root detection → dismissible notice (native, no plugin).
+- Global crash guard (runZonedGuarded + FlutterError.onError).
 
-## Phase 3 — parity polish
+**Ship**
+- Branded launcher icon + splash; release signing; APK CI → GitHub Releases;
+  website "Get the app" download section.
 
-- Synced lyrics (the website's `/api/lyrics` → LRCLIB), tap-to-seek.
-- Saved library (local, `shared_preferences`), resume-on-open.
-- Shuffle / repeat controls surfaced in the UI (the engine already loops).
-- Share sheet, the quotes, the guided tour equivalent — the non-essential
-  niceties from the site.
-- The "why is this song unavailable / how it works" plain-language copy.
+## Deliberately not included
 
-## Phase 4 — hardening
+- **Video / theater mode** — the app plays *audio* so it can run in the
+  background; showing the video would put playback back inside a foreground
+  player and defeat the whole point.
+- **YouTube "mixes" (`list=RD…`)** — these are generated radio with no fixed
+  list; the website reads them from an internal endpoint. Low value for the app;
+  a normal playlist or a search covers the same ground.
+- **Guided tour, rotating quotes, greeting, stats, feedback form** — website
+  chrome, not playback; skipped to keep the app quiet and focused.
+- **FLAG_SECURE, cert pinning, App Check, store upgrader / in-app-review** —
+  meant for a payment app with accounts on a store. Mehfil has no accounts, no
+  payments, and ships by APK, so these would add nothing but friction.
 
-- Test on real hardware, then turn R8 minify back on with proper keep rules.
-- Crash reporting (Sentry, as in ecommerce_app).
-- iOS build via Xcode/TestFlight for personal installs.
-- A Flutter web (PWA) build target, if the site is to be served from this
-  codebase too.
+## Later, if wanted
 
-## Not planned
-
-- Play Store / App Store listings — streaming YouTube audio this way is against
-  their policies; distribution is by APK download from the website, on purpose.
+- Test on hardware, then turn R8 minify on with keep rules.
+- Optional crash reporting (Sentry) behind a `--dart-define` DSN.
+- iOS build via Xcode / TestFlight for personal installs (audio background mode
+  is already configured).
+- A Flutter web (PWA) target, if the site is ever served from this codebase.
