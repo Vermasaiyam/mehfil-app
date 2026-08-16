@@ -29,9 +29,18 @@ dependencies:
   shared_preferences: ^2.2.2
   http: ^1.2.0
 
+  # ── Talking to the Mehfil backend (imports, encrypted responses) ───────────
+  # The website's /api/import reads Spotify/Apple/JioSaavn/Gaana/Deezer lists;
+  # its responses are RSA+AES encrypted. These do the same handshake the web
+  # client and ecommerce_app do, so the app reuses that maintained backend
+  # instead of re-scraping five services in Dart.
+  pointycastle: ^4.0.0
+  asn1lib: ^1.6.4
+
   # ── Polish ─────────────────────────────────────────────────────────────────
   cached_network_image: ^3.3.0
   flutter_svg: ^2.0.9
+  share_plus: ^12.0.0
 
 dev_dependencies:
   flutter_test:

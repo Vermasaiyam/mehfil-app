@@ -1,0 +1,135 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:asn1lib/asn1lib.dart';
+import 'package:http/http.dart' as http;
+import 'package:pointycastle/export.dart';
+
+import '../config.dart';
+import '../models/track.dart';
+
+/// Talks to the Mehfil backend, speaking its response-encryption handshake.
+///
+/// Mirrors the website's `lib/responseCipher.ts` and ecommerce_app's
+/// `ResponseEncryptionService`:
+///   1. Generate a random AES-256 key once per run.
+///   2. RSA-OAEP(SHA-256)-wrap it with the server public key
+///      (GET /api/enc/public-key) → the `X-Enc-Key` header.
+///   3. Encrypted responses arrive as `{ "encrypted": true, "payload": b64 }`
+///      where payload = iv‖ciphertext‖tag; decrypt with the AES key.
+///
+/// Only used for the one thing the app cannot do well on-device: reading a
+/// Spotify / Apple Music / JioSaavn / Gaana / Deezer list. Everything else
+/// (YouTube resolve, audio) stays on the phone.
+class ApiClient {
+  static const _ivLength = 12;
+  static const _macBits = 128;
+
+  final _aesKey = _randomBytes(32);
+  String? _wrappedHeader;
+  RSAPublicKey? _publicKey;
+
+  /// Imports a playlist/album/song from a non-YouTube service into a track
+  /// list. Throws [ImportException] with a listener-facing message on failure.
+  Future<List<Track>> import(String url) async {
+    final header = await _encKeyHeader();
+    final res = await http.get(
+      Uri.parse('${AppConfig.backendUrl}/api/import?url=${Uri.encodeQueryComponent(url)}'),
+      headers: {
+        if (header != null) 'X-Enc-Key': header,
+        'Accept': 'application/json',
+      },
+    ).timeout(const Duration(seconds: 20));
+
+    final body = _plaintext(res.body);
+    final json = jsonDecode(body);
+
+    if (res.statusCode != 200) {
+      final msg = (json is Map && json['error'] is String)
+          ? json['error'] as String
+          : 'That link could not be opened.';
+      throw ImportException(msg);
+    }
+
+    final map = json as Map<String, dynamic>;
+    final rawTracks = (map['tracks'] as List?) ?? const [];
+    final listArt = map['art'] as String?;
+    return rawTracks.map((t) {
+      final m = t as Map<String, dynamic>;
+      return Track(
+        title: (m['title'] as String?) ?? 'Unknown',
+        artist: m['artist'] as String?,
+        artUrl: (m['art'] as String?) ?? listArt,
+        // No videoId yet — matched to YouTube on demand as the queue advances.
+      );
+    }).toList();
+  }
+
+  // ── encryption handshake ───────────────────────────────────────────────────
+
+  Future<String?> _encKeyHeader() async {
+    if (_wrappedHeader != null) return _wrappedHeader;
+    try {
+      final key = await _serverKey();
+      final oaep = OAEPEncoding.withSHA256(RSAEngine(), Uint8List(0));
+      oaep.init(true, PublicKeyParameter<RSAPublicKey>(key));
+      _wrappedHeader = base64Encode(oaep.process(_aesKey));
+    } catch (_) {
+      // The server may then answer in plaintext, or refuse; either is handled.
+      _wrappedHeader = null;
+    }
+    return _wrappedHeader;
+  }
+
+  Future<RSAPublicKey> _serverKey() async {
+    if (_publicKey != null) return _publicKey!;
+    final res = await http
+        .get(Uri.parse('${AppConfig.backendUrl}/api/enc/public-key'))
+        .timeout(const Duration(seconds: 8));
+    final b64 = (jsonDecode(res.body) as Map<String, dynamic>)['publicKey'] as String;
+    return _publicKey = _parseSpki(b64);
+  }
+
+  /// A `{ encrypted, payload }` body → its plaintext; a normal body untouched.
+  String _plaintext(String body) {
+    try {
+      final json = jsonDecode(body);
+      if (json is Map && json['encrypted'] == true && json['payload'] is String) {
+        final bytes = base64Decode(json['payload'] as String);
+        final iv = bytes.sublist(0, _ivLength);
+        final cipherAndTag = bytes.sublist(_ivLength);
+        final cipher = GCMBlockCipher(AESEngine())
+          ..init(false, AEADParameters(KeyParameter(_aesKey), _macBits, iv, Uint8List(0)));
+        return utf8.decode(cipher.process(Uint8List.fromList(cipherAndTag)));
+      }
+    } catch (_) {
+      // Not an encrypted envelope, or undecryptable — fall through to raw body.
+    }
+    return body;
+  }
+
+  /// Parses a base64 SPKI (SubjectPublicKeyInfo) RSA public key.
+  static RSAPublicKey _parseSpki(String base64Key) {
+    final seq = ASN1Parser(base64Decode(base64Key)).nextObject() as ASN1Sequence;
+    final bitString = seq.elements[1] as ASN1BitString;
+    var keyBytes = bitString.valueBytes();
+    if (keyBytes.isNotEmpty && keyBytes[0] == 0) keyBytes = keyBytes.sublist(1);
+    final inner = ASN1Parser(Uint8List.fromList(keyBytes)).nextObject() as ASN1Sequence;
+    final modulus = inner.elements[0] as ASN1Integer;
+    final exponent = inner.elements[1] as ASN1Integer;
+    return RSAPublicKey(modulus.valueAsBigInteger, exponent.valueAsBigInteger);
+  }
+
+  static Uint8List _randomBytes(int n) {
+    final rnd = Random.secure();
+    return Uint8List.fromList(List<int>.generate(n, (_) => rnd.nextInt(256)));
+  }
+}
+
+class ImportException implements Exception {
+  ImportException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}

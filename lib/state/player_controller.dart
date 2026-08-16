@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/track.dart';
+import '../services/api_client.dart';
 import '../services/audio_handler.dart';
 import '../services/resolver.dart';
 
@@ -17,6 +18,7 @@ class PlayerController extends ChangeNotifier {
 
   final MehfilAudioHandler handler;
   final Resolver _resolver = Resolver();
+  final ApiClient _api = ApiClient();
 
   bool loading = false;
   String? error;
@@ -34,6 +36,18 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // A Spotify / Apple Music / JioSaavn / Gaana / Deezer link → read the
+      // song list from the backend, then match each to YouTube as it plays.
+      if (_isImportLink(text)) {
+        final list = await _api.import(text);
+        if (list.isEmpty) {
+          error = 'That list came back empty. It may be private.';
+        } else {
+          await handler.setQueue(list);
+        }
+        return;
+      }
+
       final playlistId = _playlistId(text);
       if (playlistId != null) {
         final list = await _resolver.playlistTracks(playlistId);
@@ -65,6 +79,8 @@ class PlayerController extends ChangeNotifier {
       final track = await _resolver.videoTrack(id) ??
           Track(videoId: id, title: text);
       await handler.setQueue([track]);
+    } on ImportException catch (e) {
+      error = e.message;
     } catch (_) {
       error = 'Something went wrong opening that. Please try again.';
     } finally {
@@ -87,6 +103,14 @@ class PlayerController extends ChangeNotifier {
   static final _vRe = RegExp(r'[?&]v=([A-Za-z0-9_-]{11})');
   static final _shortRe = RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})');
   static final _shortsRe = RegExp(r'/shorts/([A-Za-z0-9_-]{11})');
+
+  static final _importHostRe = RegExp(
+    r'(^|\.)(spotify\.com|music\.apple\.com|jiosaavn\.com|gaana\.com|deezer\.com)',
+    caseSensitive: false,
+  );
+
+  bool _isImportLink(String s) =>
+      s.startsWith('spotify:') || _importHostRe.hasMatch(s);
 
   String? _playlistId(String s) {
     // A watch URL that also carries &list= is treated as a video (plays that
