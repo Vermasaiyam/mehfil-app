@@ -74,22 +74,25 @@ jobs:
             flutter build apk --release
           fi
 
-      - name: Name the artifact
-        id: name
+      - name: Name the artifacts
         run: |
           VER=$(grep '^version:' pubspec.yaml | sed 's/version: //' | cut -d'+' -f1)
           cp build/app/outputs/flutter-apk/app-release.apk "mehfil-$VER.apk"
-          echo "apk=mehfil-$VER.apk" >> "$GITHUB_OUTPUT"
+          # A stable-named copy too, so the website can link to a fixed URL:
+          # https://github.com/Vermasaiyam/mehfil-app/releases/latest/download/mehfil.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "mehfil.apk"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
           name: Mehfil ${{ github.ref_type == 'tag' && github.ref_name || github.run_number }}
-          files: ${{ steps.name.outputs.apk }}
+          files: |
+            mehfil-*.apk
+            mehfil.apk
           generate_release_notes: true
 
       - uses: actions/upload-artifact@v4
         with:
           name: mehfil-apk
-          path: ${{ steps.name.outputs.apk }}
+          path: mehfil-*.apk
