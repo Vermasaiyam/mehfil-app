@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -8,6 +10,7 @@ import '../services/audio_handler.dart';
 import '../services/library_service.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
+import '../services/session_service.dart';
 
 /// The bridge between the UI and the audio service.
 ///
@@ -19,9 +22,13 @@ class PlayerController extends ChangeNotifier {
   PlayerController(this.handler) {
     // Repaint the UI on any playback change so buttons and the current row
     // stay right — the handler owns the actual state.
-    handler.playbackState.listen((_) => notifyListeners());
+    handler.playbackState.listen((_) {
+      notifyListeners();
+      _scheduleSave();
+    });
     handler.mediaItem.listen((_) => notifyListeners());
     _loadLibrary();
+    _restoreSession();
   }
 
   final MehfilAudioHandler handler;
@@ -29,6 +36,8 @@ class PlayerController extends ChangeNotifier {
   final ApiClient _api = ApiClient();
   final LyricsService lyrics = LyricsService();
   final LibraryService _library = LibraryService();
+  final SessionService _session = SessionService();
+  Timer? _saveTimer;
 
   bool loading = false;
   String? error;
@@ -154,6 +163,43 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── resume where you left off ──────────────────────────────────────────────
+
+  bool _restoring = false;
+
+  Future<void> _restoreSession() async {
+    final s = await _session.load();
+    if (s == null || handler.tracks.isNotEmpty) return;
+    _restoring = true;
+    _sourceInput = s.sourceInput;
+    _listTitle = s.listTitle;
+    await handler.restore(
+      s.tracks,
+      s.index,
+      Duration(milliseconds: s.positionMs),
+    );
+    _restoring = false;
+    notifyListeners();
+  }
+
+  /// Throttled: playback fires this often, and localStorage is not free.
+  void _scheduleSave() {
+    if (_restoring || tracks.isEmpty) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 3), _persistSession);
+  }
+
+  Future<void> _persistSession() async {
+    if (tracks.isEmpty) return;
+    await _session.save(Session(
+      tracks: tracks,
+      index: currentIndex,
+      positionMs: handler.player.position.inMilliseconds,
+      sourceInput: _sourceInput,
+      listTitle: _listTitle,
+    ));
+  }
+
   // ── library ──────────────────────────────────────────────────────────────
 
   Future<void> _loadLibrary() async {
@@ -240,6 +286,7 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
     _resolver.dispose();
     super.dispose();
   }

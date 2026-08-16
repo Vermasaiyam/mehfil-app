@@ -97,6 +97,33 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _publishQueue();
   }
 
+  /// Restore a saved queue at [index]/[position] WITHOUT playing — a cold start
+  /// has no user gesture yet, so the track is loaded and seeked, and the first
+  /// tap on Play resumes it exactly where it stopped.
+  Future<void> restore(List<Track> tracks, int index, Duration position) async {
+    if (tracks.isEmpty) return;
+    _queue
+      ..clear()
+      ..addAll(tracks);
+    _index = index.clamp(0, tracks.length - 1);
+    _publishQueue();
+
+    final token = ++_loadToken;
+    final track = _queue[_index];
+    _setMediaItem(track, buffering: true);
+    final videoId = await _resolver.ensureVideoId(track);
+    if (token != _loadToken) return;
+    final url = videoId == null ? null : await _resolver.audioUrl(videoId);
+    if (token != _loadToken || url == null) return;
+    _setMediaItem(track, buffering: false);
+    try {
+      await _player.setUrl(url);
+      if (position > Duration.zero) await _player.seek(position);
+    } catch (_) {
+      /* leave it cued; the transport still works */
+    }
+  }
+
   Future<void> playAt(int index) async {
     if (index < 0 || index >= _queue.length) return;
     _index = index;
