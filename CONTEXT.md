@@ -1,0 +1,128 @@
+# Mehfil — app context
+
+A Flutter music player that plays any playlist (YouTube / Spotify / Apple Music /
+JioSaavn / Gaana / Deezer) **start to finish, with true background audio** — the
+one thing the [website](../mehfil) can't do, because a browser tab has no
+foreground media service. Ships as an Android APK (not the Play Store — it
+extracts YouTube audio). Companion to the Next.js website; shares its backend and
+its Firebase project.
+
+## The core idea
+
+- **Playback is on-device.** `youtube_explode_dart` reads YouTube's stream
+  manifest on the phone (the on-device equivalent of the cobalt server the
+  website would have needed); `just_audio` plays the stream; `audio_service`
+  wraps it in a foreground media service + MediaSession, which is what keeps it
+  playing with the screen off and drives lock-screen / headset / Bluetooth /
+  Android Auto controls.
+- **Non-YouTube imports reuse the website's backend.** Spotify/Apple/etc. lists
+  are read via `/api/import`, whose responses are RSA+AES encrypted; the app
+  speaks that handshake in `ApiClient`. Everything else stays on the phone.
+- **Accounts are optional.** With no `google-services.json` the whole Firebase
+  layer is a no-op and the app runs guest-only, local-only — and still builds.
+
+## Layout (`lib/`)
+
+**Entry**
+- `main.dart` — boots Firebase (optional), the audio service, connectivity, and
+  the providers; owns global keys (`navigatorKey`, `scaffoldMessengerKey`),
+  `replayTour`, app-lifecycle push-to-account + daily sync, and the text-scale
+  cap. Home is `MainShell`.
+- `config.dart` — `AppConfig.backendUrl` (override with `--dart-define=BACKEND_URL=…`).
+- `theme.dart` — the ink/cream/gold palette, `Glass` tokens, shadows.
+
+**State**
+- `state/player_controller.dart` — the brain between UI and engine. Parses input
+  (import link / YouTube playlist / video / **mix `RD…`** / plain search) via
+  `_resolveInput`; `open`, `addToQueue`, `openSaved`, `openIndexed`; transport;
+  library save/pin/rename/auto-remember; Theater enter/exit; volume; search;
+  session persist/restore; stats ticker. Guards network actions when `!online`.
+
+**Services**
+- `services/audio_handler.dart` — `MehfilAudioHandler` (audio_service). Owns the
+  queue, shuffle/repeat/speed, and playback. Resolves each track lazily. **Caches
+  audio to disk while playing** (`LockCachingAudioSource`) and **plays from disk
+  when offline**. `videoMode` cues audio without playing (Theater drives sound).
+- `services/resolver.dart` — youtube_explode wrapper: `audioUrl`, `muxedUrl`
+  (Theater video), `searchId`, `playlistTracks`, `videoTrack`.
+- `services/api_client.dart` — RSA-OAEP(SHA-256)+AES-256-GCM response handshake
+  (pointycastle + asn1lib) → `import`, `mix`, `channelPlaylists`. Mirrors the
+  website's `responseCipher` / ecommerce_app's `ResponseEncryptionService`.
+- `services/audio_cache.dart` — on-disk audio cache (path_provider), tracks fully
+  -downloaded video ids, bounded to 300 files, `sizeBytes`/`clear`.
+- `services/connectivity_service.dart` — single online/offline source of truth.
+- `services/lyrics_service.dart` — LRCLIB synced lyrics.
+- `services/library_service.dart` — `SavedList` + shared_preferences; auto-saved
+  playlists, pinned-first, rename/pin.
+- `services/song_index.dart` — every played song, for offline search.
+- `services/session_service.dart` — resume the same queue/position on reopen.
+- `services/settings_service.dart` — text-scale caps + `tourSeen`.
+- `services/security_service.dart` — native root/developer-mode check → warns.
+- `services/firebase_service.dart` / `auth_service.dart` / `sync_service.dart` /
+  `stats_service.dart` / `feedback_service.dart` / `stations_service.dart` —
+  the accounts layer (see Firebase below).
+- `services/greeting.dart` — greeting/festival/quote data (ported from the site).
+
+**Screens** (`screens/`)
+- `main_shell.dart` — bottom-tab shell (Home / Search / Library) + docked
+  `MiniBar` + first-run/re-runnable Tour wiring.
+- `player_screen.dart` — full-screen player over a blurred artwork backdrop.
+- `theater_screen.dart` — "Watch video" (see below).
+- `queue_sheet.dart`, `library_sheet.dart` (`LibraryBody`), `lyrics_sheet.dart`,
+  `settings_sheet.dart`, `account_sheet.dart`, `auth_sheet.dart`,
+  `feedback_sheet.dart`, `merge_dialog.dart`, `about_screen.dart`, `tour.dart`,
+  `home_intro.dart` (Clock, GreetingLine, quote, stations).
+
+**Widgets** (`widgets/`): `glass.dart` (GlassPanel, ArtworkBackdrop), `artwork.dart`,
+`song_search.dart`, `connectors.dart`, `offline_banner.dart`, `offline_dialog.dart`.
+
+## Accounts + sync (Firebase — same project as the website)
+
+- Providers: Google + email/password. Firestore schema shared with the website:
+  `users/{uid}` (profile + totals), `users/{uid}/playlists`, `feedback`,
+  `stations`, `admin/{uid}`. The website's `firestore.rules` cover the app too.
+- **Sync** (`sync_service.dart`, ported from the site's sync/merge/plan): device
+  is the source of truth, the account a replica; writes only when something
+  changed. First sign-in with data on **both** sides shows a **merge-choice**
+  dialog (keep both / account / device). Sign-out pushes first, then clears the
+  device copy. A once-a-day opportunistic reconcile (`maybeDailySync`, on
+  open/resume after a target hour — not a timer) keeps free-tier reads/writes low.
+- Merge logic is the data-loss-risk path, so it's unit-tested:
+  `test/sync_merge_test.dart`.
+
+## Theater (Watch video), honestly
+
+Video needs a foreground player, which is the one thing that breaks background
+audio. So Theater plays the **muxed** stream (`video_player`) **only while you're
+in it**: entering pauses the audio engine and sets `videoMode`; leaving hands
+playback straight back to audio at the video's position — background audio is
+never compromised. Same posture as the website's video mode.
+
+## Offline model
+
+- Every played song caches to disk; offline it replays from disk. Search still
+  works (local index) and a cached hit plays straight from disk.
+- **Blocked offline, with a friendly popup** (`blockedOffline` → `offline_dialog`):
+  opening new music (paste / stations / mix / import), Add to queue, Connectors,
+  sign-in, sign-out (it must push first), and loading a not-yet-downloaded synced
+  list. Uncached tracks skip with a quiet throttled note.
+
+## Build & release
+
+- `flutter analyze` clean and a real `flutter build apk --release` at every step.
+- Android: minSdk 23, `ndkVersion 27.0.12077973`, minify OFF (R8 strips
+  reflection used by just_audio/audio_service/youtube_explode — turn on only with
+  keep rules, after hardware testing). Release signing via `key.properties`.
+- Firebase's google-services plugin is applied **only if** `google-services.json`
+  exists, so the app builds before Firebase is set up.
+- CI: `.github/workflows/release-apk.yml` → signed APK → GitHub Releases.
+- **Manual steps**: `docs/APP_SETUP.md` (§0 = Firebase). Roadmap: `docs/ROADMAP.md`.
+
+## Conventions / gotchas
+
+- Commit as `Saiyam Verma <vermasaiyam9@gmail.com>`, no co-author trailer, push
+  to `main` on `Vermasaiyam/mehfil-app`.
+- IDE diagnostics often go stale right after `flutter pub get` (imports flagged
+  "doesn't exist"); trust `flutter analyze`, not the inline squiggles.
+- `Ink` collides with a Flutter widget — the palette class is `AppInk`.
+- Video ids are filesystem-safe, so they're the cache filenames directly.
