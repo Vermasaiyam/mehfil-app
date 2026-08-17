@@ -9,6 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// a large "display size" setting can break the layout.
 class SettingsService extends ChangeNotifier {
   static const _textKey = 'mehfil.textScale.v1';
+  static const _tourKey = 'mehfil.tourSeen.v1';
+
+  bool _tourSeen = true; // assume seen until load says otherwise (no flash)
+  bool get tourSeen => _tourSeen;
 
   /// The hard ceiling on the OS text-scale we honour. Past this, buttons and
   /// rows stop fitting; the app grows text up to here and no further.
@@ -31,7 +35,14 @@ class SettingsService extends ChangeNotifier {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _userScale = prefs.getDouble(_textKey) ?? 1.0;
+    _tourSeen = prefs.getBool(_tourKey) ?? false;
     notifyListeners();
+  }
+
+  Future<void> markTourSeen() async {
+    _tourSeen = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_tourKey, true);
   }
 
   Future<void> setUserScale(double scale) async {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../main.dart';
 import '../services/auth_service.dart';
 import '../services/firebase_service.dart';
 import '../services/greeting.dart';
@@ -92,6 +93,13 @@ class AccountSheet extends StatelessWidget {
                     style: TextStyle(color: Gold.c400, fontSize: 13)),
               ),
             ],
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                replayTour?.call();
+              },
+              child: Text('Take the tour', style: TextStyle(color: Cream.c400, fontSize: 13)),
+            ),
           ],
         ),
       ),

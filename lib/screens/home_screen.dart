@@ -13,6 +13,7 @@ import 'library_sheet.dart';
 import 'player_screen.dart';
 import 'queue_sheet.dart';
 import 'settings_sheet.dart';
+import 'tour.dart';
 
 /// The home surface: the wordmark, the one paste box, and a greeting-lit space
 /// below. Whatever is playing sits in a glass bar at the bottom that opens the
@@ -26,6 +27,63 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _input = TextEditingController();
+  final _pasteKey = GlobalKey();
+  final _queueKey = GlobalKey();
+  final _libraryKey = GlobalKey();
+  final _accountKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    replayTour = _startTour; // let the account sheet re-run it
+    // First launch: run the tour once, after the first frame so the targets
+    // have laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!settings.tourSeen && mounted) {
+        settings.markTourSeen();
+        _startTour();
+      }
+    });
+  }
+
+  void _startTour() {
+    showTour(context, [
+      const TourStep(
+        title: 'Welcome to Mehfil',
+        body:
+            'A quiet place to play the playlists you already have — and, unlike a website, it keeps playing with your screen off. This quick tour points everything out. Leave any time.',
+      ),
+      TourStep(
+        target: _pasteKey,
+        title: 'Start with a link',
+        body:
+            'Paste a playlist or song link — YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — or just search. Then press Play, and it runs start to finish.',
+      ),
+      TourStep(
+        target: _queueKey,
+        title: 'Everything coming up',
+        body:
+            'The whole queue, in order. Drag to reorder, tap to jump — and add a song or merge another playlist without stopping the music.',
+      ),
+      TourStep(
+        target: _libraryKey,
+        title: 'Keep the ones you like',
+        body:
+            'Save a playlist and it waits here. Search across every song you have played, too. Sign in and your library follows you to every device.',
+      ),
+      TourStep(
+        target: _accountKey,
+        title: 'You',
+        body:
+            'Sign in, see your listening, and send a word to us — all in here. Signing in is always optional; everything works without it.',
+      ),
+      const TourStep(
+        title: 'The full player',
+        body:
+            'Whatever is playing sits in the bar at the bottom — tap it for the big player, with lyrics, playback speed, and Watch video. That is everything. Enjoy.',
+      ),
+    ]);
+  }
 
   @override
   void dispose() {
@@ -52,7 +110,15 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _Header(controller: c, input: _input, onSubmit: _play),
+            _Header(
+              controller: c,
+              input: _input,
+              onSubmit: _play,
+              pasteKey: _pasteKey,
+              queueKey: _queueKey,
+              libraryKey: _libraryKey,
+              accountKey: _accountKey,
+            ),
             const Expanded(child: HomeIntro()),
             if (c.tracks.isNotEmpty) _MiniBar(controller: c),
           ],
@@ -63,10 +129,22 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.controller, required this.input, required this.onSubmit});
+  const _Header({
+    required this.controller,
+    required this.input,
+    required this.onSubmit,
+    required this.pasteKey,
+    required this.queueKey,
+    required this.libraryKey,
+    required this.accountKey,
+  });
   final PlayerController controller;
   final TextEditingController input;
   final VoidCallback onSubmit;
+  final GlobalKey pasteKey;
+  final GlobalKey queueKey;
+  final GlobalKey libraryKey;
+  final GlobalKey accountKey;
 
   void _sheet(BuildContext context, Widget child) => showModalBottomSheet(
         context: context,
@@ -88,6 +166,7 @@ class _Header extends StatelessWidget {
                   style: TextStyle(fontSize: 30, color: Cream.c50, height: 1)),
               const Spacer(),
               _HeaderIcon(
+                iconKey: accountKey,
                 icon: Icons.person_outline_rounded,
                 tooltip: 'You',
                 onTap: () => _sheet(context, const AccountSheet()),
@@ -98,6 +177,7 @@ class _Header extends StatelessWidget {
                 onTap: () => _sheet(context, const SettingsSheet()),
               ),
               _HeaderIcon(
+                iconKey: queueKey,
                 icon: Icons.queue_music_rounded,
                 tooltip: 'Up next',
                 onTap: () => _sheet(
@@ -106,6 +186,7 @@ class _Header extends StatelessWidget {
                         value: controller, child: const QueueSheet())),
               ),
               _HeaderIcon(
+                iconKey: libraryKey,
                 icon: Icons.library_music_outlined,
                 tooltip: 'Your library',
                 onTap: () => _sheet(
@@ -118,6 +199,7 @@ class _Header extends StatelessWidget {
           const _SecurityNotice(),
           const SizedBox(height: 12),
           GlassPanel(
+            key: pasteKey,
             radius: 30,
             padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
             child: Row(
@@ -171,14 +253,21 @@ class _Header extends StatelessWidget {
 }
 
 class _HeaderIcon extends StatelessWidget {
-  const _HeaderIcon({required this.icon, required this.tooltip, required this.onTap});
+  const _HeaderIcon({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.iconKey,
+  });
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final Key? iconKey;
 
   @override
   Widget build(BuildContext context) {
     return IconButton(
+      key: iconKey,
       tooltip: tooltip,
       onPressed: onTap,
       icon: Icon(icon, color: Gold.c400),

@@ -22,6 +22,10 @@ import 'theme.dart';
 final navigatorKey = GlobalKey<NavigatorState>();
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
+/// Re-run the guided tour. Set by the home screen (which owns the spotlight
+/// targets); called from the account sheet's "Take the tour" entry.
+void Function()? replayTour;
+
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
 final StatsService statsService = StatsService();
