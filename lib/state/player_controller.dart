@@ -138,6 +138,20 @@ class PlayerController extends ChangeNotifier {
         return (tracks: list, title: _titleFromInput(text), error: null);
       }
 
+      // A YouTube Mix (list=RD…) has no playlist page — the backend reads it.
+      final mix = _mixParams(text);
+      if (mix != null) {
+        final res = await _api.mix(mix.list, mix.seed);
+        if (res.tracks.isEmpty) {
+          return (tracks: <Track>[], title: '', error: 'That mix could not be opened.');
+        }
+        return (
+          tracks: res.tracks,
+          title: res.title.isEmpty ? 'YouTube Mix' : res.title,
+          error: null
+        );
+      }
+
       final playlistId = _playlistId(text);
       if (playlistId != null) {
         final list = await _resolver.playlistTracks(playlistId);
@@ -271,6 +285,12 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> setSpeed(double speed) async {
     await handler.setSpeed(speed);
+    notifyListeners();
+  }
+
+  double get volume => handler.player.volume;
+  Future<void> setVolume(double v) async {
+    await handler.player.setVolume(v.clamp(0.0, 1.0));
     notifyListeners();
   }
 
@@ -445,6 +465,21 @@ class PlayerController extends ChangeNotifier {
     if (s.contains('gaana')) return 'Gaana';
     if (s.contains('deezer')) return 'Deezer';
     return 'Playlist';
+  }
+
+  static final _mixListRe = RegExp(r'[?&]list=(RD[A-Za-z0-9_-]+)');
+  static final _rdSeedRe = RegExp(r'^RD([A-Za-z0-9_-]{11})$');
+
+  /// A mix needs its RD id and the seed video it's built around. The seed is the
+  /// v= param, or — for an `RD`+videoId auto-mix — the id embedded in the list.
+  ({String list, String seed})? _mixParams(String s) {
+    var list = _mixListRe.firstMatch(s)?.group(1);
+    if (list == null && s.startsWith('RD')) list = s.trim();
+    if (list == null) return null;
+    var seed = _vRe.firstMatch(s)?.group(1);
+    seed ??= _rdSeedRe.firstMatch(list)?.group(1);
+    if (seed == null) return null;
+    return (list: list, seed: seed);
   }
 
   String? _playlistId(String s) {

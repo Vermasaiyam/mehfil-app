@@ -66,6 +66,37 @@ class ApiClient {
     }).toList();
   }
 
+  /// The contents of a YouTube Mix (`list=RD…`). A mix has no playlist page — it
+  /// only exists beside a playing video — so the backend reads it and hands back
+  /// a fixed queue. Needs the mix id and the seed video it is built around.
+  Future<({String title, List<Track> tracks})> mix(String list, String seed) async {
+    final header = await _encKeyHeader();
+    final res = await http.get(
+      Uri.parse('${AppConfig.backendUrl}/api/ytmix?list='
+          '${Uri.encodeQueryComponent(list)}&v=${Uri.encodeQueryComponent(seed)}'),
+      headers: {
+        if (header != null) 'X-Enc-Key': header,
+        'Accept': 'application/json',
+      },
+    ).timeout(const Duration(seconds: 20));
+
+    final json = jsonDecode(_plaintext(res.body));
+    if (res.statusCode != 200) {
+      final msg = (json is Map && json['error'] is String)
+          ? json['error'] as String
+          : 'That mix could not be opened.';
+      throw ImportException(msg);
+    }
+    final map = json as Map<String, dynamic>;
+    final tracks = ((map['tracks'] as List?) ?? const [])
+        .map((t) {
+          final m = t as Map<String, dynamic>;
+          return Track(videoId: m['id'] as String?, title: (m['title'] as String?) ?? 'Unknown');
+        })
+        .toList();
+    return (title: (map['title'] as String?) ?? 'YouTube Mix', tracks: tracks);
+  }
+
   /// Every public playlist on a YouTube channel — the "bring my playlists
   /// across" connector. Throws [ImportException] with a listener-facing message.
   Future<({String channel, List<ChannelPlaylist> playlists})> channelPlaylists(

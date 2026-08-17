@@ -7,6 +7,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
+import '../widgets/offline_banner.dart';
 import '../widgets/song_search.dart';
 import 'account_sheet.dart';
 import 'home_intro.dart';
@@ -88,12 +89,19 @@ class _MainShellState extends State<MainShell> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(
-          index: _index,
+        child: Column(
           children: [
-            _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
-            const _SearchTab(),
-            const _LibraryTab(),
+            const OfflineBanner(),
+            Expanded(
+              child: IndexedStack(
+                index: _index,
+                children: [
+                  _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
+                  const _SearchTab(),
+                  const _LibraryTab(),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -175,96 +183,108 @@ class _HomeTabState extends State<_HomeTab> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-          child: Row(
-            children: [
-              const Text('महफ़िल',
-                  style: TextStyle(fontSize: 30, color: Cream.c50, height: 1)),
-              const Spacer(),
-              IconButton(
-                key: widget.accountKey,
-                tooltip: 'You',
-                onPressed: () => _sheet(const AccountSheet()),
-                icon: const Icon(Icons.person_outline_rounded, color: Gold.c400),
-              ),
-              IconButton(
-                tooltip: 'Text size',
-                onPressed: () => _sheet(const SettingsSheet()),
-                icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
-              ),
-              IconButton(
-                key: widget.queueKey,
-                tooltip: 'Up next',
-                onPressed: () => _sheet(ChangeNotifierProvider.value(
-                    value: c, child: const QueueSheet())),
-                icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const _SecurityNotice(),
-              const SizedBox(height: 8),
-              GlassPanel(
-                key: widget.pasteKey,
-                radius: 30,
-                padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _input,
-                        style: const TextStyle(color: Cream.c50),
-                        textInputAction: TextInputAction.go,
-                        onSubmitted: (_) => _play(),
-                        decoration: const InputDecoration(
-                          hintText: 'Paste a link, or search',
-                          hintStyle: TextStyle(color: Cream.c600),
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      height: 46,
-                      child: FilledButton(
-                        onPressed: c.loading ? null : _play,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Cream.c50,
-                          foregroundColor: AppInk.c900,
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 22),
-                        ),
-                        child: c.loading
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: AppInk.c900))
-                            : const Text('Play'),
-                      ),
-                    ),
-                  ],
+    // The landing breathes with whatever is playing — a soft wash of its art,
+    // or a calm gold glow on ink when nothing is.
+    return ArtworkBackdrop(
+      imageUrl: c.current?.thumbnail,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 12, 10, 0),
+            child: Row(
+              children: [
+                const Text('महफ़िल',
+                    style: TextStyle(fontSize: 26, color: Cream.c50, height: 1)),
+                const Spacer(),
+                IconButton(
+                  key: widget.accountKey,
+                  tooltip: 'You',
+                  onPressed: () => _sheet(const AccountSheet()),
+                  icon: const Icon(Icons.person_outline_rounded, color: Gold.c400),
+                  visualDensity: VisualDensity.compact,
                 ),
-              ),
-              if (c.error != null) ...[
-                const SizedBox(height: 10),
-                Text(c.error!,
-                    style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+                IconButton(
+                  tooltip: 'Text size',
+                  onPressed: () => _sheet(const SettingsSheet()),
+                  icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  key: widget.queueKey,
+                  tooltip: 'Up next',
+                  onPressed: () => _sheet(ChangeNotifierProvider.value(
+                      value: c, child: const QueueSheet())),
+                  icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
+                  visualDensity: VisualDensity.compact,
+                ),
               ],
-            ],
+            ),
           ),
-        ),
-        const Expanded(child: HomeIntro()),
-      ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Clock(),
+                const SizedBox(height: 16),
+                const GreetingLine(),
+                const _SecurityNotice(),
+                const SizedBox(height: 18),
+                GlassPanel(
+                  key: widget.pasteKey,
+                  radius: 30,
+                  padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _input,
+                          style: const TextStyle(color: Cream.c50),
+                          textInputAction: TextInputAction.go,
+                          onSubmitted: (_) => _play(),
+                          decoration: const InputDecoration(
+                            hintText: 'Paste a link, or search',
+                            hintStyle: TextStyle(color: Cream.c600),
+                            border: InputBorder.none,
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 46,
+                        child: FilledButton(
+                          onPressed: c.loading ? null : _play,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Cream.c50,
+                            foregroundColor: AppInk.c900,
+                            shape: const StadiumBorder(),
+                            padding: const EdgeInsets.symmetric(horizontal: 22),
+                          ),
+                          child: c.loading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: AppInk.c900))
+                              : const Text('Play'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (c.error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(c.error!,
+                      style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Expanded(child: HomeIntro()),
+        ],
+      ),
     );
   }
 }

@@ -8,19 +8,17 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 
-/// The landing look when nothing is playing: a greeting from your own clock, a
-/// line about listening that changes on its own, and — if the console has set
-/// any — a few one-tap stations. The website's hero, quietly.
+/// The scrolling part of the landing: a rotating line about listening, and — if
+/// the console has set any — a few one-tap stations. The greeting and clock sit
+/// above it, in the fixed header.
 class HomeIntro extends StatelessWidget {
   const HomeIntro({super.key});
 
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 18, 28, 28),
+      padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
       children: const [
-        _GreetingLine(),
-        SizedBox(height: 28),
         _QuoteLine(),
         _Stations(),
       ],
@@ -28,13 +26,85 @@ class HomeIntro extends StatelessWidget {
   }
 }
 
-class _GreetingLine extends StatefulWidget {
-  const _GreetingLine();
+/// A live clock — big serif time and a date line, from the listener's own
+/// device, the way the website's top bar reads. Ticks to the minute.
+class Clock extends StatefulWidget {
+  const Clock({super.key});
   @override
-  State<_GreetingLine> createState() => _GreetingLineState();
+  State<Clock> createState() => _ClockState();
 }
 
-class _GreetingLineState extends State<_GreetingLine> {
+class _ClockState extends State<Clock> {
+  Timer? _timer;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  static const _days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  static const _months = [
+    'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+    'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final h24 = _now.hour;
+    final h = h24 % 12 == 0 ? 12 : h24 % 12;
+    final m = _now.minute.toString().padLeft(2, '0');
+    final ampm = h24 < 12 ? 'am' : 'pm';
+    final date =
+        '${_days[_now.weekday - 1]} · ${_now.day} ${_months[_now.month - 1]}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RichText(
+          text: TextSpan(
+            children: [
+              TextSpan(
+                text: '$h:$m',
+                style: const TextStyle(
+                    color: Cream.c50, fontSize: 38, fontFamily: 'Georgia', height: 1),
+              ),
+              TextSpan(
+                text: ' $ampm',
+                style: TextStyle(
+                    color: Cream.c400, fontSize: 18, fontFamily: 'Georgia', height: 1),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(date,
+            style: TextStyle(
+                color: Gold.c400.withValues(alpha: 0.85),
+                fontSize: 10.5,
+                letterSpacing: 2)),
+      ],
+    );
+  }
+}
+
+/// The greeting from your own clock — reused in the home header.
+class GreetingLine extends StatefulWidget {
+  const GreetingLine({super.key});
+  @override
+  State<GreetingLine> createState() => _GreetingLineState();
+}
+
+class _GreetingLineState extends State<GreetingLine> {
   late Greeting _g;
   Timer? _timer;
 
@@ -61,15 +131,14 @@ class _GreetingLineState extends State<_GreetingLine> {
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(_g.hello,
-            textAlign: TextAlign.center,
             style: const TextStyle(
-                color: Cream.c50, fontSize: 22, fontFamily: 'Georgia')),
-        const SizedBox(height: 6),
+                color: Cream.c50, fontSize: 21, fontFamily: 'Georgia')),
+        const SizedBox(height: 4),
         Text(_g.line,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Cream.c400, fontSize: 13, height: 1.4)),
+            style: const TextStyle(color: Cream.c400, fontSize: 12.5, height: 1.4)),
       ],
     );
   }

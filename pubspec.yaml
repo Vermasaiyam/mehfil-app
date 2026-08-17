@@ -57,6 +57,10 @@ dependencies:
   # foreground extra — audio-only background stays with just_audio/audio_service,
   # exactly as the website's video mode is foreground too.
   video_player: ^2.9.2
+  # A quiet "you're offline" banner, like the website's network note.
+  connectivity_plus: ^6.1.0
+  # Open the contact/social links on the About screen.
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

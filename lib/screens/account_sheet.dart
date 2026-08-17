@@ -7,6 +7,7 @@ import '../services/firebase_service.dart';
 import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
+import 'about_screen.dart';
 import 'auth_sheet.dart';
 import 'feedback_sheet.dart';
 
@@ -93,12 +94,25 @@ class AccountSheet extends StatelessWidget {
                     style: TextStyle(color: Gold.c400, fontSize: 13)),
               ),
             ],
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                replayTour?.call();
-              },
-              child: Text('Take the tour', style: TextStyle(color: Cream.c400, fontSize: 13)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    replayTour?.call();
+                  },
+                  child: Text('Take the tour', style: TextStyle(color: Cream.c400, fontSize: 13)),
+                ),
+                Text('·', style: TextStyle(color: Cream.c600)),
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(AboutScreen.route());
+                  },
+                  child: Text('About', style: TextStyle(color: Cream.c400, fontSize: 13)),
+                ),
+              ],
             ),
           ],
         ),
