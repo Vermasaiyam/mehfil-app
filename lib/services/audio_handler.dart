@@ -56,13 +56,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// can say so once rather than silently skipping everything.
   void Function()? onOfflineMiss;
 
+  /// Called when a list plays to its end with repeat off — the controller uses
+  /// it to roll on into the next saved playlist. Null → just stop at the end.
+  Future<void> Function()? onQueueEnd;
+
   final List<Track> _queue = [];
   int _index = 0;
   /// Guards against a slow resolve for track A winning after the user has
   /// already skipped to track B.
   int _loadToken = 0;
 
-  RepeatMode repeat = RepeatMode.all;
+  // Default off, so a finished list rolls on into the next saved playlist
+  // (all → loop this one · one → repeat the song) — the home-tab flow.
+  RepeatMode repeat = RepeatMode.off;
   bool shuffle = false;
   final _rng = Random();
 
@@ -267,8 +273,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final next = _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
     if (next != null) {
       await playAt(next);
+    } else if (onQueueEnd != null) {
+      // End of the list, repeat off — hand off to the library chain.
+      await onQueueEnd!();
     } else {
-      // End of the list, repeat off — stop cleanly.
       await _player.pause();
     }
   }

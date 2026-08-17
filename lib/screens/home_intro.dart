@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/track.dart';
 import '../services/greeting.dart';
+import '../services/library_service.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -21,8 +23,177 @@ class HomeIntro extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
       children: const [
         _QuoteLine(),
+        _SavedPlaylists(),
         _Stations(),
       ],
+    );
+  }
+}
+
+/// Your saved playlists, right on the landing so it isn't a wall of empty space.
+/// Each one opens into its songs — tap a song to play it, or queue it up.
+class _SavedPlaylists extends StatelessWidget {
+  const _SavedPlaylists();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final lists = c.savedLists;
+    if (lists.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Your playlists',
+              style: TextStyle(color: Cream.c600, fontSize: 12)),
+          const SizedBox(height: 8),
+          for (final l in lists) _PlaylistCard(list: l),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlaylistCard extends StatelessWidget {
+  const _PlaylistCard({required this.list});
+  final SavedList list;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.read<PlayerController>();
+    final songs = list.tracks;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: AppInk.c700,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          iconColor: Gold.c400,
+          collapsedIconColor: Cream.c600,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.only(bottom: 6),
+          leading: _Thumb(url: list.artUrl),
+          title: Text(list.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Cream.c50, fontSize: 14)),
+          subtitle: Text(
+              songs.isEmpty ? 'Tap play to open' : '${songs.length} songs',
+              style: const TextStyle(color: Cream.c400, fontSize: 11.5)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.play_circle_fill_rounded,
+                    color: Cream.c50, size: 30),
+                onPressed: () => c.openSaved(list),
+              ),
+              const Icon(Icons.expand_more_rounded, color: Cream.c600),
+            ],
+          ),
+          children: [
+            for (var i = 0; i < songs.length; i++)
+              _SongRow(
+                track: songs[i],
+                index: i,
+                onPlay: () => c.playFromSaved(list, i),
+                onQueue: () => _queued(context, c, songs[i]),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => c.shareList(list),
+                icon: const Icon(Icons.ios_share_rounded,
+                    color: Gold.c400, size: 16),
+                label: Text('Share playlist',
+                    style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _queued(BuildContext context, PlayerController c, Track t) {
+    c.addTrackToQueue(t);
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Added to the queue')));
+  }
+}
+
+class _SongRow extends StatelessWidget {
+  const _SongRow(
+      {required this.track,
+      required this.index,
+      required this.onPlay,
+      required this.onQueue});
+  final Track track;
+  final int index;
+  final VoidCallback onPlay;
+  final VoidCallback onQueue;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onPlay,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              child: Text('${index + 1}',
+                  style: TextStyle(color: Cream.c600, fontSize: 12)),
+            ),
+            Expanded(
+              child: Text(track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Cream.c200, fontSize: 13)),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Add to queue',
+              icon: const Icon(Icons.add_rounded, color: Cream.c400, size: 20),
+              onPressed: onQueue,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  const _Thumb({this.url});
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: 42,
+        height: 42,
+        child: (url == null || url!.isEmpty)
+            ? Container(
+                color: AppInk.c600,
+                child: const Icon(Icons.queue_music_rounded,
+                    color: Cream.c600, size: 20))
+            : Image.network(url!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                    color: AppInk.c600,
+                    child: const Icon(Icons.queue_music_rounded,
+                        color: Cream.c600, size: 20))),
+      ),
     );
   }
 }

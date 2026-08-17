@@ -30,6 +30,9 @@ class PlayerController extends ChangeNotifier {
       _scheduleSave();
     });
     handler.mediaItem.listen((_) => notifyListeners());
+    // When a list plays to its end (repeat off), roll on through the saved
+    // library — next playlist, then the one after, wrapping to the first.
+    handler.onQueueEnd = _onQueueEnd;
     _loadLibrary();
     _restoreSession();
     // Count listening on your own device (the website's stats). One tick a few
@@ -265,8 +268,9 @@ class PlayerController extends ChangeNotifier {
     if (song.videoId != null) await open(song.videoId!);
   }
 
-  /// Reopen a saved list without any network round-trip for the list itself.
-  Future<void> openSaved(SavedList entry) async {
+  /// Reopen a saved list without any network round-trip for the list itself,
+  /// starting at [startIndex] (a song tapped inside the list on the home tab).
+  Future<void> openSaved(SavedList entry, {int startIndex = 0}) async {
     // A list pulled from the account carries no tracks — re-import it from its
     // source the moment it is opened.
     if (entry.tracks.isEmpty) {
@@ -278,10 +282,59 @@ class PlayerController extends ChangeNotifier {
     // Fresh copies, so playback's per-track resolution does not mutate the
     // stored list.
     final fresh = entry.tracks.map((t) => Track.fromJson(t.toJson())).toList();
-    await handler.setQueue(fresh);
+    await handler.setQueue(fresh,
+        startIndex: startIndex.clamp(0, fresh.length - 1));
     await _remember(entry.id, entry.title, fresh); // bump recency / play count
     unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
     notifyListeners();
+  }
+
+  /// Play one song from inside a saved list, keeping the rest as the queue.
+  Future<void> playFromSaved(SavedList entry, int index) =>
+      openSaved(entry, startIndex: index);
+
+  /// Drop a single song onto the end of the queue — or start it playing if
+  /// nothing is on yet.
+  Future<void> addTrackToQueue(Track track) async {
+    if (tracks.isEmpty) {
+      _sourceInput = track.videoId;
+      _listTitle = track.title;
+      await handler.setQueue([track]);
+    } else {
+      handler.addAll([track]);
+    }
+    notifyListeners();
+  }
+
+  // ── continuous library play ────────────────────────────────────────────────
+
+  DateTime? _lastChainAt;
+  int _rapidHops = 0;
+
+  /// Called by the handler the moment a list ends with repeat off. Moves to the
+  /// next saved playlist, wrapping the last back to the first — so listening
+  /// never just stops while there's a library to play.
+  Future<void> _onQueueEnd() async {
+    if (savedLists.isEmpty) {
+      await handler.pause();
+      return;
+    }
+    // Guard a runaway: if ends fire back-to-back (empty/broken lists), stop
+    // after a lap instead of spinning. Real playback resets this.
+    final now = DateTime.now();
+    _rapidHops = (_lastChainAt != null &&
+            now.difference(_lastChainAt!) < const Duration(seconds: 3))
+        ? _rapidHops + 1
+        : 0;
+    _lastChainAt = now;
+    if (_rapidHops > savedLists.length) {
+      await handler.pause();
+      return;
+    }
+    final ids = savedLists.map((e) => e.id).toList();
+    final cur = ids.indexOf(_sourceInput ?? '');
+    final next = cur < 0 ? 0 : (cur + 1) % savedLists.length;
+    await openSaved(savedLists[next]);
   }
 
   // ── transport ────────────────────────────────────────────────────────────
@@ -458,14 +511,33 @@ class PlayerController extends ChangeNotifier {
 
   // ── sharing ──────────────────────────────────────────────────────────────
 
+  /// Share what's playing. The Mehfil web link is always there; the original
+  /// source link (YouTube/Spotify) rides along when we have one.
   Future<void> shareCurrent() async {
-    final link = _sourceInput != null &&
-            (_sourceInput!.startsWith('http') || _sourceInput!.startsWith('spotify:'))
-        ? _sourceInput!
-        : AppConfig.backendUrl;
-    final what = _listTitle.isEmpty ? 'this on Mehfil' : '"$_listTitle" on Mehfil';
-    await SharePlus.instance.share(ShareParams(text: 'Listening to $what — $link'));
+    final what = _listTitle.isEmpty ? 'this' : '"$_listTitle"';
+    await SharePlus.instance
+        .share(ShareParams(text: 'Listening to $what on Mehfil'
+            ' — ${AppConfig.backendUrl}${_sourceLink(_sourceInput)}'));
   }
+
+  /// Share a saved playlist from the library / home tab.
+  Future<void> shareList(SavedList entry) async {
+    await SharePlus.instance.share(ShareParams(
+        text: 'Listen to "${entry.label}" on Mehfil'
+            ' — ${AppConfig.backendUrl}${_sourceLink(entry.id)}'));
+  }
+
+  /// Share the app itself — just the web link.
+  Future<void> shareApp() async {
+    await SharePlus.instance.share(ShareParams(
+        text: 'Mehfil — play any playlist, start to finish, with background'
+            ' audio. ${AppConfig.backendUrl}'));
+  }
+
+  String _sourceLink(String? s) =>
+      (s != null && (s.startsWith('http') || s.startsWith('spotify:')))
+          ? '\n$s'
+          : '';
 
   // ── input parsing (mirrors the website's lib/yt parsing) ──────────────────
 
