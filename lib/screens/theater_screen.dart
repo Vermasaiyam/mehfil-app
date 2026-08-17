@@ -120,12 +120,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final wasPlaying = _video?.value.isPlaying ?? _resumePlaying;
     _trackSub?.cancel();
     _video?.removeListener(_onTick);
-    await _video?.dispose();
-    _video = null;
-    await _restoreOrientation();
-    // Hand the sound back to the audio engine at the video's position.
-    await _c.exitVideoMode(pos, play: wasPlaying);
-    if (mounted) Navigator.of(context).pop();
+    try {
+      await _video?.dispose();
+      _video = null;
+      await _restoreOrientation();
+      // Hand the sound back to the audio engine at the video's position.
+      await _c.exitVideoMode(pos, play: wasPlaying);
+    } catch (_) {
+      // Cleanup must never trap us on this screen — leave regardless.
+    } finally {
+      if (mounted) Navigator.of(context).pop();
+    }
   }
 
   Future<void> _toggleFullscreen() async {

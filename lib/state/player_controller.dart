@@ -218,11 +218,14 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Leave video mode and hand playback back to audio at [position].
+  /// Leave video mode and hand playback back to audio at [position]. Seek/play
+  /// are best-effort — a stale or unresolved source must not block leaving.
   Future<void> exitVideoMode(Duration position, {required bool play}) async {
     handler.videoMode = false;
-    await handler.seek(position);
-    if (play) await handler.play();
+    try {
+      await handler.seek(position);
+      if (play) await handler.play();
+    } catch (_) {/* leaving Theater matters more than resuming exactly */}
     notifyListeners();
   }
 
