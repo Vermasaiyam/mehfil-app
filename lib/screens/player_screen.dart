@@ -1,0 +1,431 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../main.dart';
+import '../services/audio_handler.dart';
+import '../state/player_controller.dart';
+import '../theme.dart';
+import '../widgets/artwork.dart';
+import '../widgets/glass.dart';
+import 'lyrics_sheet.dart';
+import 'queue_sheet.dart';
+
+/// The full-screen "now playing" — big artwork over a blurred wash of that same
+/// artwork, glass controls, everything one swipe from the queue and the lyrics.
+/// This is the room lit up; the website never had a screen this focused.
+class PlayerScreen extends StatelessWidget {
+  const PlayerScreen({super.key});
+
+  static Route<void> route() => PageRouteBuilder(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 360),
+        reverseTransitionDuration: const Duration(milliseconds: 300),
+        pageBuilder: (_, __, ___) => const PlayerScreen(),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return SlideTransition(
+            position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(curved),
+            child: child,
+          );
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final track = c.current;
+
+    return Scaffold(
+      body: ArtworkBackdrop(
+        imageUrl: track?.thumbnail,
+        child: SafeArea(
+          child: GestureDetector(
+            onVerticalDragEnd: (d) {
+              if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).pop();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              child: Column(
+                children: [
+                  _TopRow(controller: c),
+                  Expanded(
+                    child: Center(
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final side = box.maxWidth.clamp(0, 360).toDouble();
+                          return Artwork(track: track, size: side);
+                        },
+                      ),
+                    ),
+                  ),
+                  _TitleBlock(controller: c),
+                  const SizedBox(height: 18),
+                  const _Seek(),
+                  const SizedBox(height: 8),
+                  _Transport(controller: c),
+                  const SizedBox(height: 14),
+                  _Actions(controller: c),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopRow extends StatelessWidget {
+  const _TopRow({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = controller.tracks.length;
+    return Row(
+      children: [
+        IconButton(
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Cream.c200, size: 30),
+        ),
+        Expanded(
+          child: Column(
+            children: [
+              Text('NOW PLAYING',
+                  style: TextStyle(
+                      color: Gold.c400.withValues(alpha: 0.8),
+                      fontSize: 10,
+                      letterSpacing: 3,
+                      fontFamily: 'Inter')),
+              const SizedBox(height: 2),
+              Text(
+                total == 0
+                    ? controller.listTitle
+                    : '${controller.listTitle} · ${controller.currentIndex + 1}/$total',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Cream.c400, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Up next',
+          onPressed: () => showModalBottomSheet(
+            context: context,
+            backgroundColor: Colors.transparent,
+            isScrollControlled: true,
+            builder: (_) => ChangeNotifierProvider.value(
+                value: controller, child: const QueueSheet()),
+          ),
+          icon: const Icon(Icons.queue_music_rounded, color: Cream.c200),
+        ),
+      ],
+    );
+  }
+}
+
+class _TitleBlock extends StatelessWidget {
+  const _TitleBlock({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = controller.current;
+    return Column(
+      children: [
+        Text(
+          t?.title ?? 'Nothing playing',
+          maxLines: 2,
+          textAlign: TextAlign.center,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+              color: Cream.c50, fontSize: 26, height: 1.15, fontFamily: 'Georgia'),
+        ),
+        if (t?.artist != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            t!.artist!.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                color: Cream.c400, fontSize: 11.5, letterSpacing: 2),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Seek extends StatefulWidget {
+  const _Seek();
+  @override
+  State<_Seek> createState() => _SeekState();
+}
+
+class _SeekState extends State<_Seek> {
+  double? _scrub;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.read<PlayerController>();
+    return StreamBuilder<Duration>(
+      stream: audioHandler.player.positionStream,
+      builder: (context, snap) {
+        final dur = audioHandler.player.duration ?? Duration.zero;
+        final max = dur.inMilliseconds.toDouble();
+        final pos = _scrub ??
+            snap.data?.inMilliseconds.clamp(0, max <= 0 ? 0 : max.toInt()).toDouble() ??
+            0;
+        return Column(
+          children: [
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              ),
+              child: Slider(
+                value: max <= 0 ? 0 : pos.clamp(0, max),
+                max: max <= 0 ? 1 : max,
+                onChanged: max <= 0 ? null : (v) => setState(() => _scrub = v),
+                onChangeEnd: max <= 0
+                    ? null
+                    : (v) {
+                        c.seek(Duration(milliseconds: v.toInt()));
+                        setState(() => _scrub = null);
+                      },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(_fmt(Duration(milliseconds: pos.toInt())),
+                      style: const TextStyle(color: Cream.c600, fontSize: 11)),
+                  Text(max <= 0 ? '--:--' : _fmt(dur),
+                      style: const TextStyle(color: Cream.c600, fontSize: 11)),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  static String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+}
+
+class _Transport extends StatelessWidget {
+  const _Transport({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final repeatIcon =
+        controller.repeat == RepeatMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        IconButton(
+          onPressed: controller.toggleShuffle,
+          icon: Icon(Icons.shuffle_rounded,
+              color: controller.shuffle ? Gold.c400 : Cream.c400, size: 24),
+        ),
+        IconButton(
+          onPressed: controller.prev,
+          icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 40),
+        ),
+        StreamBuilder<bool>(
+          stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
+          builder: (context, snap) {
+            final playing = snap.data ?? false;
+            return GestureDetector(
+              onTap: controller.toggle,
+              child: Container(
+                width: 74,
+                height: 74,
+                decoration: BoxDecoration(
+                  color: Cream.c50,
+                  shape: BoxShape.circle,
+                  boxShadow: kShadowLift,
+                ),
+                child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: AppInk.c900, size: 40),
+              ),
+            );
+          },
+        ),
+        IconButton(
+          onPressed: controller.next,
+          icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 40),
+        ),
+        IconButton(
+          onPressed: controller.cycleRepeat,
+          icon: Icon(repeatIcon,
+              color: controller.repeat == RepeatMode.off ? Cream.c400 : Gold.c400, size: 24),
+        ),
+      ],
+    );
+  }
+}
+
+class _Actions extends StatelessWidget {
+  const _Actions({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPanel(
+      radius: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _act(
+            icon: controller.isSaved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: controller.isSaved ? Gold.c400 : Cream.c200,
+            label: 'Save',
+            onTap: controller.canSave ? controller.saveCurrent : null,
+          ),
+          _act(
+            icon: Icons.article_outlined,
+            label: 'Lyrics',
+            onTap: () => showModalBottomSheet(
+              context: context,
+              backgroundColor: Colors.transparent,
+              isScrollControlled: true,
+              builder: (_) => ChangeNotifierProvider.value(
+                  value: controller, child: const LyricsSheet()),
+            ),
+          ),
+          _SpeedAction(controller: controller),
+          _act(
+            icon: Icons.ios_share_rounded,
+            label: 'Share',
+            onTap: controller.shareCurrent,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _act({
+    required IconData icon,
+    required String label,
+    VoidCallback? onTap,
+    Color color = Cream.c200,
+  }) =>
+      Expanded(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              children: [
+                Icon(icon, color: onTap == null ? Cream.c600 : color, size: 22),
+                const SizedBox(height: 4),
+                Text(label,
+                    style: TextStyle(
+                        color: onTap == null ? Cream.c600 : Cream.c400, fontSize: 10.5)),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+class _SpeedAction extends StatelessWidget {
+  const _SpeedAction({required this.controller});
+  final PlayerController controller;
+
+  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showModalBottomSheet(
+          context: context,
+          backgroundColor: Colors.transparent,
+          builder: (_) => _SpeedSheet(controller: controller, speeds: _speeds),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            children: [
+              Icon(Icons.speed_rounded,
+                  color: controller.speed == 1.0 ? Cream.c200 : Gold.c400, size: 22),
+              const SizedBox(height: 4),
+              Text(controller.speed == 1.0 ? 'Speed' : '${controller.speed}×',
+                  style: const TextStyle(color: Cream.c400, fontSize: 10.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpeedSheet extends StatelessWidget {
+  const _SpeedSheet({required this.controller, required this.speeds});
+  final PlayerController controller;
+  final List<double> speeds;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Container(
+        decoration: const BoxDecoration(
+          color: AppInk.c800,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Playback speed',
+                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final s in speeds)
+                  GestureDetector(
+                    onTap: () {
+                      controller.setSpeed(s);
+                      Navigator.of(context).pop();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: (controller.speed - s).abs() < 0.01 ? Cream.c50 : AppInk.c700,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(s == 1.0 ? '1×' : '$s×',
+                          style: TextStyle(
+                              color: (controller.speed - s).abs() < 0.01
+                                  ? AppInk.c900
+                                  : Cream.c200,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

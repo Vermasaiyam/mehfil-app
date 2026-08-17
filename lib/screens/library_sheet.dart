@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/song_search.dart';
 
 /// Saved playlists, kept on this device — reopen or remove them. Matches the
 /// website's library.
@@ -46,7 +47,12 @@ class LibrarySheet extends StatelessWidget {
                     fontSize: 20,
                     fontFamily: 'Georgia')),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 4),
+            child: SongSearch(),
+          ),
+          const SizedBox(height: 12),
           if (lists.isEmpty)
             Padding(
               padding: const EdgeInsets.all(32),
@@ -81,11 +87,11 @@ class LibrarySheet extends StatelessWidget {
                                   width: 46, height: 46, color: AppInk.c600),
                             ),
                     ),
-                    title: Text(l.title,
+                    title: Text(l.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: Cream.c50, fontSize: 14)),
-                    subtitle: Text('${l.tracks.length} songs',
+                    subtitle: Text('${l.count} songs',
                         style: TextStyle(color: Cream.c400, fontSize: 12)),
                     trailing: IconButton(
                       icon: Icon(Icons.close, color: Cream.c600, size: 18),

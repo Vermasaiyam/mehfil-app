@@ -19,7 +19,30 @@ class Cream {
 class Gold {
   static const c300 = Color(0xFFE7C982);
   static const c400 = Color(0xFFD4AF61);
+  static const c500 = Color(0xFFC8A24A);
 }
+
+/// The website's frosted-glass surface, in Flutter terms. A translucent white
+/// tint over a blurred background with a hairline edge — the single most
+/// recognisable piece of Mehfil's look.
+class Glass {
+  /// `.glass` — rgba(255,255,255,0.045) with a white/7% edge, 24px blur.
+  static const fill = Color(0x0BFFFFFF); // ~4.5% white
+  static const edge = Color(0x12FFFFFF); // ~7% white
+  static const blur = 24.0;
+
+  /// `.glass-strong` — an opaque-ish ink panel for sheets, 32px blur.
+  static const strongFill = Color(0xB80B0C10); // rgba(11,12,16,0.72)
+  static const strongBlur = 32.0;
+}
+
+/// The website's shadows (`shadow-lift` / `shadow-art` / `shadow-halo`).
+const kShadowLift = [
+  BoxShadow(color: Color(0xD9000000), blurRadius: 80, spreadRadius: -24, offset: Offset(0, 24)),
+];
+const kShadowArt = [
+  BoxShadow(color: Color(0xF2000000), blurRadius: 90, spreadRadius: -30, offset: Offset(0, 32)),
+];
 
 ThemeData mehfilTheme() {
   const scheme = ColorScheme.dark(

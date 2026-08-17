@@ -11,6 +11,7 @@ import '../services/library_service.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 import '../services/session_service.dart';
+import '../services/song_index.dart';
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
 
@@ -44,6 +45,7 @@ class PlayerController extends ChangeNotifier {
   final LyricsService lyrics = LyricsService();
   final LibraryService _library = LibraryService();
   final SessionService _session = SessionService();
+  final SongIndexService songIndex = SongIndexService();
   Timer? _saveTimer;
   Timer? _statsTimer;
 
@@ -90,61 +92,104 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final resolved = await _resolveInput(text);
+      if (resolved.error != null) {
+        error = resolved.error;
+        return;
+      }
       _sourceInput = text;
+      _listTitle = resolved.title;
+      await handler.setQueue(resolved.tracks);
+      unawaited(songIndex.record(resolved.tracks,
+          listTitle: resolved.title, listId: text));
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
 
+  /// Add a song, or merge another playlist, into the queue that is already
+  /// playing — without interrupting it. Returns how many were added, or throws
+  /// [AddException] with a human message.
+  Future<int> addToQueue(String input) async {
+    final text = input.trim();
+    if (text.isEmpty) return 0;
+    final resolved = await _resolveInput(text);
+    if (resolved.error != null) throw AddException(resolved.error!);
+    if (resolved.tracks.isEmpty) throw const AddException('Nothing to add from that.');
+    handler.addAll(resolved.tracks);
+    unawaited(songIndex.record(resolved.tracks,
+        listTitle: _listTitle, listId: _sourceInput));
+    notifyListeners();
+    return resolved.tracks.length;
+  }
+
+  /// Turns any input (import link / YouTube playlist / video / plain search)
+  /// into a queue + a title. Shared by [open] and [addToQueue].
+  Future<({List<Track> tracks, String title, String? error})> _resolveInput(
+      String text) async {
+    try {
       if (_isImportLink(text)) {
         final list = await _api.import(text);
         if (list.isEmpty) {
-          error = 'That list came back empty. It may be private.';
-        } else {
-          _listTitle = _titleFromInput(text);
-          await handler.setQueue(list);
+          return (tracks: <Track>[], title: '', error: 'That list came back empty. It may be private.');
         }
-        return;
+        return (tracks: list, title: _titleFromInput(text), error: null);
       }
 
       final playlistId = _playlistId(text);
       if (playlistId != null) {
         final list = await _resolver.playlistTracks(playlistId);
         if (list.isEmpty) {
-          error = 'That playlist could not be opened. It may be private.';
-        } else {
-          _listTitle = 'YouTube playlist';
-          await handler.setQueue(list);
+          return (tracks: <Track>[], title: '', error: 'That playlist could not be opened. It may be private.');
         }
-        return;
+        return (tracks: list, title: 'YouTube playlist', error: null);
       }
 
       final videoId = _videoId(text);
       if (videoId != null) {
         final track = await _resolver.videoTrack(videoId);
         if (track == null) {
-          error = 'That video could not be opened.';
-        } else {
-          _listTitle = track.title;
-          await handler.setQueue([track]);
+          return (tracks: <Track>[], title: '', error: 'That video could not be opened.');
         }
-        return;
+        return (tracks: [track], title: track.title, error: null);
       }
 
       // Plain words → search and play the best match.
       final id = await _resolver.searchId(text);
       if (id == null) {
-        error = 'Nothing was found for that. Try a different search.';
-        return;
+        return (tracks: <Track>[], title: '', error: 'Nothing was found for that. Try a different search.');
       }
-      final track =
-          await _resolver.videoTrack(id) ?? Track(videoId: id, title: text);
-      _listTitle = track.title;
-      await handler.setQueue([track]);
+      final track = await _resolver.videoTrack(id) ?? Track(videoId: id, title: text);
+      return (tracks: [track], title: track.title, error: null);
     } on ImportException catch (e) {
-      error = e.message;
+      return (tracks: <Track>[], title: '', error: e.message);
     } catch (_) {
-      error = 'Something went wrong opening that. Please try again.';
-    } finally {
-      loading = false;
-      notifyListeners();
+      return (tracks: <Track>[], title: '', error: 'Something went wrong opening that. Please try again.');
     }
+  }
+
+  // ── search your songs ──────────────────────────────────────────────────────
+
+  Future<List<IndexedSong>> searchSongs(String query) => songIndex.search(query);
+  Future<int> get indexedSongCount async {
+    await songIndex.search(''); // warms the load; returns []
+    return songIndex.count;
+  }
+
+  /// Play a search hit: jump within the current list if it's already loaded,
+  /// otherwise reopen the song's source list.
+  Future<void> openIndexed(IndexedSong song) async {
+    final at = tracks.indexWhere((t) => t.videoId != null && t.videoId == song.videoId);
+    if (at >= 0) {
+      await playAt(at);
+      return;
+    }
+    if (song.listId != null && song.listId!.isNotEmpty) {
+      await open(song.listId!);
+      return;
+    }
+    if (song.videoId != null) await open(song.videoId!);
   }
 
   /// Reopen a saved list without any network round-trip for the list itself.
@@ -156,10 +201,12 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     _sourceInput = entry.id;
-    _listTitle = entry.title;
+    _listTitle = entry.label;
     // Fresh copies, so playback's per-track resolution does not mutate the
     // stored list.
-    await handler.setQueue(entry.tracks.map((t) => Track.fromJson(t.toJson())).toList());
+    final fresh = entry.tracks.map((t) => Track.fromJson(t.toJson())).toList();
+    await handler.setQueue(fresh);
+    unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
     notifyListeners();
   }
 
@@ -323,4 +370,10 @@ class PlayerController extends ChangeNotifier {
     _resolver.dispose();
     super.dispose();
   }
+}
+
+/// Thrown by [PlayerController.addToQueue] with a human-readable reason.
+class AddException implements Exception {
+  const AddException(this.message);
+  final String message;
 }

@@ -1,20 +1,22 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
-import '../services/audio_handler.dart';
 import '../services/security_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/artwork.dart';
+import '../widgets/glass.dart';
 import 'account_sheet.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
-import 'lyrics_sheet.dart';
+import 'player_screen.dart';
+import 'queue_sheet.dart';
 import 'settings_sheet.dart';
 
-/// The whole app on one quiet screen — a paste box, what is playing with its
-/// controls, and the queue.
+/// The home surface: the wordmark, the one paste box, and a greeting-lit space
+/// below. Whatever is playing sits in a glass bar at the bottom that opens the
+/// full player. Browsing and playing are separate rooms, the way an app feels.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -31,20 +33,28 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  Future<void> _play() async {
+    final c = context.read<PlayerController>();
+    FocusScope.of(context).unfocus();
+    await c.open(_input.text);
+    if (!mounted) return;
+    if (c.tracks.isNotEmpty && c.error == null) {
+      _input.clear();
+      Navigator.of(context).push(PlayerScreen.route());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    final hasQueue = c.tracks.isNotEmpty;
 
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            _Header(controller: c, input: _input),
-            Expanded(
-              child: hasQueue ? _Queue(controller: c) : const HomeIntro(),
-            ),
-            if (hasQueue) _NowPlaying(controller: c),
+            _Header(controller: c, input: _input, onSubmit: _play),
+            const Expanded(child: HomeIntro()),
+            if (c.tracks.isNotEmpty) _MiniBar(controller: c),
           ],
         ),
       ),
@@ -53,17 +63,20 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.controller, required this.input});
+  const _Header({required this.controller, required this.input, required this.onSubmit});
   final PlayerController controller;
   final TextEditingController input;
+  final VoidCallback onSubmit;
+
+  void _sheet(BuildContext context, Widget child) => showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (_) => child,
+      );
 
   @override
   Widget build(BuildContext context) {
-    void submit() {
-      FocusScope.of(context).unfocus();
-      controller.open(input.text);
-    }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
       child: Column(
@@ -74,84 +87,77 @@ class _Header extends StatelessWidget {
               const Text('महफ़िल',
                   style: TextStyle(fontSize: 30, color: Cream.c50, height: 1)),
               const Spacer(),
-              IconButton(
+              _HeaderIcon(
+                icon: Icons.person_outline_rounded,
                 tooltip: 'You',
-                onPressed: () => showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  isScrollControlled: true,
-                  builder: (_) => const AccountSheet(),
-                ),
-                icon: const Icon(Icons.person_outline, color: Gold.c400),
+                onTap: () => _sheet(context, const AccountSheet()),
               ),
-              IconButton(
+              _HeaderIcon(
+                icon: Icons.text_fields_rounded,
                 tooltip: 'Text size',
-                onPressed: () => showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  isScrollControlled: true,
-                  builder: (_) => const SettingsSheet(),
-                ),
-                icon: const Icon(Icons.text_fields, color: Gold.c400),
+                onTap: () => _sheet(context, const SettingsSheet()),
               ),
-              IconButton(
+              _HeaderIcon(
+                icon: Icons.queue_music_rounded,
+                tooltip: 'Up next',
+                onTap: () => _sheet(
+                    context,
+                    ChangeNotifierProvider.value(
+                        value: controller, child: const QueueSheet())),
+              ),
+              _HeaderIcon(
+                icon: Icons.library_music_outlined,
                 tooltip: 'Your library',
-                onPressed: () => showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  isScrollControlled: true,
-                  builder: (_) => ChangeNotifierProvider.value(
-                      value: controller, child: const LibrarySheet()),
-                ),
-                icon: const Icon(Icons.library_music_outlined, color: Gold.c400),
+                onTap: () => _sheet(
+                    context,
+                    ChangeNotifierProvider.value(
+                        value: controller, child: const LibrarySheet())),
               ),
             ],
           ),
           const _SecurityNotice(),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: input,
-                  style: const TextStyle(color: Cream.c50),
-                  textInputAction: TextInputAction.go,
-                  onSubmitted: (_) => submit(),
-                  decoration: InputDecoration(
-                    hintText: 'Paste a link, or search',
-                    hintStyle: const TextStyle(color: Cream.c600),
-                    filled: true,
-                    fillColor: AppInk.c700,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
+          GlassPanel(
+            radius: 30,
+            padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: input,
+                    style: const TextStyle(color: Cream.c50),
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) => onSubmit(),
+                    decoration: const InputDecoration(
+                      hintText: 'Paste a link, or search',
+                      hintStyle: TextStyle(color: Cream.c600),
+                      border: InputBorder.none,
+                      isDense: true,
                     ),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                height: 50,
-                child: FilledButton(
-                  onPressed: controller.loading ? null : submit,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Cream.c50,
-                    foregroundColor: AppInk.c900,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 46,
+                  child: FilledButton(
+                    onPressed: controller.loading ? null : onSubmit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Cream.c50,
+                      foregroundColor: AppInk.c900,
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                    ),
+                    child: controller.loading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: AppInk.c900))
+                        : const Text('Play'),
                   ),
-                  child: controller.loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: AppInk.c900))
-                      : const Text('Play'),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (controller.error != null) ...[
             const SizedBox(height: 10),
@@ -164,10 +170,26 @@ class _Header extends StatelessWidget {
   }
 }
 
+class _HeaderIcon extends StatelessWidget {
+  const _HeaderIcon({required this.icon, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      icon: Icon(icon, color: Gold.c400),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
 /// A one-time, dismissible heads-up when the device is rooted or has Developer
-/// Options on. It never blocks anything — a music player has nothing to lock
-/// down; it just explains, once, why background playback can behave oddly on
-/// such a device (some ROMs and dev toggles kill background services).
+/// Options on. It never blocks anything — it just explains, once, why some ROMs
+/// kill background audio on such a device.
 class _SecurityNotice extends StatefulWidget {
   const _SecurityNotice();
   @override
@@ -216,300 +238,111 @@ class _SecurityNoticeState extends State<_SecurityNotice> {
   }
 }
 
-class _Queue extends StatelessWidget {
-  const _Queue({required this.controller});
-  final PlayerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final tracks = controller.tracks;
-    return ReorderableListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      buildDefaultDragHandles: false,
-      onReorder: controller.moveTrack,
-      itemCount: tracks.length,
-      itemBuilder: (context, i) {
-        final t = tracks[i];
-        final playing = i == controller.currentIndex;
-        return ListTile(
-          key: ValueKey('$i-${t.videoId ?? t.title}'),
-          onTap: t.missing ? null : () => controller.playAt(i),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: t.thumbnail.isEmpty
-                ? Container(width: 44, height: 44, color: AppInk.c600)
-                : CachedNetworkImage(
-                    imageUrl: t.thumbnail,
-                    width: 44,
-                    height: 44,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) =>
-                        Container(width: 44, height: 44, color: AppInk.c600),
-                  ),
-          ),
-          title: Text(
-            t.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: t.missing ? Cream.c600 : (playing ? Gold.c400 : Cream.c50),
-              fontSize: 14,
-            ),
-          ),
-          subtitle: t.artist == null
-              ? null
-              : Text(t.artist!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Cream.c400, fontSize: 12)),
-          trailing: ReorderableDragStartListener(
-            index: i,
-            child: Icon(Icons.drag_handle, color: Cream.c600, size: 20),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _NowPlaying extends StatelessWidget {
-  const _NowPlaying({required this.controller});
+/// The glass bar pinned to the bottom while something is loaded — a thin gold
+/// progress line, the current song, and play/pause. Tapping it opens the full
+/// player; the whole bar is the handle.
+class _MiniBar extends StatelessWidget {
+  const _MiniBar({required this.controller});
   final PlayerController controller;
 
   @override
   Widget build(BuildContext context) {
     final track = controller.current;
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppInk.c800,
-        border: Border(top: BorderSide(color: Colors.white10)),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).push(PlayerScreen.route()),
+        child: GlassPanel(
+          radius: 18,
+          strong: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              const _MiniProgress(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                child: Row(
                   children: [
-                    Text(track?.title ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Cream.c50, fontSize: 14)),
-                    if (track?.artist != null)
-                      Text(track!.artist!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              const TextStyle(color: Cream.c400, fontSize: 12)),
+                    Artwork(track: track, size: 44, radius: 10, shadow: false),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(track?.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Cream.c50, fontSize: 14)),
+                          if (track?.artist != null)
+                            Text(track!.artist!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Cream.c400, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: controller.prev,
+                      icon: const Icon(Icons.skip_previous_rounded, color: Cream.c200),
+                    ),
+                    StreamBuilder<bool>(
+                      stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
+                      builder: (context, snap) {
+                        final playing = snap.data ?? false;
+                        return GestureDetector(
+                          onTap: controller.toggle,
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: const BoxDecoration(
+                                color: Cream.c50, shape: BoxShape.circle),
+                            child: Icon(
+                                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                color: AppInk.c900,
+                                size: 24),
+                          ),
+                        );
+                      },
+                    ),
+                    IconButton(
+                      onPressed: controller.next,
+                      icon: const Icon(Icons.skip_next_rounded, color: Cream.c200),
+                    ),
                   ],
                 ),
               ),
-              _IconAction(
-                icon: controller.isSaved
-                    ? Icons.favorite
-                    : Icons.favorite_border,
-                color: controller.isSaved ? Gold.c400 : Cream.c400,
-                tooltip: controller.isSaved ? 'Saved' : 'Save',
-                onTap: controller.saveCurrent,
-              ),
-              _IconAction(
-                icon: Icons.article_outlined,
-                tooltip: 'Lyrics',
-                onTap: () => showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  isScrollControlled: true,
-                  builder: (_) => ChangeNotifierProvider.value(
-                      value: controller, child: const LyricsSheet()),
-                ),
-              ),
-              _IconAction(
-                icon: Icons.ios_share,
-                tooltip: 'Share',
-                onTap: controller.shareCurrent,
-              ),
             ],
           ),
-          const _SeekBar(),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _IconAction(
-                icon: Icons.shuffle,
-                color: controller.shuffle ? Gold.c400 : Cream.c400,
-                tooltip: 'Shuffle',
-                onTap: controller.toggleShuffle,
-              ),
-              _IconAction(
-                icon: Icons.skip_previous,
-                color: Cream.c50,
-                size: 30,
-                tooltip: 'Previous',
-                onTap: controller.prev,
-              ),
-              _PlayButton(controller: controller),
-              _IconAction(
-                icon: Icons.skip_next,
-                color: Cream.c50,
-                size: 30,
-                tooltip: 'Next',
-                onTap: controller.next,
-              ),
-              _RepeatAction(controller: controller),
-            ],
-          ),
-          _SpeedRow(controller: controller),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _SeekBar extends StatelessWidget {
-  const _SeekBar();
+class _MiniProgress extends StatelessWidget {
+  const _MiniProgress();
 
   @override
   Widget build(BuildContext context) {
-    final c = context.read<PlayerController>();
     return StreamBuilder<Duration>(
       stream: audioHandler.player.positionStream,
       builder: (context, snap) {
-        final pos = snap.data ?? Duration.zero;
         final dur = audioHandler.player.duration ?? Duration.zero;
-        final max = dur.inMilliseconds.toDouble();
-        return Row(
-          children: [
-            Text(_fmt(pos), style: TextStyle(color: Cream.c600, fontSize: 11)),
-            Expanded(
-              child: Slider(
-                value: max <= 0
-                    ? 0
-                    : pos.inMilliseconds.clamp(0, max.toInt()).toDouble(),
-                max: max <= 0 ? 1 : max,
-                onChanged: max <= 0
-                    ? null
-                    : (v) => c.seek(Duration(milliseconds: v.toInt())),
-              ),
-            ),
-            Text(_fmt(dur), style: TextStyle(color: Cream.c600, fontSize: 11)),
-          ],
-        );
-      },
-    );
-  }
-
-  static String _fmt(Duration d) {
-    final m = d.inMinutes;
-    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-}
-
-class _PlayButton extends StatelessWidget {
-  const _PlayButton({required this.controller});
-  final PlayerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<bool>(
-      stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
-      builder: (context, snap) {
-        final playing = snap.data ?? false;
-        return GestureDetector(
-          onTap: controller.toggle,
-          child: Container(
-            width: 56,
-            height: 56,
-            decoration:
-                const BoxDecoration(color: Cream.c50, shape: BoxShape.circle),
-            child: Icon(playing ? Icons.pause : Icons.play_arrow,
-                color: AppInk.c900, size: 30),
+        final pos = snap.data ?? Duration.zero;
+        final frac = dur.inMilliseconds <= 0
+            ? 0.0
+            : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+          child: LinearProgressIndicator(
+            value: frac,
+            minHeight: 2.5,
+            backgroundColor: Colors.white.withValues(alpha: 0.10),
+            valueColor: const AlwaysStoppedAnimation(Gold.c400),
           ),
         );
       },
-    );
-  }
-}
-
-class _RepeatAction extends StatelessWidget {
-  const _RepeatAction({required this.controller});
-  final PlayerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final mode = controller.repeat;
-    final icon = mode == RepeatMode.one ? Icons.repeat_one : Icons.repeat;
-    final active = mode != RepeatMode.off;
-    return _IconAction(
-      icon: icon,
-      color: active ? Gold.c400 : Cream.c400,
-      tooltip: 'Repeat',
-      onTap: controller.cycleRepeat,
-    );
-  }
-}
-
-class _SpeedRow extends StatelessWidget {
-  const _SpeedRow({required this.controller});
-  final PlayerController controller;
-
-  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.speed, color: Cream.c600, size: 14),
-        const SizedBox(width: 6),
-        for (final s in _speeds)
-          GestureDetector(
-            onTap: () => controller.setSpeed(s),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Text(
-                s == 1.0 ? '1×' : '$s×',
-                style: TextStyle(
-                  color: (controller.speed - s).abs() < 0.01
-                      ? Gold.c400
-                      : Cream.c600,
-                  fontSize: 12,
-                  fontWeight: (controller.speed - s).abs() < 0.01
-                      ? FontWeight.w700
-                      : FontWeight.w400,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _IconAction extends StatelessWidget {
-  const _IconAction({
-    required this.icon,
-    required this.onTap,
-    this.color = Cream.c400,
-    this.size = 22,
-    this.tooltip,
-  });
-  final IconData icon;
-  final VoidCallback onTap;
-  final Color color;
-  final double size;
-  final String? tooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onTap,
-      tooltip: tooltip,
-      icon: Icon(icon, color: color, size: size),
     );
   }
 }
