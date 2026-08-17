@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../main.dart';
 import '../services/settings_service.dart';
 import '../theme.dart';
 
@@ -55,8 +56,64 @@ class SettingsSheet extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 24),
+          Text('Offline music',
+              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+          const SizedBox(height: 4),
+          Text('Songs you play are kept on this device so they can play again with no connection.',
+              style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.4)),
+          const SizedBox(height: 12),
+          const _CacheRow(),
         ],
       ),
+    );
+  }
+}
+
+/// Shows how much audio is cached, with a way to clear it.
+class _CacheRow extends StatefulWidget {
+  const _CacheRow();
+  @override
+  State<_CacheRow> createState() => _CacheRowState();
+}
+
+class _CacheRowState extends State<_CacheRow> {
+  int? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final b = await audioHandler.audioCache.sizeBytes();
+    if (mounted) setState(() => _bytes = b);
+  }
+
+  String _human(int b) {
+    if (b < 1024 * 1024) return '${(b / 1024).round()} KB';
+    return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(Icons.download_done_rounded, color: Gold.c400, size: 18),
+        const SizedBox(width: 10),
+        Text(_bytes == null ? 'Measuring…' : 'Saved for offline: ${_human(_bytes!)}',
+            style: const TextStyle(color: Cream.c200, fontSize: 13)),
+        const Spacer(),
+        if ((_bytes ?? 0) > 0)
+          TextButton(
+            onPressed: () async {
+              await audioHandler.audioCache.clear();
+              await _refresh();
+            },
+            child: Text('Clear', style: TextStyle(color: Gold.c400, fontSize: 13)),
+          ),
+      ],
     );
   }
 }

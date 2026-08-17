@@ -9,6 +9,7 @@ import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
+import 'services/connectivity_service.dart';
 import 'services/firebase_service.dart';
 import 'services/library_service.dart';
 import 'services/security_service.dart';
@@ -26,10 +27,21 @@ final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 /// targets); called from the account sheet's "Take the tour" entry.
 void Function()? replayTour;
 
+/// A gentle, throttled note when an offline track isn't cached yet.
+DateTime _lastOfflineNote = DateTime.fromMillisecondsSinceEpoch(0);
+void _offlineMissNote() {
+  final now = DateTime.now();
+  if (now.difference(_lastOfflineNote).inSeconds < 4) return;
+  _lastOfflineNote = now;
+  scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+      content: Text("That one isn't saved for offline yet — skipping to one that is.")));
+}
+
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
 final StatsService statsService = StatsService();
 final AuthService authService = AuthService();
+final ConnectivityService connectivity = ConnectivityService();
 final SyncService syncService = SyncService(authService, statsService, LibraryService());
 
 Future<void> main() async {
@@ -60,6 +72,10 @@ Future<void> main() async {
         androidStopForegroundOnPause: true,
       ),
     );
+
+    // Offline, the handler plays only what's cached; a miss shows a quiet note.
+    audioHandler.isOnline = () => connectivity.online;
+    audioHandler.onOfflineMiss = _offlineMissNote;
 
     runApp(const MehfilApp());
   }, (error, stack) {
@@ -137,6 +153,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: statsService),
         ChangeNotifierProvider.value(value: authService),
+        ChangeNotifierProvider.value(value: connectivity),
       ],
       child: MaterialApp(
         navigatorKey: navigatorKey,

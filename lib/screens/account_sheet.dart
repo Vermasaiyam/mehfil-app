@@ -7,6 +7,7 @@ import '../services/firebase_service.dart';
 import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
+import '../widgets/offline_dialog.dart';
 import 'about_screen.dart';
 import 'auth_sheet.dart';
 import 'feedback_sheet.dart';
@@ -63,7 +64,13 @@ class AccountSheet extends StatelessWidget {
             if (FirebaseService.enabled) ...[
               if (user == null)
                 FilledButton(
-                  onPressed: () => _open(context, const AuthSheet()),
+                  onPressed: () {
+                    if (blockedOffline(context,
+                        'Signing in needs a connection. Come back online to link your account.')) {
+                      return;
+                    }
+                    _open(context, const AuthSheet());
+                  },
                   style: FilledButton.styleFrom(
                     backgroundColor: Cream.c50,
                     foregroundColor: AppInk.c900,
@@ -76,6 +83,10 @@ class AccountSheet extends StatelessWidget {
               else
                 OutlinedButton(
                   onPressed: () {
+                    if (blockedOffline(context,
+                        'Signing out sends your latest changes to your account first, so it needs a connection. Try again when you are online.')) {
+                      return;
+                    }
                     auth.signOut();
                     Navigator.of(context).pop();
                   },

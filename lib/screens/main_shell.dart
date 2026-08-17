@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/offline_banner.dart';
+import '../widgets/offline_dialog.dart';
 import '../widgets/song_search.dart';
 import 'account_sheet.dart';
 import 'home_intro.dart';
@@ -163,6 +164,11 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Future<void> _play() async {
+    if (_input.text.trim().isEmpty) return;
+    if (blockedOffline(context,
+        'You can play saved music offline, but opening new music needs a connection.')) {
+      return;
+    }
     final c = context.read<PlayerController>();
     FocusScope.of(context).unfocus();
     await c.open(_input.text);
@@ -307,6 +313,11 @@ class _SearchTabState extends State<_SearchTab> {
   }
 
   Future<void> _play() async {
+    if (_input.text.trim().isEmpty) return;
+    if (blockedOffline(context,
+        'You can play saved music offline, but opening new music needs a connection.')) {
+      return;
+    }
     final c = context.read<PlayerController>();
     FocusScope.of(context).unfocus();
     await c.open(_input.text);

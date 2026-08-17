@@ -6,6 +6,7 @@ import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/connectors.dart';
+import '../widgets/offline_dialog.dart';
 import '../widgets/song_search.dart';
 
 /// The library, as a tab body: search your songs, bring a channel's playlists,
@@ -51,6 +52,12 @@ class LibraryBody extends StatelessWidget {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       onTap: () {
+        // A synced list with no local tracks needs the network to load.
+        if (l.tracks.isEmpty &&
+            blockedOffline(context,
+                "This playlist isn't on this device yet — connect once to load it.")) {
+          return;
+        }
         c.openSaved(l);
         onOpen?.call();
       },

@@ -84,9 +84,19 @@ class PlayerController extends ChangeNotifier {
 
   // ── opening ────────────────────────────────────────────────────────────────
 
+  /// True when the phone is offline (the handler carries the connectivity check).
+  bool get online => handler.isOnline();
+
   Future<void> open(String input) async {
     final text = input.trim();
     if (text.isEmpty) return;
+    // Opening anything new reads from the network. Offline, refuse cleanly — the
+    // UI shows a popup before getting here; this is the safety net.
+    if (!online) {
+      error = "You're offline. You can play saved music, but adding new needs a connection.";
+      notifyListeners();
+      return;
+    }
     loading = true;
     error = null;
     notifyListeners();
@@ -115,6 +125,7 @@ class PlayerController extends ChangeNotifier {
   Future<int> addToQueue(String input) async {
     final text = input.trim();
     if (text.isEmpty) return 0;
+    if (!online) throw const AddException("You're offline — connect to add more.");
     final resolved = await _resolveInput(text);
     if (resolved.error != null) throw AddException(resolved.error!);
     if (resolved.tracks.isEmpty) throw const AddException('Nothing to add from that.');
@@ -187,8 +198,12 @@ class PlayerController extends ChangeNotifier {
   /// Every public playlist on a YouTube channel — the connector. Throws
   /// [ImportException] with a human message.
   Future<({String channel, List<ChannelPlaylist> playlists})> findChannelPlaylists(
-          String channel) =>
-      _api.channelPlaylists(channel);
+      String channel) {
+    if (!online) {
+      throw ImportException("You're offline — connect to bring playlists across.");
+    }
+    return _api.channelPlaylists(channel);
+  }
 
   // ── Theater (watch video) ──────────────────────────────────────────────────
 
@@ -226,11 +241,21 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Play a search hit: jump within the current list if it's already loaded,
-  /// otherwise reopen the song's source list.
+  /// play it straight from cache if we're offline and it's saved, otherwise
+  /// reopen the song's source list.
   Future<void> openIndexed(IndexedSong song) async {
     final at = tracks.indexWhere((t) => t.videoId != null && t.videoId == song.videoId);
     if (at >= 0) {
       await playAt(at);
+      return;
+    }
+    // Offline, a song whose audio is cached plays directly as a one-song queue.
+    if (!online && song.videoId != null && await handler.audioCache.isCached(song.videoId!)) {
+      _sourceInput = song.videoId;
+      _listTitle = song.title;
+      await handler.setQueue(
+          [Track(videoId: song.videoId, title: song.title, artist: song.artist)]);
+      notifyListeners();
       return;
     }
     if (song.listId != null && song.listId!.isNotEmpty) {

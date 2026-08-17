@@ -7,6 +7,7 @@ import '../services/greeting.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/offline_dialog.dart';
 
 /// The scrolling part of the landing: a rotating line about listening, and — if
 /// the console has set any — a few one-tap stations. The greeting and clock sit
@@ -231,7 +232,13 @@ class _StationsState extends State<_Stations> {
                 children: [
                   for (final s in stations)
                     GestureDetector(
-                      onTap: () => c.open(s.list),
+                      onTap: () {
+                        if (blockedOffline(context,
+                            'Stations load fresh from the internet — connect to play one.')) {
+                          return;
+                        }
+                        c.open(s.list);
+                      },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 10),

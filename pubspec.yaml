@@ -61,6 +61,8 @@ dependencies:
   connectivity_plus: ^6.1.0
   # Open the contact/social links on the About screen.
   url_launcher: ^6.3.1
+  # Where cached audio lives, so songs you've played can replay offline.
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:

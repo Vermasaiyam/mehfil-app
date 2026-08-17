@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/api_client.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'offline_dialog.dart';
 
 /// Bring a whole YouTube channel's public playlists across at once — the
 /// website's Connectors. Paste youtube.com/@yourname, and every public playlist
@@ -32,6 +33,10 @@ class _ConnectorsState extends State<Connectors> {
   Future<void> _find() async {
     final text = _input.text.trim();
     if (text.isEmpty || _busy) return;
+    if (blockedOffline(context,
+        'Bringing playlists across reads them from YouTube — connect to do it.')) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;

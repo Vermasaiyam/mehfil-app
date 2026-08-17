@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/track.dart';
+import 'audio_cache.dart';
 import 'resolver.dart';
 
 /// off → play to the end and stop · all → loop the list · one → repeat the song.
@@ -45,6 +46,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   final AudioPlayer _player = AudioPlayer();
   final Resolver _resolver = Resolver();
+  final AudioCache audioCache = AudioCache();
+
+  /// Set by [main] from the connectivity service. Offline, playback only uses
+  /// what's already cached — nothing is resolved or streamed.
+  bool Function() isOnline = () => true;
+
+  /// Raised when an offline track cannot play because it isn't cached, so the UI
+  /// can say so once rather than silently skipping everything.
+  void Function()? onOfflineMiss;
 
   final List<Track> _queue = [];
   int _index = 0;
@@ -117,13 +127,27 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final token = ++_loadToken;
     final track = _queue[_index];
     _setMediaItem(track, buffering: true);
-    final videoId = await _resolver.ensureVideoId(track);
-    if (token != _loadToken) return;
-    final url = videoId == null ? null : await _resolver.audioUrl(videoId);
-    if (token != _loadToken || url == null) return;
+
+    final online = isOnline();
+    var videoId = track.videoId;
+    if (videoId == null && online) videoId = await _resolver.ensureVideoId(track);
+    if (token != _loadToken || videoId == null) return;
+    final file = await audioCache.fileFor(videoId);
     _setMediaItem(track, buffering: false);
     try {
-      await _player.setUrl(url);
+      if (!online) {
+        if (await audioCache.isCached(videoId) && await file.exists()) {
+          await _player.setFilePath(file.path);
+        } else {
+          return; // nothing cached to resume; the transport still works
+        }
+      } else {
+        final url = await _resolver.audioUrl(videoId);
+        if (token != _loadToken || url == null) return;
+        final source = LockCachingAudioSource(Uri.parse(url), cacheFile: file);
+        _markWhenDownloaded(source, videoId);
+        await _player.setAudioSource(source);
+      }
       if (position > Duration.zero) await _player.seek(position);
     } catch (_) {
       /* leave it cued; the transport still works */
@@ -138,24 +162,43 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     _setMediaItem(track, buffering: true);
 
-    final videoId = await _resolver.ensureVideoId(track);
+    final online = isOnline();
+    // A videoId is needed. Matching an imported song needs a search (network),
+    // so offline we can only use one we already know.
+    var videoId = track.videoId;
+    if (videoId == null && online) videoId = await _resolver.ensureVideoId(track);
     if (token != _loadToken) return; // user moved on while we searched
-    final url = videoId == null ? null : await _resolver.audioUrl(videoId);
-    if (token != _loadToken) return;
 
-    if (url == null) {
-      track.missing = true;
-      _publishQueue();
-      // Nothing to play here — move on, unless the whole list is unplayable.
-      if (_queue.any((t) => !t.missing)) {
-        await skipToNext();
+    if (videoId == null) return _skipUnplayable(track);
+    final file = await audioCache.fileFor(videoId);
+
+    // ── Offline: only what's already cached can play ──
+    if (!online) {
+      if (await audioCache.isCached(videoId) && await file.exists()) {
+        _setMediaItem(track, buffering: false);
+        try {
+          await _player.setFilePath(file.path);
+          if (!videoMode) await _player.play();
+        } catch (_) {
+          return _skipUnplayable(track);
+        }
+      } else {
+        onOfflineMiss?.call();
+        return _skipUnplayable(track);
       }
       return;
     }
 
+    // ── Online: stream, and cache to disk as it plays for next time offline ──
+    final url = await _resolver.audioUrl(videoId);
+    if (token != _loadToken) return;
+    if (url == null) return _skipUnplayable(track);
+
     _setMediaItem(track, buffering: false);
     try {
-      await _player.setUrl(url);
+      final source = LockCachingAudioSource(Uri.parse(url), cacheFile: file);
+      _markWhenDownloaded(source, videoId);
+      await _player.setAudioSource(source);
       // In Theater the video plays the sound; the audio is only cued so leaving
       // Theater can resume it instantly at the right spot.
       if (!videoMode) await _player.play();
@@ -163,6 +206,25 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       track.missing = true;
       await skipToNext();
     }
+  }
+
+  /// Mark a song fully cached once its download finishes, so it's offered
+  /// offline. The subscription cancels itself on completion.
+  void _markWhenDownloaded(LockCachingAudioSource source, String videoId) {
+    StreamSubscription<double>? sub;
+    sub = source.downloadProgressStream.listen((p) {
+      if (p >= 1.0) {
+        audioCache.markCached(videoId);
+        sub?.cancel();
+      }
+    }, onError: (_) => sub?.cancel());
+  }
+
+  /// Skip a track that can't play, unless the whole list is unplayable.
+  void _skipUnplayable(Track track) {
+    track.missing = true;
+    _publishQueue();
+    if (_queue.any((t) => !t.missing)) skipToNext();
   }
 
   @override
