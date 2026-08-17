@@ -67,11 +67,15 @@ jobs:
           EOF
 
       - name: Build APK
+        # --obfuscate scrambles the Dart identifiers in the release binary;
+        # --split-debug-info keeps the symbol maps out of the APK (needed to
+        # de-obfuscate a stack trace later). This is safe here (unlike R8/minify,
+        # which is off because the audio libs use reflection).
         run: |
           if [ -n "${{ github.event.inputs.version }}" ]; then
-            flutter build apk --release --build-name=${{ github.event.inputs.version }}
+            flutter build apk --release --build-name=${{ github.event.inputs.version }} --obfuscate --split-debug-info=build/symbols
           else
-            flutter build apk --release
+            flutter build apk --release --obfuscate --split-debug-info=build/symbols
           fi
 
       - name: Name the artifacts

@@ -107,6 +107,29 @@ never compromised. Same posture as the website's video mode.
   sign-in, sign-out (it must push first), and loading a not-yet-downloaded synced
   list. Uncached tracks skip with a quiet throttled note.
 
+## Security posture
+
+A keyless music player, sideloaded (not Play Store), no payments, no sensitive
+PII; Firebase owns its own auth token. So the hardening is scoped to what fits:
+- **Response encryption** (RSA+AES handshake, `api_client.dart`) on backend calls.
+- **Cleartext blocked in release**, system-CAs-only (`network_security_config.xml`);
+  `allowBackup=false` + `data_extraction_rules.xml` so `adb backup` / cloud
+  backup can't pull the local library and cache.
+- **Dart obfuscation** in the release build (`--obfuscate --split-debug-info`; keep
+  the `build/symbols` maps to de-obfuscate crash traces). R8/minify stays OFF —
+  the audio libs use reflection; needs keep-rules + hardware testing first.
+- **FLAG_SECURE** on the sign-in sheet only (the one password screen) via the
+  native `ai.mehfil/security` channel.
+- **Root / developer-mode** native check → a **dismissible warning**, never a
+  block (a music player must never lock anyone out).
+- `kDebugMode`-gated logging; global crash guard.
+
+Deliberately skipped as payment-app-only or unsuitable for a sideloaded APK:
+freerasp RASP, Firebase App Check / Play Integrity (unreliable off-Play), TLS
+cert pinning (managed-cert lockout risk; payload already encrypted), password
+RSA-in-transit (Firebase Auth handles it), at-rest PII crypto + secure-storage
+(no PII at rest), biometric app-lock.
+
 ## Build & release
 
 - `flutter analyze` clean and a real `flutter build apk --release` at every step.

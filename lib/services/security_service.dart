@@ -34,4 +34,13 @@ class SecurityService {
       return _last = const SecurityStatus();
     }
   }
+
+  /// Turn screenshot/recording protection (Android FLAG_SECURE) on or off. Used
+  /// only while a password is on screen — the sign-in sheet. Android-only.
+  static Future<void> setSecure(bool on) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod(on ? 'secureOn' : 'secureOff');
+    } catch (_) {/* best-effort; never block the UI */}
+  }
 }

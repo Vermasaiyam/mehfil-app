@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
+import '../services/security_service.dart';
 import '../theme.dart';
 
 /// Signing in — Google, or an email and password. An UPGRADE, never a gate:
@@ -23,7 +24,15 @@ class _AuthSheetState extends State<AuthSheet> {
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Protect the one screen with a password from screenshots / recording.
+    SecurityService.setSecure(true);
+  }
+
+  @override
   void dispose() {
+    SecurityService.setSecure(false);
     _email.dispose();
     _password.dispose();
     super.dispose();

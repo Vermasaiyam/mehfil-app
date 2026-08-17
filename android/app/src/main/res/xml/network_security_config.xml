@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  All of Mehfil's traffic is HTTPS — the backend (Vercel), YouTube's stream hosts
+  (googlevideo.com) and LRCLIB. So a release build blocks cleartext entirely and
+  trusts only the system CA store, which rejects a user-added MITM certificate.
+  Debug builds additionally trust user CAs so a local proxy (Charles/mitmproxy)
+  can be used while developing.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

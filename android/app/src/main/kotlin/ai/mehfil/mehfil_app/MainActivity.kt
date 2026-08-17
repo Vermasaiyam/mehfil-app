@@ -2,6 +2,7 @@ package ai.mehfil.mehfil_app
 
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,15 +17,30 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channel)
             .setMethodCallHandler { call, result ->
-                if (call.method == "check") {
-                    result.success(
+                when (call.method) {
+                    "check" -> result.success(
                         mapOf(
                             "developerMode" to isDeveloperModeOn(),
                             "rooted" to isRooted(),
                         )
                     )
-                } else {
-                    result.notImplemented()
+                    // FLAG_SECURE while a password is on screen: blocks
+                    // screenshots and screen recording, and hides the window
+                    // from the recents thumbnail.
+                    "secureOn" -> {
+                        runOnUiThread {
+                            window.setFlags(
+                                WindowManager.LayoutParams.FLAG_SECURE,
+                                WindowManager.LayoutParams.FLAG_SECURE,
+                            )
+                        }
+                        result.success(true)
+                    }
+                    "secureOff" -> {
+                        runOnUiThread { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }
