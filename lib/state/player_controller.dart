@@ -170,6 +170,12 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Every public playlist on a YouTube channel — the connector. Throws
+  /// [ImportException] with a human message.
+  Future<({String channel, List<ChannelPlaylist> playlists})> findChannelPlaylists(
+          String channel) =>
+      _api.channelPlaylists(channel);
+
   // ── Theater (watch video) ──────────────────────────────────────────────────
 
   /// Enter video mode: cue the audio to stay paused, so the Theater's video can

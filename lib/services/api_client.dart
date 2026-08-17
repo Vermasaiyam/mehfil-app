@@ -66,6 +66,42 @@ class ApiClient {
     }).toList();
   }
 
+  /// Every public playlist on a YouTube channel — the "bring my playlists
+  /// across" connector. Throws [ImportException] with a listener-facing message.
+  Future<({String channel, List<ChannelPlaylist> playlists})> channelPlaylists(
+      String channel) async {
+    final header = await _encKeyHeader();
+    final res = await http.get(
+      Uri.parse(
+          '${AppConfig.backendUrl}/api/ytchannel?channel=${Uri.encodeQueryComponent(channel)}'),
+      headers: {
+        if (header != null) 'X-Enc-Key': header,
+        'Accept': 'application/json',
+      },
+    ).timeout(const Duration(seconds: 20));
+
+    final json = jsonDecode(_plaintext(res.body));
+    if (res.statusCode != 200) {
+      final msg = (json is Map && json['error'] is String)
+          ? json['error'] as String
+          : 'Could not read that channel.';
+      throw ImportException(msg);
+    }
+    final map = json as Map<String, dynamic>;
+    final playlists = ((map['playlists'] as List?) ?? const [])
+        .map((p) {
+          final m = p as Map<String, dynamic>;
+          return ChannelPlaylist(
+            id: m['list'] as String? ?? '',
+            title: (m['title'] as String?) ?? 'Untitled playlist',
+            count: (m['count'] as num?)?.toInt() ?? 0,
+          );
+        })
+        .where((p) => p.id.isNotEmpty)
+        .toList();
+    return (channel: (map['channel'] as String?) ?? 'This channel', playlists: playlists);
+  }
+
   // ── encryption handshake ───────────────────────────────────────────────────
 
   Future<String?> _encKeyHeader() async {
@@ -132,4 +168,15 @@ class ImportException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// One public playlist found on a YouTube channel.
+class ChannelPlaylist {
+  ChannelPlaylist({required this.id, required this.title, required this.count});
+  final String id;
+  final String title;
+  final int count;
+
+  /// A URL the player can open directly.
+  String get url => 'https://www.youtube.com/playlist?list=$id';
 }

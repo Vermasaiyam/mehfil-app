@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/connectors.dart';
 import '../widgets/song_search.dart';
 
 /// Saved playlists, kept on this device — reopen or remove them. Matches the
@@ -23,9 +24,10 @@ class LibrarySheet extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.75,
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
       ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: EdgeInsets.fromLTRB(
+          16, 12, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -53,7 +55,12 @@ class LibrarySheet extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: SongSearch(),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 4),
+            child: Connectors(),
+          ),
+          const Divider(color: Colors.white10, height: 28),
           if (lists.isEmpty)
             Padding(
               padding: const EdgeInsets.all(32),
