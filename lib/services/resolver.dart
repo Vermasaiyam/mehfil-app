@@ -30,6 +30,23 @@ class Resolver {
     }
   }
 
+  /// A direct, playable VIDEO+audio (muxed) stream URL, for Theater mode. Muxed
+  /// streams top out around 720p — plenty for a phone, and a single URL a plain
+  /// video player can take. Null if none (then Theater falls back to audio).
+  Future<String?> muxedUrl(String videoId) async {
+    try {
+      final manifest = await _yt.videos.streamsClient.getManifest(
+        videoId,
+        ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
+      );
+      final muxed = manifest.muxed.sortByVideoQuality();
+      if (muxed.isEmpty) return null;
+      return muxed.first.url.toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Best matching video id for a song name. Null when nothing was found.
   Future<String?> searchId(String query) async {
     try {

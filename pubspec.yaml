@@ -53,6 +53,10 @@ dependencies:
   cached_network_image: ^3.3.0
   flutter_svg: ^2.0.9
   share_plus: ^12.0.0
+  # Theater ("Watch video"): plays the muxed YouTube stream in-app. Video is a
+  # foreground extra — audio-only background stays with just_audio/audio_service,
+  # exactly as the website's video mode is foreground too.
+  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:

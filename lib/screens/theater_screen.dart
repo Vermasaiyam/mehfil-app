@@ -1,0 +1,326 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:video_player/video_player.dart';
+
+import '../main.dart';
+import '../state/player_controller.dart';
+import '../theme.dart';
+import '../widgets/glass.dart';
+
+/// Theater — the website's "Watch video". The same song, as video, playing in
+/// the app. Audio-only background is untouched: entering here pauses the audio
+/// engine and the video carries the sound; leaving hands playback straight back
+/// to audio at the same second, so background keeps working the moment you go.
+class TheaterScreen extends StatefulWidget {
+  const TheaterScreen({super.key});
+
+  static Route<void> route() => MaterialPageRoute(builder: (_) => const TheaterScreen());
+
+  @override
+  State<TheaterScreen> createState() => _TheaterScreenState();
+}
+
+class _TheaterScreenState extends State<TheaterScreen> {
+  VideoPlayerController? _video;
+  StreamSubscription<MediaItem?>? _trackSub;
+  String? _currentId;
+  bool _loading = true;
+  bool _failed = false;
+  bool _fullscreen = false;
+  bool _exiting = false;
+  bool _resumePlaying = true;
+
+  PlayerController get _c => context.read<PlayerController>();
+
+  @override
+  void initState() {
+    super.initState();
+    _resumePlaying = audioHandler.player.playing;
+    final startAt = audioHandler.player.position;
+    _currentId = _c.current?.videoId;
+    // Pause the audio engine; the video will carry the sound.
+    _c.enterVideoMode();
+    _load(startAt);
+    // Follow prev/next (and auto-advance): reload when the track changes.
+    _trackSub = audioHandler.mediaItem.listen((item) {
+      final id = _c.current?.videoId;
+      if (!_loading && id != null && id != _currentId) {
+        _currentId = id;
+        _load(Duration.zero);
+      }
+    });
+  }
+
+  Future<void> _load(Duration at) async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    final old = _video;
+    _video = null;
+    await old?.dispose();
+
+    final url = await _c.currentVideoUrl();
+    if (!mounted) return;
+    if (url == null) {
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+      return;
+    }
+    final v = VideoPlayerController.networkUrl(Uri.parse(url));
+    try {
+      await v.initialize();
+      if (!mounted) {
+        await v.dispose();
+        return;
+      }
+      await v.seekTo(at);
+      await v.play();
+      v.addListener(_onTick);
+      setState(() {
+        _video = v;
+        _loading = false;
+      });
+    } catch (_) {
+      await v.dispose();
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
+    }
+  }
+
+  bool _advancing = false;
+  void _onTick() {
+    final v = _video;
+    if (v == null || !v.value.isInitialized) return;
+    final d = v.value.duration;
+    if (d > Duration.zero &&
+        v.value.position >= d - const Duration(milliseconds: 400) &&
+        !v.value.isPlaying &&
+        !_advancing) {
+      _advancing = true;
+      _c.next().then((_) => _advancing = false);
+    }
+    if (mounted) setState(() {}); // keep the seek bar live
+  }
+
+  Future<void> _exit() async {
+    if (_exiting) return;
+    _exiting = true;
+    final pos = _video?.value.position ?? audioHandler.player.position;
+    final wasPlaying = _video?.value.isPlaying ?? _resumePlaying;
+    _trackSub?.cancel();
+    _video?.removeListener(_onTick);
+    await _video?.dispose();
+    _video = null;
+    await _restoreOrientation();
+    // Hand the sound back to the audio engine at the video's position.
+    await _c.exitVideoMode(pos, play: wasPlaying);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _toggleFullscreen() async {
+    _fullscreen = !_fullscreen;
+    if (_fullscreen) {
+      await SystemChrome.setPreferredOrientations(
+          [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      await _restoreOrientation();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _restoreOrientation() async {
+    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  @override
+  void dispose() {
+    _trackSub?.cancel();
+    _video?.removeListener(_onTick);
+    _video?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final track = c.current;
+    final v = _video;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _exit();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          top: !_fullscreen,
+          bottom: !_fullscreen,
+          child: _fullscreen
+              ? _fullscreenView(v)
+              : Column(
+                  children: [
+                    _header(track),
+                    Expanded(child: Center(child: _stage(v))),
+                    if (track != null) _controls(c, track),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(track) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _exit,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Cream.c200, size: 30),
+          ),
+          Expanded(
+            child: Text(
+              track?.title ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Cream.c50, fontSize: 15, fontFamily: 'Georgia'),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: _exit,
+            icon: const Icon(Icons.headphones_rounded, size: 16, color: Cream.c200),
+            label: const Text('Just listen', style: TextStyle(color: Cream.c200, fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stage(VideoPlayerController? v) {
+    if (_loading) {
+      return const CircularProgressIndicator(color: Gold.c400, strokeWidth: 2);
+    }
+    if (_failed || v == null) {
+      return Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('No video for this one.',
+                style: TextStyle(color: Cream.c200, fontSize: 15)),
+            const SizedBox(height: 6),
+            Text('It plays as audio — tap Just listen to go back.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Cream.c600, fontSize: 12.5)),
+          ],
+        ),
+      );
+    }
+    return GestureDetector(
+      onTap: _toggleFullscreen,
+      child: AspectRatio(
+        aspectRatio: v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: VideoPlayer(v),
+        ),
+      ),
+    );
+  }
+
+  Widget _fullscreenView(VideoPlayerController? v) {
+    return GestureDetector(
+      onTap: _toggleFullscreen,
+      child: Container(
+        color: Colors.black,
+        alignment: Alignment.center,
+        child: v == null
+            ? const CircularProgressIndicator(color: Gold.c400)
+            : AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v)),
+      ),
+    );
+  }
+
+  Widget _controls(PlayerController c, track) {
+    final v = _video;
+    final pos = v?.value.position ?? Duration.zero;
+    final dur = v?.value.duration ?? Duration.zero;
+    final max = dur.inMilliseconds.toDouble();
+    final playing = v?.value.isPlaying ?? false;
+
+    return GlassPanel(
+      radius: 20,
+      strong: true,
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (track.artist != null)
+            Text(track.artist!.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Cream.c400, fontSize: 10.5, letterSpacing: 1.5)),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              value: max <= 0 ? 0 : pos.inMilliseconds.clamp(0, max.toInt()).toDouble(),
+              max: max <= 0 ? 1 : max,
+              onChanged: (v?.value.isInitialized ?? false)
+                  ? (x) => _video?.seekTo(Duration(milliseconds: x.toInt()))
+                  : null,
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconButton(
+                onPressed: c.prev,
+                icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 34),
+              ),
+              GestureDetector(
+                onTap: () {
+                  if (v == null) return;
+                  v.value.isPlaying ? v.pause() : v.play();
+                  setState(() {});
+                },
+                child: Container(
+                  width: 62,
+                  height: 62,
+                  decoration: const BoxDecoration(color: Cream.c50, shape: BoxShape.circle),
+                  child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: AppInk.c900, size: 34),
+                ),
+              ),
+              IconButton(
+                onPressed: c.next,
+                icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 34),
+              ),
+              IconButton(
+                onPressed: _toggleFullscreen,
+                icon: const Icon(Icons.fullscreen_rounded, color: Cream.c200, size: 26),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

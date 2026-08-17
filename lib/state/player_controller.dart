@@ -169,6 +169,33 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  // ── Theater (watch video) ──────────────────────────────────────────────────
+
+  /// Enter video mode: cue the audio to stay paused, so the Theater's video can
+  /// carry the sound without two streams playing at once.
+  Future<void> enterVideoMode() async {
+    handler.videoMode = true;
+    await handler.pause();
+    notifyListeners();
+  }
+
+  /// Leave video mode and hand playback back to audio at [position].
+  Future<void> exitVideoMode(Duration position, {required bool play}) async {
+    handler.videoMode = false;
+    await handler.seek(position);
+    if (play) await handler.play();
+    notifyListeners();
+  }
+
+  /// A muxed (video+audio) stream URL for the current track, for Theater.
+  Future<String?> currentVideoUrl() async {
+    final t = current;
+    if (t == null) return null;
+    final id = await _resolver.ensureVideoId(t);
+    if (id == null) return null;
+    return _resolver.muxedUrl(id);
+  }
+
   // ── search your songs ──────────────────────────────────────────────────────
 
   Future<List<IndexedSong>> searchSongs(String query) => songIndex.search(query);

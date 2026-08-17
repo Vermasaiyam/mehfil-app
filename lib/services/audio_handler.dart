@@ -30,6 +30,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // just_audio plays one source at a time and we decide what comes next.
     _player.processingStateStream.listen((state) {
       if (state != ProcessingState.completed) return;
+      if (videoMode) return; // Theater's video drives advancement, not audio.
       if (repeat == RepeatMode.one) {
         _player.seek(Duration.zero);
         _player.play();
@@ -54,6 +55,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   RepeatMode repeat = RepeatMode.all;
   bool shuffle = false;
   final _rng = Random();
+
+  /// While Theater is open the video carries the sound, so the audio player is
+  /// cued and seeked but never told to play, and it does not auto-advance. On
+  /// leaving Theater the controller resumes it at the video's position.
+  bool videoMode = false;
 
   void setRepeat(RepeatMode mode) => repeat = mode;
   void setShuffle(bool on) => shuffle = on;
@@ -150,7 +156,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _setMediaItem(track, buffering: false);
     try {
       await _player.setUrl(url);
-      await _player.play();
+      // In Theater the video plays the sound; the audio is only cued so leaving
+      // Theater can resume it instantly at the right spot.
+      if (!videoMode) await _player.play();
     } catch (_) {
       track.missing = true;
       await skipToNext();

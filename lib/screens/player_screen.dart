@@ -9,6 +9,7 @@ import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import 'lyrics_sheet.dart';
 import 'queue_sheet.dart';
+import 'theater_screen.dart';
 
 /// The full-screen "now playing" — big artwork over a blurred wash of that same
 /// artwork, glass controls, everything one swipe from the queue and the lyrics.
@@ -305,6 +306,13 @@ class _Actions extends StatelessWidget {
               builder: (_) => ChangeNotifierProvider.value(
                   value: controller, child: const LyricsSheet()),
             ),
+          ),
+          _act(
+            icon: Icons.smart_display_outlined,
+            label: 'Video',
+            onTap: controller.current == null
+                ? null
+                : () => Navigator.of(context).push(TheaterScreen.route()),
           ),
           _SpeedAction(controller: controller),
           _act(
