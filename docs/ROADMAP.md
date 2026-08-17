@@ -43,17 +43,24 @@ All the website's music features are in the app, plus true background playback.
 - Branded launcher icon + splash; release signing; APK CI → GitHub Releases;
   website "Get the app" download section.
 
+**Full parity (added later)**
+- **Theater ("Watch video")** — plays the muxed stream in-app; pauses the audio
+  engine on enter and hands playback straight back on exit, so background audio
+  is never compromised (video is a foreground extra, like the website's).
+- **Guided tour** — spotlight walkthrough, first-run + re-runnable.
+- **Connectors** — bring a YouTube channel's public playlists across.
+- **Auto-remember** every played playlist, with pin + rename; add-to-queue;
+  search-your-songs; full-screen player over a blurred artwork backdrop.
+- Cross-device sync with a first-login **merge choice** (keep both / account /
+  device), push-before-logout, once-a-day reconcile.
+
 ## Deliberately not included
 
-- **Video / theater mode** — the app plays *audio* so it can run in the
-  background; showing the video would put playback back inside a foreground
-  player and defeat the whole point.
-- **YouTube "mixes" (`list=RD…`)** — these are generated radio with no fixed
-  list; the website reads them from an internal endpoint. Low value for the app;
-  a normal playlist or a search covers the same ground.
-- **Guided tour, FAQ / About / footer** — website chrome for a first-time web
-  visitor; an installed app doesn't need the walkthrough or the marketing page.
-  (Greeting, quotes, stats and feedback are now all in — see above.)
+- **YouTube "mixes" (`list=RD…`)** — generated radio with no fixed list; a normal
+  playlist or a search covers the same ground.
+- **FAQ / About / footer, live clock, offline banner** — website chrome; an
+  installed app stays focused on playing.
+- **In-app volume slider** — phones use their hardware volume buttons.
 - **Admin feedback inbox** — reading feedback back is an admin's job behind the
   Firestore rules; it stays on the website, where the admin already is.
 - **FLAG_SECURE, cert pinning, App Check, store upgrader / in-app-review** —

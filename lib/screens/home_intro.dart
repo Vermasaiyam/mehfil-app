@@ -17,16 +17,10 @@ class HomeIntro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 28),
       children: const [
         _GreetingLine(),
-        SizedBox(height: 20),
-        Text(
-          'Paste a link from YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — or just search for a song.\n\nIt plays start to finish, and keeps playing when you lock your phone.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Cream.c400, height: 1.6, fontSize: 15),
-        ),
-        SizedBox(height: 24),
+        SizedBox(height: 28),
         _QuoteLine(),
         _Stations(),
       ],

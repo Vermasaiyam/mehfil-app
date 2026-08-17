@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'screens/home_screen.dart';
+import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
@@ -144,7 +144,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         title: 'Mehfil',
         debugShowCheckedModeBanner: false,
         theme: mehfilTheme(),
-        home: const HomeScreen(),
+        home: const MainShell(),
         builder: (context, child) {
           final mq = MediaQuery.of(context);
           final set = context.watch<SettingsService>();

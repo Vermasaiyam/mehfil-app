@@ -1,0 +1,519 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../main.dart';
+import '../services/security_service.dart';
+import '../state/player_controller.dart';
+import '../theme.dart';
+import '../widgets/artwork.dart';
+import '../widgets/glass.dart';
+import '../widgets/song_search.dart';
+import 'account_sheet.dart';
+import 'home_intro.dart';
+import 'library_sheet.dart';
+import 'player_screen.dart';
+import 'queue_sheet.dart';
+import 'settings_sheet.dart';
+import 'tour.dart';
+
+/// The app shell: three tabs (Home / Search / Library) with the mini player
+/// docked above the bottom bar — a real app shape, not a single web page.
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _index = 0;
+  final _pasteKey = GlobalKey();
+  final _queueKey = GlobalKey();
+  final _accountKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    replayTour = _startTour;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!settings.tourSeen && mounted) {
+        settings.markTourSeen();
+        _startTour();
+      }
+    });
+  }
+
+  void _startTour() {
+    setState(() => _index = 0); // the tour's targets live on Home
+    showTour(context, [
+      const TourStep(
+        title: 'Welcome to Mehfil',
+        body:
+            'A quiet place to play the playlists you already have — and, unlike a website, it keeps playing with your screen off. A quick tour; leave any time.',
+      ),
+      TourStep(
+        target: _pasteKey,
+        title: 'Start with a link',
+        body:
+            'Paste a playlist or song link — YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — or just search. Press Play and it runs start to finish.',
+      ),
+      TourStep(
+        target: _queueKey,
+        title: 'Everything coming up',
+        body:
+            'The whole queue, in order — drag to reorder, add a song or merge a playlist, all without stopping the music.',
+      ),
+      TourStep(
+        target: _accountKey,
+        title: 'You',
+        body:
+            'Sign in (optional), see your listening, and send a word to us. Signing in makes your library follow you to every device.',
+      ),
+      const TourStep(
+        title: 'Search & Library',
+        body:
+            'The tabs at the bottom: Search finds any song you have played and brings a whole YouTube channel across; Library keeps every playlist, pinned-first.',
+      ),
+      const TourStep(
+        title: 'The full player',
+        body:
+            'Whatever is playing sits in the bar above the tabs — tap it for the big player, with lyrics, speed and Watch video. That is everything. Enjoy.',
+      ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _index,
+          children: [
+            _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
+            const _SearchTab(),
+            const _LibraryTab(),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (c.tracks.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: MiniBar(controller: c),
+            ),
+          NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: (i) => setState(() => _index = i),
+            backgroundColor: AppInk.c800,
+            indicatorColor: Gold.c400.withValues(alpha: 0.18),
+            height: 64,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: const [
+              NavigationDestination(
+                  icon: Icon(Icons.home_outlined, color: Cream.c400),
+                  selectedIcon: Icon(Icons.home_rounded, color: Gold.c400),
+                  label: 'Home'),
+              NavigationDestination(
+                  icon: Icon(Icons.search_outlined, color: Cream.c400),
+                  selectedIcon: Icon(Icons.search_rounded, color: Gold.c400),
+                  label: 'Search'),
+              NavigationDestination(
+                  icon: Icon(Icons.library_music_outlined, color: Cream.c400),
+                  selectedIcon: Icon(Icons.library_music_rounded, color: Gold.c400),
+                  label: 'Library'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Home tab ─────────────────────────────────────────────────────────────────
+
+class _HomeTab extends StatefulWidget {
+  const _HomeTab({required this.pasteKey, required this.queueKey, required this.accountKey});
+  final GlobalKey pasteKey;
+  final GlobalKey queueKey;
+  final GlobalKey accountKey;
+
+  @override
+  State<_HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<_HomeTab> {
+  final _input = TextEditingController();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _play() async {
+    final c = context.read<PlayerController>();
+    FocusScope.of(context).unfocus();
+    await c.open(_input.text);
+    if (!mounted) return;
+    if (c.tracks.isNotEmpty && c.error == null) {
+      _input.clear();
+      Navigator.of(context).push(PlayerScreen.route());
+    }
+  }
+
+  void _sheet(Widget child) => showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (_) => child,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+          child: Row(
+            children: [
+              const Text('महफ़िल',
+                  style: TextStyle(fontSize: 30, color: Cream.c50, height: 1)),
+              const Spacer(),
+              IconButton(
+                key: widget.accountKey,
+                tooltip: 'You',
+                onPressed: () => _sheet(const AccountSheet()),
+                icon: const Icon(Icons.person_outline_rounded, color: Gold.c400),
+              ),
+              IconButton(
+                tooltip: 'Text size',
+                onPressed: () => _sheet(const SettingsSheet()),
+                icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
+              ),
+              IconButton(
+                key: widget.queueKey,
+                tooltip: 'Up next',
+                onPressed: () => _sheet(ChangeNotifierProvider.value(
+                    value: c, child: const QueueSheet())),
+                icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _SecurityNotice(),
+              const SizedBox(height: 8),
+              GlassPanel(
+                key: widget.pasteKey,
+                radius: 30,
+                padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        style: const TextStyle(color: Cream.c50),
+                        textInputAction: TextInputAction.go,
+                        onSubmitted: (_) => _play(),
+                        decoration: const InputDecoration(
+                          hintText: 'Paste a link, or search',
+                          hintStyle: TextStyle(color: Cream.c600),
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 46,
+                      child: FilledButton(
+                        onPressed: c.loading ? null : _play,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Cream.c50,
+                          foregroundColor: AppInk.c900,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                        ),
+                        child: c.loading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: AppInk.c900))
+                            : const Text('Play'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (c.error != null) ...[
+                const SizedBox(height: 10),
+                Text(c.error!,
+                    style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+              ],
+            ],
+          ),
+        ),
+        const Expanded(child: HomeIntro()),
+      ],
+    );
+  }
+}
+
+// ── Search tab ───────────────────────────────────────────────────────────────
+
+class _SearchTab extends StatefulWidget {
+  const _SearchTab();
+  @override
+  State<_SearchTab> createState() => _SearchTabState();
+}
+
+class _SearchTabState extends State<_SearchTab> {
+  final _input = TextEditingController();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _play() async {
+    final c = context.read<PlayerController>();
+    FocusScope.of(context).unfocus();
+    await c.open(_input.text);
+    if (!mounted) return;
+    if (c.tracks.isNotEmpty && c.error == null) {
+      _input.clear();
+      Navigator.of(context).push(PlayerScreen.route());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      children: [
+        const Text('Search',
+            style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
+        const SizedBox(height: 14),
+        GlassPanel(
+          radius: 30,
+          padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  style: const TextStyle(color: Cream.c50),
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _play(),
+                  decoration: const InputDecoration(
+                    hintText: 'Play a link, or find a new song',
+                    hintStyle: TextStyle(color: Cream.c600),
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 46,
+                child: FilledButton(
+                  onPressed: _play,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Cream.c50,
+                    foregroundColor: AppInk.c900,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                  ),
+                  child: const Text('Play'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(color: Colors.white10, height: 34),
+        Text('Your songs',
+            style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+        const SizedBox(height: 8),
+        const SongSearch(),
+      ],
+    );
+  }
+}
+
+// ── Library tab ──────────────────────────────────────────────────────────────
+
+class _LibraryTab extends StatelessWidget {
+  const _LibraryTab();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Text('Library',
+              style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
+        ),
+        Expanded(
+          child: LibraryBody(
+            onOpen: () => Navigator.of(context).push(PlayerScreen.route()),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Docked mini player ───────────────────────────────────────────────────────
+
+class MiniBar extends StatelessWidget {
+  const MiniBar({super.key, required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = controller.current;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(PlayerScreen.route()),
+      child: GlassPanel(
+        radius: 16,
+        strong: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _MiniProgress(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+              child: Row(
+                children: [
+                  Artwork(track: track, size: 40, radius: 9, shadow: false),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(track?.title ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
+                        if (track?.artist != null)
+                          Text(track!.artist!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Cream.c400, fontSize: 11.5)),
+                      ],
+                    ),
+                  ),
+                  StreamBuilder<bool>(
+                    stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
+                    builder: (context, snap) {
+                      final playing = snap.data ?? false;
+                      return GestureDetector(
+                        onTap: controller.toggle,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(color: Cream.c50, shape: BoxShape.circle),
+                          child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                              color: AppInk.c900, size: 24),
+                        ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    onPressed: controller.next,
+                    icon: const Icon(Icons.skip_next_rounded, color: Cream.c200),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniProgress extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Duration>(
+      stream: audioHandler.player.positionStream,
+      builder: (context, snap) {
+        final dur = audioHandler.player.duration ?? Duration.zero;
+        final pos = snap.data ?? Duration.zero;
+        final frac = dur.inMilliseconds <= 0
+            ? 0.0
+            : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          child: LinearProgressIndicator(
+            value: frac,
+            minHeight: 2.5,
+            backgroundColor: Colors.white.withValues(alpha: 0.10),
+            valueColor: const AlwaysStoppedAnimation(Gold.c400),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SecurityNotice extends StatefulWidget {
+  const _SecurityNotice();
+  @override
+  State<_SecurityNotice> createState() => _SecurityNoticeState();
+}
+
+class _SecurityNoticeState extends State<_SecurityNotice> {
+  bool _dismissed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = SecurityService.last;
+    if (_dismissed || !status.anyFlag) return const SizedBox.shrink();
+    final what = status.rooted && status.developerMode
+        ? 'Developer options and a rooted device'
+        : status.rooted
+            ? 'A rooted device'
+            : 'Developer options';
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Gold.c400.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Gold.c400.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: Gold.c400, size: 16),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$what detected. Music still plays — but such settings can make some phones stop background audio.',
+              style: TextStyle(color: Cream.c200, fontSize: 11.5, height: 1.35),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => setState(() => _dismissed = true),
+            child: Icon(Icons.close, color: Cream.c600, size: 16),
+          ),
+        ],
+      ),
+    );
+  }
+}

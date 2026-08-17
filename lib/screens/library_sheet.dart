@@ -8,140 +8,103 @@ import '../theme.dart';
 import '../widgets/connectors.dart';
 import '../widgets/song_search.dart';
 
-/// Saved playlists, kept on this device — reopen or remove them. Matches the
-/// website's library.
-class LibrarySheet extends StatelessWidget {
-  const LibrarySheet({super.key});
+/// The library, as a tab body: search your songs, bring a channel's playlists,
+/// and every saved playlist (auto-saved as you play), pinned-first. Scrolls on
+/// its own so it drops straight into a tab.
+class LibraryBody extends StatelessWidget {
+  const LibraryBody({super.key, this.onOpen});
+
+  /// Called after a saved list is opened (e.g. to show the full player).
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
     final lists = c.savedLists;
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppInk.c800,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.85,
-      ),
-      padding: EdgeInsets.fromLTRB(
-          16, 12, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-          const SizedBox(height: 16),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        const SongSearch(),
+        const SizedBox(height: 16),
+        const Connectors(),
+        const Divider(color: Colors.white10, height: 32),
+        Text('Your playlists',
+            style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+        const SizedBox(height: 4),
+        if (lists.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text('Your library',
-                style: TextStyle(
-                    color: Cream.c50,
-                    fontSize: 20,
-                    fontFamily: 'Georgia')),
-          ),
-          const SizedBox(height: 12),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            child: SongSearch(),
-          ),
-          const SizedBox(height: 14),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            child: Connectors(),
-          ),
-          const Divider(color: Colors.white10, height: 28),
-          if (lists.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(
-                'Save a playlist and it waits here for next time. Nothing to sign in to — it stays on this device.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Cream.c400, height: 1.5),
-              ),
-            )
-          else
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: lists.length,
-                itemBuilder: (context, i) {
-                  final l = lists[i];
-                  return ListTile(
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      c.openSaved(l);
-                    },
-                    leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: (l.artUrl == null || l.artUrl!.isEmpty)
-                          ? Container(width: 46, height: 46, color: AppInk.c600)
-                          : CachedNetworkImage(
-                              imageUrl: l.artUrl!,
-                              width: 46,
-                              height: 46,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => Container(
-                                  width: 46, height: 46, color: AppInk.c600),
-                            ),
-                    ),
-                    title: Row(
-                      children: [
-                        if (l.pinned) ...[
-                          Icon(Icons.push_pin, color: Gold.c400, size: 13),
-                          const SizedBox(width: 5),
-                        ],
-                        Expanded(
-                          child: Text(l.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Cream.c50, fontSize: 14)),
-                        ),
-                      ],
-                    ),
-                    subtitle: Text(
-                        '${l.count} songs${(l.plays ?? 0) > 1 ? ' · played ${l.plays} times' : ''}',
-                        style: const TextStyle(color: Cream.c400, fontSize: 12)),
-                    trailing: PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert, color: Cream.c600, size: 20),
-                      color: AppInk.c700,
-                      onSelected: (v) {
-                        switch (v) {
-                          case 'pin':
-                            c.togglePin(l.id);
-                          case 'rename':
-                            _rename(context, c, l);
-                          case 'remove':
-                            c.removeSaved(l.id);
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                            value: 'pin',
-                            child: Text(l.pinned ? 'Unpin' : 'Pin to top',
-                                style: const TextStyle(color: Cream.c50))),
-                        const PopupMenuItem(
-                            value: 'rename',
-                            child: Text('Rename', style: TextStyle(color: Cream.c50))),
-                        const PopupMenuItem(
-                            value: 'remove',
-                            child: Text('Remove', style: TextStyle(color: Cream.c50))),
-                      ],
-                    ),
-                  );
-                },
-              ),
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Text(
+              'Playlists you open are saved here automatically. Pin the ones you love to the top.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Cream.c600, height: 1.5),
             ),
+          )
+        else
+          for (final l in lists) _tile(context, c, l),
+      ],
+    );
+  }
+
+  Widget _tile(BuildContext context, PlayerController c, SavedList l) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      onTap: () {
+        c.openSaved(l);
+        onOpen?.call();
+      },
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: (l.artUrl == null || l.artUrl!.isEmpty)
+            ? Container(width: 48, height: 48, color: AppInk.c600, child: Icon(Icons.music_note, color: Gold.c400.withValues(alpha: 0.5), size: 20))
+            : CachedNetworkImage(
+                imageUrl: l.artUrl!,
+                width: 48,
+                height: 48,
+                fit: BoxFit.cover,
+                errorWidget: (_, __, ___) => Container(width: 48, height: 48, color: AppInk.c600),
+              ),
+      ),
+      title: Row(
+        children: [
+          if (l.pinned) ...[
+            Icon(Icons.push_pin, color: Gold.c400, size: 13),
+            const SizedBox(width: 5),
+          ],
+          Expanded(
+            child: Text(l.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Cream.c50, fontSize: 14.5)),
+          ),
+        ],
+      ),
+      subtitle: Text(
+          '${l.count} songs${(l.plays ?? 0) > 1 ? ' · played ${l.plays} times' : ''}',
+          style: const TextStyle(color: Cream.c400, fontSize: 12)),
+      trailing: PopupMenuButton<String>(
+        icon: const Icon(Icons.more_vert, color: Cream.c600, size: 20),
+        color: AppInk.c700,
+        onSelected: (v) {
+          switch (v) {
+            case 'pin':
+              c.togglePin(l.id);
+            case 'rename':
+              _rename(context, c, l);
+            case 'remove':
+              c.removeSaved(l.id);
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+              value: 'pin',
+              child: Text(l.pinned ? 'Unpin' : 'Pin to top',
+                  style: const TextStyle(color: Cream.c50))),
+          const PopupMenuItem(
+              value: 'rename', child: Text('Rename', style: TextStyle(color: Cream.c50))),
+          const PopupMenuItem(
+              value: 'remove', child: Text('Remove', style: TextStyle(color: Cream.c50))),
         ],
       ),
     );
@@ -175,8 +138,7 @@ class LibrarySheet extends StatelessWidget {
               c.renameSaved(l.id, input.text);
               Navigator.of(context).pop();
             },
-            style: FilledButton.styleFrom(
-                backgroundColor: Cream.c50, foregroundColor: AppInk.c900),
+            style: FilledButton.styleFrom(backgroundColor: Cream.c50, foregroundColor: AppInk.c900),
             child: const Text('Save'),
           ),
         ],
