@@ -297,10 +297,13 @@ class PlayerController extends ChangeNotifier {
   }
 
   String? _playlistId(String s) {
-    if (_vRe.hasMatch(s)) return null;
+    // Prefer the playlist whenever list= is present — even on a watch?v=…&list=…
+    // URL, which is exactly what the YouTube app hands you when you "share" a
+    // playlist. (The website's loadList does the same: list first, video only if
+    // there is no list.) RD… mixes and the private WL/LL lists don't count.
     final m = _listRe.firstMatch(s);
     final id = m?.group(1);
-    if (id != null && !id.startsWith('RD')) return id;
+    if (id != null && !id.startsWith('RD') && id != 'WL' && id != 'LL') return id;
     return null;
   }
 
