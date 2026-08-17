@@ -54,13 +54,14 @@ All the website's music features are in the app, plus true background playback.
 - Cross-device sync with a first-login **merge choice** (keep both / account /
   device), push-before-logout, once-a-day reconcile.
 
+Also in now: **YouTube Mixes** (`list=RD…`, via the backend), an **About** screen
+(how-it-works + FAQ + contact), a **live clock** on the landing, an **offline
+banner**, and an in-player **volume slider**.
+
 ## Deliberately not included
 
-- **YouTube "mixes" (`list=RD…`)** — generated radio with no fixed list; a normal
-  playlist or a search covers the same ground.
-- **FAQ / About / footer, live clock, offline banner** — website chrome; an
-  installed app stays focused on playing.
-- **In-app volume slider** — phones use their hardware volume buttons.
+- **3D parallax backdrop** — the website's scroll-driven perspective scene is a
+  desktop flourish; the app uses a calm artwork wash instead.
 - **Admin feedback inbox** — reading feedback back is an admin's job behind the
   Firestore rules; it stays on the website, where the admin already is.
 - **FLAG_SECURE, cert pinning, App Check, store upgrader / in-app-review** —
