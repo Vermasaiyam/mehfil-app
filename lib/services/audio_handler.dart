@@ -242,6 +242,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     await super.stop();
   }
 
+  /// Swiping the app out of the recents list stops playback and clears the
+  /// notification — "remove from history = music stops", like most players.
+  /// (Background playback still works while the app is merely backgrounded;
+  /// this only fires on an explicit task removal.)
+  @override
+  Future<void> onTaskRemoved() async {
+    await stop();
+    await super.onTaskRemoved();
+  }
+
   @override
   Future<void> skipToNext() => _advance();
 
