@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/home_screen.dart';
+import 'screens/merge_dialog.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/firebase_service.dart';
@@ -16,6 +17,10 @@ import 'services/stats_service.dart';
 import 'services/sync_service.dart';
 import 'state/player_controller.dart';
 import 'theme.dart';
+
+/// Lets background flows (a sign-in merge prompt) reach a BuildContext.
+final navigatorKey = GlobalKey<NavigatorState>();
+final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
@@ -76,12 +81,27 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // push this device up on sign-in, reload the UI after a pull, and wipe the
     // device copy on sign-out.
     syncService.onLibraryChanged = _controller.reloadLibrary;
-    authService.onSignedIn = () async {
-      await syncService.syncOnSignIn();
+    // When both the phone and the account hold playlists on a first sign-in,
+    // ask which to keep. A dialog needs a BuildContext, hence the navigator key.
+    syncService.askMergeChoice = (device, account) async {
+      final ctx = navigatorKey.currentContext;
+      if (ctx == null) return MergeChoice.merge;
+      return showMergeChoice(ctx, device, account);
     };
+    authService.onSignedIn = () async {
+      final outcome = await syncService.syncOnSignIn();
+      if (outcome.accountCount > 0 && outcome.choice != MergeChoice.keepDevice) {
+        scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+            content: Text(
+                '${outcome.accountCount} playlist${outcome.accountCount == 1 ? '' : 's'} restored from your account.')));
+      }
+    };
+    authService.onBeforeSignOut = () => syncService.pushEverything(force: true);
     authService.onSignedOut = (uid) async {
       await syncService.clearLocalAfterSignOut(uid);
     };
+    // A daily reconcile, opportunistically, to keep read/write counts tiny.
+    unawaited(syncService.maybeDailySync());
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -91,6 +111,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // code, and the website's one-write-per-session point — push then.
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       unawaited(_controller.pushToAccount());
+    } else if (state == AppLifecycleState.resumed) {
+      // Coming back after the day's target hour reconciles once — a phone left
+      // open across midnight, or reopened next morning, still catches up.
+      unawaited(syncService.maybeDailySync());
     }
   }
 
@@ -111,6 +135,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ChangeNotifierProvider.value(value: authService),
       ],
       child: MaterialApp(
+        navigatorKey: navigatorKey,
+        scaffoldMessengerKey: scaffoldMessengerKey,
         title: 'Mehfil',
         debugShowCheckedModeBanner: false,
         theme: mehfilTheme(),

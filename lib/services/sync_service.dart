@@ -33,7 +33,14 @@ class SyncService {
   /// Called after a pull rewrites the library, so the UI reloads it.
   void Function()? onLibraryChanged;
 
+  /// Asked ONCE, on the first sign-in on this device, when BOTH the phone and
+  /// the account already hold playlists — the app cannot know which the listener
+  /// means to keep, so it asks. Returns null → treated as [MergeChoice.merge].
+  /// (deviceCount, accountCount) let the dialog say how much is on each side.
+  Future<MergeChoice?> Function(int deviceCount, int accountCount)? askMergeChoice;
+
   static const _minIntervalMs = 60000;
+  static const _dailyKey = 'mehfil.dailySync';
 
   String? get _uid => auth.user?.uid;
 
@@ -178,76 +185,171 @@ class SyncService {
     }
   }
 
-  // ── pull ────────────────────────────────────────────────────────────────
-  /// Read the account back and fold it into the device. Once per session.
-  Future<int?> pullEverything() async {
+  // ── reading the account ────────────────────────────────────────────────────
+  /// One read of what the account holds. Returns null on error (offline etc.).
+  Future<({List<SavedList> lists, Stats? totals})?> _fetchRemote() async {
     final uid = _uid;
-    if (!FirebaseService.enabled || uid == null) return null;
+    if (uid == null) return null;
     try {
       final db = FirebaseFirestore.instance;
       final userSnap = await db.collection('users').doc(uid).get();
       final listSnap = await _playlists(uid).get();
-
-      final remote = listSnap.docs.map((d) => _fromDoc(d.id, d.data())).toList();
-      final local = await library.load();
-      final pushed = await _readPushed(uid);
-      final now = DateTime.now().millisecondsSinceEpoch;
-
-      // THE ACCOUNT IS THE TRUTH — but only the first time it speaks on a
-      // device. Later loads merge, so a list opened-then-closed before its push
-      // is not deleted by the next pull.
-      final firstContact = pushed.at == 0;
-      var merged = firstContact && remote.isNotEmpty
-          ? remote
-          : mergeLibraries(local, remote);
-
-      // Graft locally-held tracks back onto merged entries so offline play
-      // survives a metadata-only merge.
-      final localById = {for (final e in local) e.id: e};
-      merged = [
-        for (final e in merged)
-          e.tracks.isEmpty && (localById[e.id]?.tracks.isNotEmpty ?? false)
-              ? e.copyWith(tracks: localById[e.id]!.tracks)
-              : e
-      ];
-
-      await library.replaceAll(merged);
-      onLibraryChanged?.call();
-
-      // What came back IS what the database holds — record it, or the next
-      // merge looks like dozens of local changes and re-sends everything.
-      await _writePushed(uid, _Pushed(
-        lists: {for (final e in remote) e.id: _fingerprint(e)},
-        totals: pushed.totals,
-        at: now,
-      ));
-
-      final remoteTotals = userSnap.data()?['totals'];
-      if (remoteTotals is Map) {
-        await stats.replace(mergeTotals(
-            await stats.read(), Stats.fromJson(Map<String, dynamic>.from(remoteTotals))));
-      }
-      return remote.length;
+      final lists = listSnap.docs.map((d) => _fromDoc(d.id, d.data())).toList();
+      final t = userSnap.data()?['totals'];
+      final totals = t is Map ? Stats.fromJson(Map<String, dynamic>.from(t)) : null;
+      return (lists: lists, totals: totals);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not read account: $e');
       return null;
     }
   }
 
-  /// Everything on sign-in: read first (so the account can win), then push.
-  Future<int> syncOnSignIn() async {
-    final pulled = await pullEverything();
-    await pushEverything(force: true);
-    return pulled ?? 0;
+  /// Keep locally-held tracks on metadata-only entries, so offline play survives
+  /// a merge or an adopt (remote entries arrive track-less).
+  List<SavedList> _graft(List<SavedList> lists, List<SavedList> local) {
+    final byId = {for (final e in local) e.id: e};
+    return [
+      for (final e in lists)
+        e.tracks.isEmpty && (byId[e.id]?.tracks.isNotEmpty ?? false)
+            ? e.copyWith(tracks: byId[e.id]!.tracks)
+            : e
+    ];
+  }
+
+  /// Record "this is exactly what the database holds", so the next push does not
+  /// mistake a freshly-pulled library for dozens of local changes.
+  Future<void> _recordPushed(String uid, List<SavedList> remote, {String? totals}) async {
+    final prev = await _readPushed(uid);
+    await _writePushed(uid, _Pushed(
+      lists: {for (final e in remote) e.id: _fingerprint(e)},
+      totals: totals ?? prev.totals,
+      at: DateTime.now().millisecondsSinceEpoch,
+    ));
+  }
+
+  Future<void> _adoptTotals(Stats? remote) async {
+    if (remote != null) await stats.replace(mergeTotals(await stats.read(), remote));
+  }
+
+  // ── the merge/pull applications ─────────────────────────────────────────────
+  /// Fold the account into the device (union), keeping both sides' playlists.
+  Future<int?> pullEverything() async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return null;
+    final remote = await _fetchRemote();
+    if (remote == null) return null;
+    final local = await library.load();
+    final merged = _graft(mergeLibraries(local, remote.lists), local);
+    await library.replaceAll(merged);
+    await _recordPushed(uid, remote.lists);
+    await _adoptTotals(remote.totals);
+    onLibraryChanged?.call();
+    return remote.lists.length;
+  }
+
+  /// Sign-in sync — the heart of "carry my things between devices":
+  ///  • account empty → this phone's library becomes the account's.
+  ///  • phone empty → the account's library lands on this phone.
+  ///  • already linked before (a later sign-in) → merge silently.
+  ///  • BOTH have playlists, first time on this device → ASK the listener once
+  ///    (keep account / keep this phone / merge both).
+  Future<SyncOutcome> syncOnSignIn() async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return const SyncOutcome(MergeChoice.merge, 0);
+    final remote = await _fetchRemote();
+    if (remote == null) return const SyncOutcome(MergeChoice.merge, 0);
+
+    final local = await library.load();
+    final pushed = await _readPushed(uid);
+    final firstContact = pushed.at == 0;
+    final localHas = local.isNotEmpty;
+    final remoteHas = remote.lists.isNotEmpty;
+
+    final MergeChoice choice;
+    if (!remoteHas) {
+      choice = MergeChoice.keepDevice; // nothing in the account → take the phone
+    } else if (!localHas) {
+      choice = MergeChoice.keepAccount; // nothing on the phone → take the account
+    } else if (!firstContact) {
+      choice = MergeChoice.merge; // already linked on this device → quiet merge
+    } else {
+      choice = await askMergeChoice?.call(local.length, remote.lists.length) ??
+          MergeChoice.merge;
+    }
+
+    switch (choice) {
+      case MergeChoice.keepAccount:
+        // The phone shows the account, exactly. Device-only lists are dropped.
+        final grafted = _graft(remote.lists, local);
+        await library.replaceAll(grafted);
+        await _recordPushed(uid, remote.lists);
+        await _adoptTotals(remote.totals);
+        onLibraryChanged?.call();
+      case MergeChoice.keepDevice:
+        // The account becomes this phone: wipe its lists, then send the phone's.
+        await _deleteRemoteLists(uid, remote.lists);
+        await _writePushed(uid, _Pushed.empty()); // force a full push next
+        await pushEverything(force: true);
+      case MergeChoice.merge:
+        final merged = _graft(mergeLibraries(local, remote.lists), local);
+        await library.replaceAll(merged);
+        await _recordPushed(uid, remote.lists);
+        await _adoptTotals(remote.totals);
+        onLibraryChanged?.call();
+        await pushEverything(force: true); // send the difference back up
+    }
+    return SyncOutcome(choice, remote.lists.length);
+  }
+
+  Future<void> _deleteRemoteLists(String uid, List<SavedList> remote) async {
+    if (remote.isEmpty) return;
+    try {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      for (final e in remote) {
+        batch.delete(_playlists(uid).doc(_toDocId(e.id)));
+      }
+      await batch.commit();
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not clear account lists: $e');
+    }
+  }
+
+  /// A once-a-day full reconcile, run opportunistically when the app is opened
+  /// after [hour] o'clock — NOT a timer. Keeps write/read counts tiny (the free
+  /// tier is small): pushes the day's local changes once, pulls other devices'
+  /// changes once, and remembers it did so.
+  Future<void> maybeDailySync({int hour = 3}) async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getInt(_dailyKey) ?? 0;
+      final now = DateTime.now();
+      final target = DateTime(now.year, now.month, now.day, hour).millisecondsSinceEpoch;
+      if (now.millisecondsSinceEpoch < target || last >= target) return;
+      await pushEverything(); // diff-only, throttled — usually a no-op
+      await pullEverything();
+      await prefs.setInt(_dailyKey, now.millisecondsSinceEpoch);
+    } catch (_) {/* a missed daily sync is harmless — the next open catches it */}
   }
 
   /// Signing out clears the device copy — otherwise the next person on this
-  /// phone inherits the last one's library and history.
+  /// phone inherits the last one's library and history. (The final push happens
+  /// BEFORE sign-out, in [AuthService.signOut], while the account is still ours.)
   Future<void> clearLocalAfterSignOut(String uid) async {
     await library.replaceAll(const []);
     await stats.clear();
     await _clearPushed(uid);
+    await _clearDaily();
     onLibraryChanged?.call();
+  }
+
+  Future<void> _clearDaily() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_dailyKey);
+    } catch (_) {}
   }
 
   // ── merge (no Firebase; the part that can lose data, so it is the tested part)
@@ -291,6 +393,16 @@ class SyncService {
         since: [local.since, remote.since].where((v) => v > 0).fold<int>(
             local.since == 0 ? remote.since : local.since, (a, b) => a < b ? a : b),
       );
+}
+
+/// What to do when the phone and the account both already hold playlists.
+enum MergeChoice { keepAccount, keepDevice, merge }
+
+/// The result of a sign-in sync, for a friendly toast.
+class SyncOutcome {
+  const SyncOutcome(this.choice, this.accountCount);
+  final MergeChoice choice;
+  final int accountCount;
 }
 
 class _Pushed {

@@ -29,6 +29,11 @@ class AuthService extends ChangeNotifier {
   Future<void> Function()? onSignedIn;
   Future<void> Function(String uid)? onSignedOut;
 
+  /// Runs just BEFORE sign-out, while the account is still authenticated, so the
+  /// last local changes (playlists added/removed this session) reach the account
+  /// before the credentials go away. Set by [main] to a forced push.
+  Future<void> Function()? onBeforeSignOut;
+
   void _watch() {
     if (!FirebaseService.enabled) {
       ready = true;
@@ -115,6 +120,10 @@ class AuthService extends ChangeNotifier {
 
   Future<void> signOut() async {
     if (!FirebaseService.enabled) return;
+    // Send this session's last changes up WHILE still signed in.
+    try {
+      await onBeforeSignOut?.call();
+    } catch (_) {/* a failed final push must not trap someone signed in */}
     try {
       await GoogleSignIn().signOut();
     } catch (_) {/* may not have used Google; ignore */}
