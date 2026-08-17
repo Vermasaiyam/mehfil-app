@@ -28,9 +28,15 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
   }
 
   Future<void> _send() async {
+    final message = _message.text.trim();
+    if (message.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Write a little something first.')));
+      return;
+    }
     setState(() => _busy = true);
     final error = await _service.send(
-      message: _message.text,
+      message: message,
       rating: _rating == 0 ? null : _rating,
       account: context.read<AuthService>().user,
     );

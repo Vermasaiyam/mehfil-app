@@ -142,7 +142,9 @@ class LibraryBody extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () {
-              c.renameSaved(l.id, input.text);
+              final name = input.text.trim();
+              if (name.isEmpty) return;
+              c.renameSaved(l.id, name);
               Navigator.of(context).pop();
             },
             style: FilledButton.styleFrom(backgroundColor: Cream.c50, foregroundColor: AppInk.c900),

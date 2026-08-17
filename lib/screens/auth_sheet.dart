@@ -57,9 +57,23 @@ class _AuthSheetState extends State<AuthSheet> {
     }
   }
 
+  void _toast(String message) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(message)));
+
   void _submitEmail() {
     final email = _email.text.trim();
     final password = _password.text;
+    // Empty/trim/shape checks before we ever hit the network.
+    if (email.isEmpty) return _toast('Enter your email.');
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      return _toast('Enter a valid email address.');
+    }
+    if (_mode != _Mode.reset) {
+      if (password.isEmpty) return _toast('Enter your password.');
+      if (_mode == _Mode.signUp && password.length < 6) {
+        return _toast('Password must be at least 6 characters.');
+      }
+    }
     switch (_mode) {
       case _Mode.signIn:
         _run(() => _auth.signInWithEmail(email, password));
@@ -114,7 +128,8 @@ class _AuthSheetState extends State<AuthSheet> {
               if (!isReset) ...[
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _run(_auth.signInWithGoogle),
-                  icon: const Icon(Icons.login, size: 18, color: Cream.c50),
+                  icon: Image.asset('assets/images/google.png',
+                      width: 18, height: 18),
                   label: const Text('Continue with Google',
                       style: TextStyle(color: Cream.c50)),
                   style: OutlinedButton.styleFrom(

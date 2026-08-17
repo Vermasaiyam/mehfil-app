@@ -183,7 +183,8 @@ class _HomeTabState extends State<_HomeTab> {
         context: context,
         backgroundColor: Colors.transparent,
         isScrollControlled: true,
-        builder: (_) => child,
+        // Keep sheet content clear of the status bar and the home indicator.
+        builder: (_) => SafeArea(top: false, child: child),
       );
 
   @override

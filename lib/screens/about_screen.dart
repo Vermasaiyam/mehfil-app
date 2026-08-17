@@ -59,7 +59,9 @@ class AboutScreen extends StatelessWidget {
             style: TextStyle(color: Cream.c50, fontFamily: 'Georgia')),
         iconTheme: const IconThemeData(color: Cream.c200),
       ),
-      body: ListView(
+      body: SafeArea(
+        top: false,
+        child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
         children: [
           _eyebrow('How it works'),
@@ -145,6 +147,7 @@ class AboutScreen extends StatelessWidget {
             style: TextStyle(color: Cream.c600, fontSize: 11, height: 1.5),
           ),
         ],
+        ),
       ),
     );
   }

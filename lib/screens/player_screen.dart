@@ -244,7 +244,7 @@ class _Transport extends StatelessWidget {
         ),
         IconButton(
           onPressed: controller.prev,
-          icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 40),
+          icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 34),
         ),
         StreamBuilder<bool>(
           stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
@@ -253,22 +253,22 @@ class _Transport extends StatelessWidget {
             return GestureDetector(
               onTap: controller.toggle,
               child: Container(
-                width: 74,
-                height: 74,
+                width: 60,
+                height: 60,
                 decoration: BoxDecoration(
                   color: Cream.c50,
                   shape: BoxShape.circle,
                   boxShadow: kShadowLift,
                 ),
                 child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: AppInk.c900, size: 40),
+                    color: AppInk.c900, size: 32),
               ),
             );
           },
         ),
         IconButton(
           onPressed: controller.next,
-          icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 40),
+          icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 34),
         ),
         IconButton(
           onPressed: controller.cycleRepeat,

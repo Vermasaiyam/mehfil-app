@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/main_shell.dart';
@@ -48,6 +49,10 @@ Future<void> main() async {
   // Catch anything that escapes so a stray error never becomes a blank screen.
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+
+    // Draw behind the status/nav bars so the transparent overlay style shows
+    // the app's backdrop instead of a black strip.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
@@ -173,9 +178,24 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
           final deviceScale = mq.textScaler.scale(1.0);
           final finalScale = set.effectiveScale(deviceScale);
 
-          return MediaQuery(
-            data: mq.copyWith(textScaler: TextScaler.linear(finalScale)),
-            child: child ?? const SizedBox.shrink(),
+          // Status/nav bars blend into the app's ink backdrop, and a tap on any
+          // empty area drops the keyboard — the two basics every screen expects.
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: const SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.light,
+              statusBarBrightness: Brightness.dark,
+              systemNavigationBarColor: AppInk.c900,
+              systemNavigationBarIconBrightness: Brightness.light,
+            ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              child: MediaQuery(
+                data: mq.copyWith(textScaler: TextScaler.linear(finalScale)),
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
           );
         },
       ),
