@@ -100,6 +100,7 @@ class PlayerController extends ChangeNotifier {
       _sourceInput = text;
       _listTitle = resolved.title;
       await handler.setQueue(resolved.tracks);
+      await _remember(text, resolved.title, resolved.tracks);
       unawaited(songIndex.record(resolved.tracks,
           listTitle: resolved.title, listId: text));
     } finally {
@@ -233,6 +234,7 @@ class PlayerController extends ChangeNotifier {
     // stored list.
     final fresh = entry.tracks.map((t) => Track.fromJson(t.toJson())).toList();
     await handler.setQueue(fresh);
+    await _remember(entry.id, entry.title, fresh); // bump recency / play count
     unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
     notifyListeners();
   }
@@ -310,28 +312,97 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  SavedList? _entry() {
+    for (final e in savedLists) {
+      if (e.id == _sourceInput) return e;
+    }
+    return null;
+  }
+
+  /// Auto-remember an opened PLAYLIST so it's saved on-device (and syncs). Single
+  /// tracks aren't kept here — they live in the song index; the heart saves one
+  /// explicitly. A typed name and a pin survive replays; play count/recency bump.
+  Future<void> _remember(String id, String title, List<Track> tracks) async {
+    if (tracks.length <= 1 || id.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    SavedList? existing;
+    for (final e in savedLists) {
+      if (e.id == id) {
+        existing = e;
+        break;
+      }
+    }
+    await _library.save(SavedList(
+      id: id,
+      title: title,
+      tracks: tracks,
+      savedAt: existing?.savedAt ?? now,
+      name: existing?.name,
+      pinned: existing?.pinned ?? false,
+      source: existing?.source,
+      playedAt: now,
+      plays: (existing?.plays ?? 0) + 1,
+    ));
+    await _loadLibrary();
+    unawaited(sync?.pushEverything());
+  }
+
   bool get canSave => tracks.isNotEmpty && _sourceInput != null;
-  bool get isSaved => savedLists.any((e) => e.id == _sourceInput);
+
+  /// The heart. A playlist is already saved, so its heart means "pinned"; a
+  /// single track's heart means "saved".
+  bool get isSaved {
+    final e = _entry();
+    if (e == null) return false;
+    return tracks.length > 1 ? e.pinned : true;
+  }
 
   Future<void> saveCurrent() async {
     if (!canSave) return;
-    if (isSaved) {
+    final e = _entry();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (tracks.length > 1) {
+      await _library.setPinned(_sourceInput!, !(e?.pinned ?? false));
+    } else if (e != null) {
       await _library.remove(_sourceInput!);
     } else {
       await _library.save(SavedList(
         id: _sourceInput!,
-        title: _listTitle.isEmpty ? 'Playlist' : _listTitle,
+        title: _listTitle.isEmpty ? 'Song' : _listTitle,
         artUrl: current?.artUrl,
         tracks: tracks,
-        savedAt: DateTime.now().millisecondsSinceEpoch,
+        savedAt: now,
+        playedAt: now,
+        pinned: true,
       ));
     }
     await _loadLibrary();
+    unawaited(sync?.pushEverything());
+  }
+
+  Future<void> renameSaved(String id, String name) async {
+    await _library.rename(id, name);
+    await _loadLibrary();
+    unawaited(sync?.pushEverything());
+  }
+
+  Future<void> togglePin(String id) async {
+    SavedList? e;
+    for (final x in savedLists) {
+      if (x.id == id) {
+        e = x;
+        break;
+      }
+    }
+    await _library.setPinned(id, !(e?.pinned ?? false));
+    await _loadLibrary();
+    unawaited(sync?.pushEverything());
   }
 
   Future<void> removeSaved(String id) async {
     await _library.remove(id);
     await _loadLibrary();
+    unawaited(sync?.pushEverything());
   }
 
   // ── sharing ──────────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/song_search.dart';
@@ -87,20 +88,90 @@ class LibrarySheet extends StatelessWidget {
                                   width: 46, height: 46, color: AppInk.c600),
                             ),
                     ),
-                    title: Text(l.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Cream.c50, fontSize: 14)),
-                    subtitle: Text('${l.count} songs',
-                        style: TextStyle(color: Cream.c400, fontSize: 12)),
-                    trailing: IconButton(
-                      icon: Icon(Icons.close, color: Cream.c600, size: 18),
-                      onPressed: () => c.removeSaved(l.id),
+                    title: Row(
+                      children: [
+                        if (l.pinned) ...[
+                          Icon(Icons.push_pin, color: Gold.c400, size: 13),
+                          const SizedBox(width: 5),
+                        ],
+                        Expanded(
+                          child: Text(l.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Cream.c50, fontSize: 14)),
+                        ),
+                      ],
+                    ),
+                    subtitle: Text(
+                        '${l.count} songs${(l.plays ?? 0) > 1 ? ' · played ${l.plays} times' : ''}',
+                        style: const TextStyle(color: Cream.c400, fontSize: 12)),
+                    trailing: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert, color: Cream.c600, size: 20),
+                      color: AppInk.c700,
+                      onSelected: (v) {
+                        switch (v) {
+                          case 'pin':
+                            c.togglePin(l.id);
+                          case 'rename':
+                            _rename(context, c, l);
+                          case 'remove':
+                            c.removeSaved(l.id);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                            value: 'pin',
+                            child: Text(l.pinned ? 'Unpin' : 'Pin to top',
+                                style: const TextStyle(color: Cream.c50))),
+                        const PopupMenuItem(
+                            value: 'rename',
+                            child: Text('Rename', style: TextStyle(color: Cream.c50))),
+                        const PopupMenuItem(
+                            value: 'remove',
+                            child: Text('Remove', style: TextStyle(color: Cream.c50))),
+                      ],
                     ),
                   );
                 },
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  void _rename(BuildContext context, PlayerController c, SavedList l) {
+    final input = TextEditingController(text: l.label);
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppInk.c800,
+        title: const Text('Rename', style: TextStyle(color: Cream.c50, fontSize: 18)),
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          style: const TextStyle(color: Cream.c50),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: AppInk.c700,
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('Cancel', style: TextStyle(color: Cream.c400)),
+          ),
+          FilledButton(
+            onPressed: () {
+              c.renameSaved(l.id, input.text);
+              Navigator.of(context).pop();
+            },
+            style: FilledButton.styleFrom(
+                backgroundColor: Cream.c50, foregroundColor: AppInk.c900),
+            child: const Text('Save'),
+          ),
         ],
       ),
     );

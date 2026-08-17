@@ -119,11 +119,31 @@ class LibraryService {
       final list = (jsonDecode(raw) as List)
           .map((e) => SavedList.fromJson(e as Map<String, dynamic>))
           .toList();
-      list.sort((a, b) => b.savedAt.compareTo(a.savedAt));
+      // Pinned first, then most-recently-played (the website's order).
+      list.sort((a, b) {
+        if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+        return (b.playedAt ?? b.savedAt).compareTo(a.playedAt ?? a.savedAt);
+      });
       return list;
     } catch (_) {
       return [];
     }
+  }
+
+  Future<void> setPinned(String id, bool pinned) async {
+    final all = await load();
+    final i = all.indexWhere((e) => e.id == id);
+    if (i < 0) return;
+    all[i] = all[i].copyWith(pinned: pinned);
+    await _write(all);
+  }
+
+  Future<void> rename(String id, String name) async {
+    final all = await load();
+    final i = all.indexWhere((e) => e.id == id);
+    if (i < 0) return;
+    all[i] = all[i].copyWith(name: name.trim().isEmpty ? null : name.trim());
+    await _write(all);
   }
 
   Future<void> save(SavedList entry) async {
