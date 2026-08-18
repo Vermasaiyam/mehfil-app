@@ -51,5 +51,16 @@
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleURLName</key>
+				<string>ai.mehfil.deeplink</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>mehfil</string>
+				</array>
+			</dict>
+		</array>
 	</dict>
 </plist>

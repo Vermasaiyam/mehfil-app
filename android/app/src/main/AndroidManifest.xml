@@ -36,6 +36,22 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Deep links: mehfil://open?list=… works with no domain setup. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="mehfil"/>
+            </intent-filter>
+            <!-- App links for the website. Verified once assetlinks.json is
+                 hosted on the domain (android:autoVerify); until then Android
+                 shows a chooser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="mehfil-mu.vercel.app"/>
+            </intent-filter>
         </activity>
 
         <!-- audio_service: the foreground media service and the media-button

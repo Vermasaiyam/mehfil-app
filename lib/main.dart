@@ -9,9 +9,11 @@ import 'package:provider/provider.dart';
 
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
+import 'screens/player_screen.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/deep_link_service.dart';
 import 'services/firebase_service.dart';
 import 'services/library_service.dart';
 import 'services/security_service.dart';
@@ -121,12 +123,15 @@ class MehfilApp extends StatefulWidget {
 
 class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   late final PlayerController _controller;
+  final DeepLinkService _deepLinks = DeepLinkService();
 
   @override
   void initState() {
     super.initState();
     _controller = PlayerController(audioHandler,
         stats: statsService, songs: songsService, sync: syncService);
+    // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
+    unawaited(_deepLinks.init(_onDeepLink));
     // The library follows a listener between devices: pull the account down and
     // push this device up on sign-in, reload the UI after a pull, and wipe the
     // device copy on sign-out.
@@ -171,9 +176,20 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Open a link that launched or was sent to the app, then show the player.
+  Future<void> _onDeepLink(String url) async {
+    if (url.trim().isEmpty) return;
+    await _controller.open(url);
+    if (!mounted) return;
+    if (_controller.tracks.isNotEmpty && _controller.error == null) {
+      navigatorKey.currentState?.push(PlayerScreen.route());
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _deepLinks.dispose();
     _controller.dispose();
     super.dispose();
   }
