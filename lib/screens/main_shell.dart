@@ -199,10 +199,13 @@ class _HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<_HomeTab> {
   final _input = TextEditingController();
+  // Stable focus node so the pinned search field keeps focus across rebuilds.
+  final _focus = FocusNode();
 
   @override
   void dispose() {
     _input.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -234,109 +237,142 @@ class _HomeTabState extends State<_HomeTab> {
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
     // The landing breathes with whatever is playing — a soft wash of its art,
-    // or a calm gold glow on ink when nothing is.
+    // or a calm gold glow on ink when nothing is. The title row pins at the top;
+    // the clock and greeting scroll away beneath it; then the search bar pins
+    // just below the title; the rest scrolls under both.
     return ArtworkBackdrop(
       imageUrl: c.current?.thumbnail,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 12, 10, 0),
-            child: Row(
-              children: [
-                const Text('महफ़िल',
-                    style: TextStyle(fontSize: 26, color: Cream.c50, height: 1)),
-                const Spacer(),
-                IconButton(
-                  key: widget.accountKey,
-                  tooltip: 'You',
-                  onPressed: () => _sheet(const AccountSheet()),
-                  icon: const Icon(Icons.person_outline_rounded, color: Gold.c400),
-                  visualDensity: VisualDensity.compact,
-                ),
-                IconButton(
-                  tooltip: 'Text size',
-                  onPressed: () => _sheet(const SettingsSheet()),
-                  icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
-                  visualDensity: VisualDensity.compact,
-                ),
-                IconButton(
-                  key: widget.queueKey,
-                  tooltip: 'Up next',
-                  onPressed: () => _sheet(ChangeNotifierProvider.value(
-                      value: c, child: const QueueSheet())),
-                  icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Clock(),
-                const SizedBox(height: 16),
-                const GreetingLine(),
-                const _SecurityNotice(),
-                const SizedBox(height: 18),
-                GlassPanel(
-                  key: widget.pasteKey,
-                  radius: 30,
-                  padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _input,
-                          style: const TextStyle(color: Cream.c50),
-                          textInputAction: TextInputAction.go,
-                          onSubmitted: (_) => _play(),
-                          decoration: const InputDecoration(
-                            hintText: 'Paste a link, or search',
-                            hintStyle: TextStyle(color: Cream.c600),
-                            border: InputBorder.none,
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        height: 46,
-                        child: FilledButton(
-                          onPressed: c.loading ? null : _play,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Cream.c50,
-                            foregroundColor: AppInk.c900,
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(horizontal: 22),
-                          ),
-                          child: c.loading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: AppInk.c900))
-                              : const Text('Play'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (c.error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(c.error!,
-                      style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+      child: CustomScrollView(
+        slivers: [
+          SliverPersistentHeader(pinned: true, delegate: _PinnedBar(58, _titleRow(c))),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  Clock(),
+                  SizedBox(height: 16),
+                  GreetingLine(),
+                  _SecurityNotice(),
                 ],
-              ],
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          const Expanded(child: HomeIntro()),
+          SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _pasteBar(c))),
+          if (c.error != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                child: Text(c.error!,
+                    style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+              ),
+            ),
+          const SliverToBoxAdapter(child: HomeIntro()),
         ],
       ),
     );
   }
+
+  Widget _titleRow(PlayerController c) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 8, 10, 0),
+        child: Row(
+          children: [
+            const Text('महफ़िल',
+                style: TextStyle(fontSize: 26, color: Cream.c50, height: 1)),
+            const Spacer(),
+            IconButton(
+              key: widget.accountKey,
+              tooltip: 'You',
+              onPressed: () => _sheet(const AccountSheet()),
+              icon: const Icon(Icons.person_outline_rounded, color: Gold.c400),
+              visualDensity: VisualDensity.compact,
+            ),
+            IconButton(
+              tooltip: 'Text size',
+              onPressed: () => _sheet(const SettingsSheet()),
+              icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
+              visualDensity: VisualDensity.compact,
+            ),
+            IconButton(
+              key: widget.queueKey,
+              tooltip: 'Up next',
+              onPressed: () => _sheet(ChangeNotifierProvider.value(
+                  value: c, child: const QueueSheet())),
+              icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+        ),
+      );
+
+  Widget _pasteBar(PlayerController c) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+        child: GlassPanel(
+          key: widget.pasteKey,
+          radius: 30,
+          padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  focusNode: _focus,
+                  style: const TextStyle(color: Cream.c50),
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _play(),
+                  decoration: const InputDecoration(
+                    hintText: 'Paste a link, or search',
+                    hintStyle: TextStyle(color: Cream.c600),
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 46,
+                child: FilledButton(
+                  onPressed: c.loading ? null : _play,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Cream.c50,
+                    foregroundColor: AppInk.c900,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                  ),
+                  child: c.loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: AppInk.c900))
+                      : const Text('Play'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// A fixed-height header that pins to the top as the page scrolls. Painted with
+/// the app's ink so scrolling content never shows through it.
+class _PinnedBar extends SliverPersistentHeaderDelegate {
+  _PinnedBar(this.height, this.child);
+  final double height;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      Container(color: AppInk.c900, height: height, child: child);
+
+  @override
+  bool shouldRebuild(_PinnedBar old) => old.child != child || old.height != height;
 }
 
 // ── Search tab ───────────────────────────────────────────────────────────────

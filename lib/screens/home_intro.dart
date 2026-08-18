@@ -22,28 +22,20 @@ class HomeIntro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasLists = context.watch<PlayerController>().savedLists.isNotEmpty;
-    // Empty: centre the quote and a soft hint in the space, so it reads as a
-    // calm landing rather than everything crammed at the top. With playlists,
-    // let it flow from the top and scroll.
-    return LayoutBuilder(
-      builder: (context, box) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight - 36),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment:
-                hasLists ? MainAxisAlignment.start : MainAxisAlignment.center,
-            children: [
-              const _QuoteLine(),
-              const SongCarousel(title: 'Jump back in', liked: false),
-              const SongCarousel(title: 'Songs you love', liked: true),
-              if (hasLists) const _SavedPlaylists(),
-              const _Stations(),
-              if (!hasLists) const _EmptyHint(),
-            ],
-          ),
-        ),
+    // Plain content column — the scrolling is owned by the home tab's
+    // CustomScrollView (so the title and search bar can pin above it).
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _QuoteLine(),
+          const SongCarousel(title: 'Jump back in', liked: false),
+          const SongCarousel(title: 'Songs you love', liked: true),
+          if (hasLists) const _SavedPlaylists(),
+          const _Stations(),
+          if (!hasLists) const _EmptyHint(),
+        ],
       ),
     );
   }
