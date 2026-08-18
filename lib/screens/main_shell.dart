@@ -385,10 +385,12 @@ class _SearchTab extends StatefulWidget {
 
 class _SearchTabState extends State<_SearchTab> {
   final _input = TextEditingController();
+  final _focus = FocusNode();
 
   @override
   void dispose() {
     _input.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -410,13 +412,44 @@ class _SearchTabState extends State<_SearchTab> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      children: [
-        const Text('Search',
-            style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
-        const SizedBox(height: 14),
-        GlassPanel(
+    // The search bar pins to the top; the title scrolls away above it and the
+    // songs/playlists scroll beneath it.
+    return CustomScrollView(
+      slivers: [
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Text('Search',
+                style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
+          ),
+        ),
+        SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _searchBar())),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(color: Colors.white10, height: 34),
+                Text('Your songs',
+                    style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+                const SizedBox(height: 8),
+                const SongSearch(),
+                const PlaylistCarousel(),
+                const SongCarousel(title: 'Songs you love', liked: true),
+                const SizedBox(height: 22),
+                const RecentlyPlayedList(),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _searchBar() => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: GlassPanel(
           radius: 30,
           padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
           child: Row(
@@ -424,6 +457,7 @@ class _SearchTabState extends State<_SearchTab> {
               Expanded(
                 child: TextField(
                   controller: _input,
+                  focusNode: _focus,
                   style: const TextStyle(color: Cream.c50),
                   textInputAction: TextInputAction.go,
                   onSubmitted: (_) => _play(),
@@ -452,20 +486,7 @@ class _SearchTabState extends State<_SearchTab> {
             ],
           ),
         ),
-        const Divider(color: Colors.white10, height: 34),
-        Text('Your songs',
-            style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
-        const SizedBox(height: 8),
-        const SongSearch(),
-        // When you're not mid-search, the tab reads like a home for your music:
-        // playlists and liked scroll sideways, history runs down.
-        const PlaylistCarousel(),
-        const SongCarousel(title: 'Songs you love', liked: true),
-        const SizedBox(height: 22),
-        const RecentlyPlayedList(),
-      ],
-    );
-  }
+      );
 }
 
 // ── Library tab ──────────────────────────────────────────────────────────────
