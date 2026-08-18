@@ -63,6 +63,8 @@ dependencies:
   url_launcher: ^6.3.1
   # Where cached audio lives, so songs you've played can replay offline.
   path_provider: ^2.1.5
+  # Long-press-the-icon launcher shortcuts (Play, Search, Library).
+  quick_actions: ^1.1.0
 
 dev_dependencies:
   flutter_test:

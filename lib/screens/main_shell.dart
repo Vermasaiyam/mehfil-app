@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:quick_actions/quick_actions.dart';
 
 import '../main.dart';
 import '../services/auth_service.dart';
@@ -39,12 +41,51 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     replayTour = _startTour;
+    _initShortcuts();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!settings.tourSeen && mounted) {
         settings.markTourSeen();
         _startTour();
       }
     });
+  }
+
+  // ── launcher shortcuts (long-press the app icon) — ported from ecommerce_app ─
+  // A native convenience; a failure here must never affect launch.
+  static const _shortcutPlay = 'action_play';
+  static const _shortcutSearch = 'action_search';
+  static const _shortcutLibrary = 'action_library';
+
+  void _initShortcuts() {
+    if (kIsWeb) return; // native-only
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        const quickActions = QuickActions();
+        await quickActions.initialize(_onShortcut);
+        await quickActions.setShortcutItems(const [
+          ShortcutItem(type: _shortcutPlay, localizedTitle: 'Play'),
+          ShortcutItem(type: _shortcutSearch, localizedTitle: 'Search'),
+          ShortcutItem(type: _shortcutLibrary, localizedTitle: 'Library'),
+        ]);
+      } catch (_) {/* shortcuts are a nicety — never break launch over them */}
+    });
+  }
+
+  void _onShortcut(String type) {
+    if (!mounted) return;
+    switch (type) {
+      case _shortcutSearch:
+        setState(() => _index = 1);
+      case _shortcutLibrary:
+        setState(() => _index = 2);
+      case _shortcutPlay:
+        setState(() => _index = 0);
+        final c = context.read<PlayerController>();
+        if (c.tracks.isNotEmpty) {
+          if (!c.playing) c.toggle();
+          Navigator.of(context).push(PlayerScreen.route());
+        }
+    }
   }
 
   void _startTour() {
