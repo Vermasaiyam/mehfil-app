@@ -39,6 +39,12 @@ void _offlineMissNote() {
       content: Text("That one isn't saved for offline yet — skipping to one that is.")));
 }
 
+/// A note when a run of songs won't play — usually YouTube blocking the stream.
+void _playbackTroubleNote() {
+  scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+      content: Text("Couldn't play these right now — YouTube may be blocking them. Try again in a moment.")));
+}
+
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
 final StatsService statsService = StatsService();
@@ -84,6 +90,7 @@ Future<void> main() async {
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;
     audioHandler.onOfflineMiss = _offlineMissNote;
+    audioHandler.onPlaybackTrouble = _playbackTroubleNote;
 
     runApp(const MehfilApp());
   }, (error, stack) {

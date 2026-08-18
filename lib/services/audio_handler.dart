@@ -35,13 +35,23 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (repeat == RepeatMode.one) {
         _player.seek(Duration.zero);
         _player.play();
-      } else {
-        _advance();
+        return;
       }
+      // A "completion" with nothing actually played is a stream that failed to
+      // load (a bad/blocked URL) — count it, and stop the cascade if a whole run
+      // of tracks is failing, instead of racing through the queue in silence.
+      final reallyPlayed =
+          _player.duration != null || _player.position > const Duration(seconds: 2);
+      if (!reallyPlayed && _bumpFail()) return;
+      _advance();
     });
 
-    // Keep position fresh in the notification/lock screen even mid-track.
-    _player.positionStream.listen((_) => _broadcastState(_player.playbackEvent));
+    // Keep position fresh in the notification/lock screen even mid-track. A
+    // couple of seconds of real playback clears the failure streak.
+    _player.positionStream.listen((pos) {
+      if (pos > const Duration(seconds: 2)) _fails = 0;
+      _broadcastState(_player.playbackEvent);
+    });
   }
 
   final AudioPlayer _player = AudioPlayer();
@@ -59,6 +69,26 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Called when a list plays to its end with repeat off — the controller uses
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
+
+  /// Raised when several songs in a row fail to play (YouTube blocking a stream,
+  /// a network wall) — so the UI can say so once instead of the queue racing
+  /// through everything in silence.
+  void Function()? onPlaybackTrouble;
+
+  /// Consecutive songs that failed to play; cleared by any real playback.
+  int _fails = 0;
+
+  /// Count a failed track. Returns true once too many have failed in a row, at
+  /// which point playback stops and [onPlaybackTrouble] fires.
+  bool _bumpFail() {
+    if (++_fails >= 4) {
+      _fails = 0;
+      _player.pause();
+      onPlaybackTrouble?.call();
+      return true;
+    }
+    return false;
+  }
 
   final List<Track> _queue = [];
   int _index = 0;
@@ -209,8 +239,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // Theater can resume it instantly at the right spot.
       if (!videoMode) await _player.play();
     } catch (_) {
-      track.missing = true;
-      await skipToNext();
+      _skipUnplayable(track);
     }
   }
 
@@ -226,10 +255,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     }, onError: (_) => sub?.cancel());
   }
 
-  /// Skip a track that can't play, unless the whole list is unplayable.
+  /// Skip a track that can't play, unless the whole list is unplayable or too
+  /// many have failed in a row (then stop and let the UI say so).
   void _skipUnplayable(Track track) {
     track.missing = true;
     _publishQueue();
+    if (_bumpFail()) return;
     if (_queue.any((t) => !t.missing)) skipToNext();
   }
 

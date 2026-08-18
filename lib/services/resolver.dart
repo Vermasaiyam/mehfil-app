@@ -24,13 +24,16 @@ class Resolver {
       );
       final audio = manifest.audioOnly;
       if (audio.isEmpty) return null;
-      // Prefer mp4/AAC. iOS's AVPlayer (just_audio's iOS engine) cannot decode
-      // opus/webm, which is exactly what the highest-bitrate audio-only stream
-      // usually is — so the plain "loudest" pick sits stuck at 0:00 on iPhone.
-      // mp4 plays on both iOS and Android; fall back to anything if there's no mp4.
-      final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
-      final pick = (mp4.isEmpty ? audio.toList() : mp4).sortByBitrate();
-      return pick.last.url.toString();
+      // iOS ONLY: prefer mp4/AAC. iOS's AVPlayer can't decode opus/webm, so the
+      // highest-bitrate pick (usually opus) sits stuck at 0:00 on iPhone. On
+      // Android, ExoPlayer plays webm fine, so keep the original highest-bitrate
+      // pick there — forcing mp4 changed which stream Android used and could pick
+      // one that fails.
+      if (Platform.isIOS) {
+        final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
+        if (mp4.isNotEmpty) return mp4.sortByBitrate().last.url.toString();
+      }
+      return audio.sortByBitrate().last.url.toString();
     } catch (_) {
       // Region block, takedown, or a manifest shape change — the caller treats
       // a null as "skip this track", exactly like the website does.
