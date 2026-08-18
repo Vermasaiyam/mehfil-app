@@ -42,6 +42,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     // Keep position fresh in the notification/lock screen even mid-track.
     _player.positionStream.listen((_) => _broadcastState(_player.playbackEvent));
+
+    // The real duration only arrives once a new source loads — push it into the
+    // current media item so the notification/lock screen show the right length
+    // (and don't keep the previous song's).
+    _player.durationStream.listen((d) {
+      final item = mediaItem.value;
+      if (item != null && item.duration != d) mediaItem.add(item.copyWith(duration: d));
+    });
   }
 
   final AudioPlayer _player = AudioPlayer();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -170,19 +172,41 @@ class _Seek extends StatefulWidget {
 
 class _SeekState extends State<_Seek> {
   double? _scrub;
+  Duration _pos = Duration.zero;
+  Duration? _dur;
+  StreamSubscription<Duration>? _posSub;
+  StreamSubscription<Duration?>? _durSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _pos = audioHandler.player.position;
+    _dur = audioHandler.player.duration;
+    // Listen to BOTH: position ticks while playing, duration changes the instant
+    // a new song loads — so skipping a track resets the bar and the times.
+    _posSub = audioHandler.player.positionStream.listen((p) {
+      if (mounted) setState(() => _pos = p);
+    });
+    _durSub = audioHandler.player.durationStream.listen((d) {
+      if (mounted) setState(() => _dur = d);
+    });
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _durSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.read<PlayerController>();
-    return StreamBuilder<Duration>(
-      stream: audioHandler.player.positionStream,
-      builder: (context, snap) {
-        final dur = audioHandler.player.duration ?? Duration.zero;
-        final max = dur.inMilliseconds.toDouble();
-        final pos = _scrub ??
-            snap.data?.inMilliseconds.clamp(0, max <= 0 ? 0 : max.toInt()).toDouble() ??
-            0;
-        return Column(
+    final dur = _dur ?? Duration.zero;
+    final max = dur.inMilliseconds.toDouble();
+    final pos = _scrub ??
+        _pos.inMilliseconds.clamp(0, max <= 0 ? 0 : max.toInt()).toDouble();
+    return Column(
           children: [
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
@@ -216,8 +240,6 @@ class _SeekState extends State<_Seek> {
             ),
           ],
         );
-      },
-    );
   }
 
   static String _fmt(Duration d) {
