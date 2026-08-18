@@ -65,6 +65,8 @@ dependencies:
   path_provider: ^2.1.5
   # Long-press-the-icon launcher shortcuts (Play, Search, Library).
   quick_actions: ^1.1.0
+  # App version, shown in About.
+  package_info_plus: ^8.1.0
 
 dev_dependencies:
   flutter_test:

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -146,6 +147,8 @@ class AboutScreen extends StatelessWidget {
             'Mehfil plays playlists you already have. It is not connected to, or endorsed by, YouTube or Spotify.',
             style: TextStyle(color: Cream.c600, fontSize: 11, height: 1.5),
           ),
+          const SizedBox(height: 16),
+          const _VersionLine(),
         ],
         ),
       ),
@@ -154,4 +157,22 @@ class AboutScreen extends StatelessWidget {
 
   Widget _eyebrow(String text) => Text(text.toUpperCase(),
       style: TextStyle(color: Gold.c400.withValues(alpha: 0.7), fontSize: 10.5, letterSpacing: 3));
+}
+
+/// The build's version + number, read from the package at runtime.
+class _VersionLine extends StatelessWidget {
+  const _VersionLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PackageInfo>(
+      future: PackageInfo.fromPlatform(),
+      builder: (context, snap) {
+        final v = snap.data;
+        final text = v == null ? 'Mehfil' : 'Mehfil v${v.version} (${v.buildNumber})';
+        return Text(text,
+            style: TextStyle(color: Cream.c600.withValues(alpha: 0.7), fontSize: 11));
+      },
+    );
+  }
 }
