@@ -332,10 +332,10 @@ class _Actions extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _act(
-            icon: controller.isSaved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            color: controller.isSaved ? Gold.c400 : Cream.c200,
-            label: 'Save',
-            onTap: controller.canSave ? controller.saveCurrent : null,
+            icon: controller.isCurrentLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: controller.isCurrentLiked ? Gold.c400 : Cream.c200,
+            label: 'Like',
+            onTap: controller.canLike ? controller.toggleLikeCurrent : null,
           ),
           _act(
             icon: Icons.article_outlined,

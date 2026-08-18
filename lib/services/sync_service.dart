@@ -8,6 +8,7 @@ import '../models/track.dart';
 import 'auth_service.dart';
 import 'firebase_service.dart';
 import 'library_service.dart';
+import 'songs_service.dart';
 import 'stats_service.dart';
 
 /// Carrying a listener's library between their devices — and between the
@@ -24,11 +25,12 @@ import 'stats_service.dart';
 /// site). A list pulled from another device arrives track-less and is
 /// re-imported from its source the moment it is opened.
 class SyncService {
-  SyncService(this.auth, this.stats, this.library);
+  SyncService(this.auth, this.stats, this.library, this.songs);
 
   final AuthService auth;
   final StatsService stats;
   final LibraryService library;
+  final SongsService songs;
 
   /// Called after a pull rewrites the library, so the UI reloads it.
   void Function()? onLibraryChanged;
@@ -185,6 +187,77 @@ class SyncService {
     }
   }
 
+  // ── songs (history + liked) ─────────────────────────────────────────────────
+  // Both live in ONE document, so the whole personal-song store is a single
+  // read and a single write — the "same sync rule" as the library, kept cheap.
+  DocumentReference<Map<String, dynamic>> _songsDoc(String uid) =>
+      FirebaseFirestore.instance.collection('users').doc(uid).collection('data').doc('songs');
+
+  String _songsKey(String uid) => 'mehfil.songs.pushed.$uid';
+
+  static String _songsFingerprint(List<SongEntry> all) {
+    var played = 0, liked = 0, pMax = 0, lMax = 0;
+    for (final e in all) {
+      if (e.playedAt != null) {
+        played++;
+        if (e.playedAt! > pMax) pMax = e.playedAt!;
+      }
+      if (e.likedAt != null) {
+        liked++;
+        if (e.likedAt! > lMax) lMax = e.likedAt!;
+      }
+    }
+    return '$played.$liked.$pMax.$lMax';
+  }
+
+  /// Send history + liked up, but only when they actually changed.
+  Future<void> pushSongs({bool force = false}) async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return;
+    final all = await songs.all();
+    final print = _songsFingerprint(all);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!force && prefs.getString(_songsKey(uid)) == print) return;
+      await _songsDoc(uid).set({
+        'entries': all.map((e) => e.toJson()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      await prefs.setString(_songsKey(uid), print);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not send songs to account: $e');
+    }
+  }
+
+  /// Read the account's songs and fold them into this device (pure union).
+  Future<void> pullSongs() async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return;
+    try {
+      final snap = await _songsDoc(uid).get();
+      final raw = snap.data()?['entries'];
+      if (raw is! List) return;
+      final remote = raw
+          .whereType<Map>()
+          .map((m) => SongEntry.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+      await songs.merge(remote);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not read account songs: $e');
+    }
+  }
+
+  /// The "Sync all to profile" button: a full, forced reconcile both ways.
+  /// Returns false if there's no account to sync with.
+  Future<bool> syncNow() async {
+    if (!FirebaseService.enabled || _uid == null) return false;
+    await pushEverything(force: true);
+    await pushSongs(force: true);
+    await pullEverything();
+    await pullSongs();
+    return true;
+  }
+
   // ── reading the account ────────────────────────────────────────────────────
   /// One read of what the account holds. Returns null on error (offline etc.).
   Future<({List<SavedList> lists, Stats? totals})?> _fetchRemote() async {
@@ -243,6 +316,7 @@ class SyncService {
     await library.replaceAll(merged);
     await _recordPushed(uid, remote.lists);
     await _adoptTotals(remote.totals);
+    await pullSongs(); // history + liked ride along on every pull
     onLibraryChanged?.call();
     return remote.lists.length;
   }
@@ -298,6 +372,9 @@ class SyncService {
         onLibraryChanged?.call();
         await pushEverything(force: true); // send the difference back up
     }
+    // Songs (history + liked) merge on every sign-in and go back up.
+    await pullSongs();
+    await pushSongs(force: true);
     return SyncOutcome(choice, remote.lists.length);
   }
 
@@ -329,7 +406,9 @@ class SyncService {
       final target = DateTime(now.year, now.month, now.day, hour).millisecondsSinceEpoch;
       if (now.millisecondsSinceEpoch < target || last >= target) return;
       await pushEverything(); // diff-only, throttled — usually a no-op
+      await pushSongs(); // one doc, only if changed
       await pullEverything();
+      await pullSongs();
       await prefs.setInt(_dailyKey, now.millisecondsSinceEpoch);
     } catch (_) {/* a missed daily sync is harmless — the next open catches it */}
   }
@@ -340,9 +419,18 @@ class SyncService {
   Future<void> clearLocalAfterSignOut(String uid) async {
     await library.replaceAll(const []);
     await stats.clear();
+    await songs.clear();
     await _clearPushed(uid);
+    await _clearSongsPushed(uid);
     await _clearDaily();
     onLibraryChanged?.call();
+  }
+
+  Future<void> _clearSongsPushed(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_songsKey(uid));
+    } catch (_) {}
   }
 
   Future<void> _clearDaily() async {

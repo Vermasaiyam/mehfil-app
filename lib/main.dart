@@ -15,6 +15,7 @@ import 'services/firebase_service.dart';
 import 'services/library_service.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
+import 'services/songs_service.dart';
 import 'services/stats_service.dart';
 import 'services/sync_service.dart';
 import 'state/player_controller.dart';
@@ -41,9 +42,11 @@ void _offlineMissNote() {
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
 final StatsService statsService = StatsService();
+final SongsService songsService = SongsService();
 final AuthService authService = AuthService();
 final ConnectivityService connectivity = ConnectivityService();
-final SyncService syncService = SyncService(authService, statsService, LibraryService());
+final SyncService syncService =
+    SyncService(authService, statsService, LibraryService(), songsService);
 
 Future<void> main() async {
   // Catch anything that escapes so a stray error never becomes a blank screen.
@@ -101,7 +104,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _controller = PlayerController(audioHandler, stats: statsService, sync: syncService);
+    _controller = PlayerController(audioHandler,
+        stats: statsService, songs: songsService, sync: syncService);
     // The library follows a listener between devices: pull the account down and
     // push this device up on sign-in, reload the UI after a pull, and wipe the
     // device copy on sign-out.
@@ -121,7 +125,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
                 '${outcome.accountCount} playlist${outcome.accountCount == 1 ? '' : 's'} restored from your account.')));
       }
     };
-    authService.onBeforeSignOut = () => syncService.pushEverything(force: true);
+    authService.onBeforeSignOut = () async {
+      await syncService.pushEverything(force: true);
+      await syncService.pushSongs(force: true);
+    };
     authService.onSignedOut = (uid) async {
       await syncService.clearLocalAfterSignOut(uid);
     };

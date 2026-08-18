@@ -12,6 +12,7 @@ import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 import '../services/session_service.dart';
 import '../services/song_index.dart';
+import '../services/songs_service.dart';
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
 
@@ -22,18 +23,21 @@ import '../services/sync_service.dart';
 /// hands it to the handler, and exposes playback, the library, lyrics and
 /// sharing to the widgets.
 class PlayerController extends ChangeNotifier {
-  PlayerController(this.handler, {required this.stats, this.sync}) {
+  PlayerController(this.handler,
+      {required this.stats, required this.songs, this.sync}) {
     // Repaint the UI on any playback change so buttons and the current row
     // stay right — the handler owns the actual state.
     handler.playbackState.listen((_) {
       notifyListeners();
       _scheduleSave();
+      _maybeRecordHistory();
     });
     handler.mediaItem.listen((_) => notifyListeners());
     // When a list plays to its end (repeat off), roll on through the saved
     // library — next playlist, then the one after, wrapping to the first.
     handler.onQueueEnd = _onQueueEnd;
     _loadLibrary();
+    _loadLikedCache();
     _restoreSession();
     // Count listening on your own device (the website's stats). One tick a few
     // seconds in counts the song, and the seconds add up while it plays.
@@ -49,6 +53,7 @@ class PlayerController extends ChangeNotifier {
   final LibraryService _library = LibraryService();
   final SessionService _session = SessionService();
   final SongIndexService songIndex = SongIndexService();
+  final SongsService songs;
   Timer? _saveTimer;
   Timer? _statsTimer;
 
@@ -63,9 +68,19 @@ class PlayerController extends ChangeNotifier {
   /// the app going to background — the one write per session, like the website.
   Future<void> pushToAccount() async => sync?.pushEverything();
 
-  /// Reload the on-device library into the UI — used after a sync pull rewrites
-  /// it from the account.
-  Future<void> reloadLibrary() => _loadLibrary();
+  /// Reload the on-device library + liked cache into the UI — used after a sync
+  /// pull rewrites them from the account.
+  Future<void> reloadLibrary() async {
+    await _loadLibrary();
+    await _loadLikedCache();
+  }
+
+  /// The "Sync all to profile" button. Returns false when not signed in.
+  Future<bool> syncNow() async {
+    final ok = await (sync?.syncNow() ?? Future.value(false));
+    await reloadLibrary();
+    return ok;
+  }
 
   bool loading = false;
   String? error;
@@ -410,6 +425,64 @@ class PlayerController extends ChangeNotifier {
       sourceInput: _sourceInput,
       listTitle: _listTitle,
     ));
+  }
+
+  // ── history & liked songs ──────────────────────────────────────────────────
+
+  final Set<String> _likedIds = {};
+  String? _lastHistoryId;
+
+  Future<void> _loadLikedCache() async {
+    final liked = await songs.liked();
+    _likedIds
+      ..clear()
+      ..addAll(liked.map((e) => e.videoId));
+    notifyListeners();
+  }
+
+  /// Log the current song into history the first time it actually plays — once
+  /// per song, not on every state tick.
+  void _maybeRecordHistory() {
+    if (!playing) return;
+    final t = current;
+    final id = t?.videoId;
+    if (id == null || id == _lastHistoryId) return;
+    _lastHistoryId = id;
+    unawaited(songs.record(t!));
+  }
+
+  bool isSongLiked(String? videoId) =>
+      videoId != null && _likedIds.contains(videoId);
+  bool get isCurrentLiked => isSongLiked(current?.videoId);
+  bool get canLike => current?.videoId != null;
+
+  Future<void> toggleLike(Track track) async {
+    final nowLiked = await songs.toggleLike(track);
+    final id = track.videoId;
+    if (id != null) {
+      nowLiked ? _likedIds.add(id) : _likedIds.remove(id);
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleLikeCurrent() async {
+    final t = current;
+    if (t != null) await toggleLike(t);
+  }
+
+  /// Play a liked / history song straight off — jump to it if it's already in
+  /// the queue, otherwise start it as a fresh one-song queue.
+  Future<void> playSong(SongEntry song) async {
+    final at = tracks.indexWhere((t) => t.videoId == song.videoId);
+    if (at >= 0) {
+      await playAt(at);
+      return;
+    }
+    final t = song.toTrack();
+    _sourceInput = t.videoId;
+    _listTitle = t.title;
+    await handler.setQueue([t]);
+    notifyListeners();
   }
 
   // ── library ──────────────────────────────────────────────────────────────

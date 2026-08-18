@@ -1,0 +1,207 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/track.dart';
+
+/// One song this device knows personally: played at least once (history), liked,
+/// or both. Keyed by videoId, so the two lists share one store — and so "history
+/// and liked follow the same sync rule" is literally one blob going up and down.
+class SongEntry {
+  SongEntry({
+    required this.videoId,
+    required this.title,
+    this.artist,
+    this.artUrl,
+    this.playedAt,
+    this.likedAt,
+  });
+
+  final String videoId;
+  final String title;
+  final String? artist;
+  final String? artUrl;
+
+  /// When it was last played — present for a history entry.
+  final int? playedAt;
+
+  /// When it was liked — present (non-null) for a liked song.
+  final int? likedAt;
+
+  bool get liked => likedAt != null;
+
+  Track toTrack() =>
+      Track(videoId: videoId, title: title, artist: artist, artUrl: artUrl);
+
+  SongEntry copyWith({int? playedAt, int? likedAt, bool clearLike = false}) =>
+      SongEntry(
+        videoId: videoId,
+        title: title,
+        artist: artist,
+        artUrl: artUrl,
+        playedAt: playedAt ?? this.playedAt,
+        likedAt: clearLike ? null : (likedAt ?? this.likedAt),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'v': videoId,
+        't': title,
+        if (artist != null) 'a': artist,
+        if (artUrl != null) 'u': artUrl,
+        if (playedAt != null) 'p': playedAt,
+        if (likedAt != null) 'l': likedAt,
+      };
+
+  factory SongEntry.fromJson(Map<String, dynamic> j) => SongEntry(
+        videoId: j['v'] as String? ?? '',
+        title: j['t'] as String? ?? 'Unknown',
+        artist: j['a'] as String?,
+        artUrl: j['u'] as String?,
+        playedAt: (j['p'] as num?)?.toInt(),
+        likedAt: (j['l'] as num?)?.toInt(),
+      );
+}
+
+/// The device's personal song store: play history + liked songs, on-device and
+/// synced as one document. Same local-first, fail-silent rule as the library.
+class SongsService {
+  static const _key = 'mehfil.mysongs.v1';
+  static const _max = 500; // history cap; liked songs are never evicted
+
+  final Map<String, SongEntry> _byId = {};
+  bool _loaded = false;
+
+  Future<void> _ensure() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key);
+      if (raw != null) {
+        for (final e in (jsonDecode(raw) as List)) {
+          final s = SongEntry.fromJson(e as Map<String, dynamic>);
+          if (s.videoId.isNotEmpty) _byId[s.videoId] = s;
+        }
+      }
+    } catch (_) {
+      _byId.clear();
+    }
+  }
+
+  Future<void> _write() async {
+    // Keep everything liked + the most-recent history within the cap.
+    final liked = _byId.values.where((e) => e.liked);
+    final played = _byId.values.where((e) => e.playedAt != null).toList()
+      ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
+    final keep = <String, SongEntry>{for (final e in liked) e.videoId: e};
+    for (final e in played.take(_max)) {
+      keep[e.videoId] = e;
+    }
+    _byId
+      ..clear()
+      ..addAll(keep);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          _key, jsonEncode(_byId.values.map((e) => e.toJson()).toList()));
+    } catch (_) {/* full quota — never break playback over history */}
+  }
+
+  // ── history ────────────────────────────────────────────────────────────────
+
+  /// Record a play. De-dupes by song (bumps its date), so History reads like
+  /// Spotify's "recently played": each song once, at its latest play.
+  Future<void> record(Track t, {int? at}) async {
+    await _ensure();
+    final id = t.videoId;
+    if (id == null || id.isEmpty) return;
+    final now = at ?? DateTime.now().millisecondsSinceEpoch;
+    final existing = _byId[id];
+    _byId[id] = (existing ??
+            SongEntry(videoId: id, title: t.title, artist: t.artist, artUrl: t.artUrl))
+        .copyWith(playedAt: now);
+    await _write();
+  }
+
+  /// Newest-first history (songs actually played).
+  Future<List<SongEntry>> history() async {
+    await _ensure();
+    return _byId.values.where((e) => e.playedAt != null).toList()
+      ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
+  }
+
+  // ── likes ────────────────────────────────────────────────────────────────
+
+  Future<bool> isLiked(String? videoId) async {
+    if (videoId == null) return false;
+    await _ensure();
+    return _byId[videoId]?.liked ?? false;
+  }
+
+  /// Like an unliked song / unlike a liked one. Returns the new liked state.
+  Future<bool> toggleLike(Track t) async {
+    await _ensure();
+    final id = t.videoId;
+    if (id == null || id.isEmpty) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final existing = _byId[id] ??
+        SongEntry(videoId: id, title: t.title, artist: t.artist, artUrl: t.artUrl);
+    final nowLiked = !existing.liked;
+    _byId[id] =
+        nowLiked ? existing.copyWith(likedAt: now) : existing.copyWith(clearLike: true);
+    await _write();
+    return nowLiked;
+  }
+
+  /// Newest-first liked songs.
+  Future<List<SongEntry>> liked() async {
+    await _ensure();
+    return _byId.values.where((e) => e.liked).toList()
+      ..sort((a, b) => (b.likedAt ?? 0).compareTo(a.likedAt ?? 0));
+  }
+
+  // ── sync plumbing ────────────────────────────────────────────────────────
+
+  Future<List<SongEntry>> all() async {
+    await _ensure();
+    return _byId.values.toList();
+  }
+
+  /// Fold another device's songs in: newest play wins, a like on either side
+  /// sticks. Pure union — nothing a person did is lost.
+  Future<void> merge(List<SongEntry> remote) async {
+    await _ensure();
+    for (final r in remote) {
+      if (r.videoId.isEmpty) continue;
+      final local = _byId[r.videoId];
+      if (local == null) {
+        _byId[r.videoId] = r;
+        continue;
+      }
+      _byId[r.videoId] = SongEntry(
+        videoId: r.videoId,
+        title: local.title.isNotEmpty ? local.title : r.title,
+        artist: local.artist ?? r.artist,
+        artUrl: local.artUrl ?? r.artUrl,
+        playedAt: _newer(local.playedAt, r.playedAt),
+        likedAt: _newer(local.likedAt, r.likedAt),
+      );
+    }
+    await _write();
+  }
+
+  static int? _newer(int? a, int? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a > b ? a : b;
+  }
+
+  Future<void> clear() async {
+    _byId.clear();
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_key);
+    } catch (_) {}
+  }
+}
