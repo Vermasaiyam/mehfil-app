@@ -16,10 +16,13 @@ class Cream {
   static const c600 = Color(0xFF6B665D);
 }
 
+/// The single accent, kept under the name `Gold` so every existing reference
+/// picks it up: a warm off-white family (no gold), so the whole app reads in one
+/// colour on ink — accents are just brighter creams than body text.
 class Gold {
-  static const c300 = Color(0xFFE7C982);
-  static const c400 = Color(0xFFD4AF61);
-  static const c500 = Color(0xFFC8A24A);
+  static const c300 = Color(0xFFF1ECE0); // brightest accent
+  static const c400 = Color(0xFFE4DCCB); // the accent (was gold) — warm cream
+  static const c500 = Color(0xFFCFC6B2); // dimmer accent
 }
 
 /// The website's frosted-glass surface, in Flutter terms. A translucent white
