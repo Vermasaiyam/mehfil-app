@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/main_shell.dart';
@@ -49,6 +50,11 @@ final ConnectivityService connectivity = ConnectivityService();
 final SyncService syncService =
     SyncService(authService, statsService, LibraryService(), songsService);
 
+/// Crash reporting is off unless a DSN is passed at build time:
+///   flutter build apk --dart-define=SENTRY_DSN=https://…
+/// so the repo ships without a secret and open builds send nothing.
+const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
+
 Future<void> main() async {
   // Catch anything that escapes so a stray error never becomes a blank screen.
   runZonedGuarded(() async {
@@ -58,9 +64,20 @@ Future<void> main() async {
     // the app's backdrop instead of a black strip.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
+    if (_sentryDsn.isNotEmpty) {
+      await SentryFlutter.init((o) {
+        o.dsn = _sentryDsn;
+        o.tracesSampleRate = 0.0; // errors only — no performance overhead
+        o.sendDefaultPii = false; // never attach user identifiers
+      });
+    }
+
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       if (kDebugMode) debugPrint('Mehfil error: ${details.exception}');
+      if (_sentryDsn.isNotEmpty) {
+        unawaited(Sentry.captureException(details.exception, stackTrace: details.stack));
+      }
     };
 
     // Firebase first, but optional: with no config the whole accounts layer is
@@ -89,6 +106,9 @@ Future<void> main() async {
     runApp(const MehfilApp());
   }, (error, stack) {
     if (kDebugMode) debugPrint('Mehfil uncaught: $error');
+    if (_sentryDsn.isNotEmpty) {
+      unawaited(Sentry.captureException(error, stackTrace: stack));
+    }
   });
 }
 

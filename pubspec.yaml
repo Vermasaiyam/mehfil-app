@@ -67,6 +67,12 @@ dependencies:
   quick_actions: ^1.1.0
   # App version, shown in About.
   package_info_plus: ^8.1.0
+  # Crash reporting — no-op unless a SENTRY_DSN is passed at build time.
+  sentry_flutter: ^8.9.0
+  # Deep links — open a shared playlist/song link straight in the app.
+  app_links: ^6.3.2
+  # Home-screen "now playing" widget.
+  home_widget: ^0.7.0
 
 dev_dependencies:
   flutter_test:
