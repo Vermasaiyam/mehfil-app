@@ -15,6 +15,7 @@ import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/deep_link_service.dart';
 import 'services/firebase_service.dart';
+import 'services/home_widget_service.dart';
 import 'services/library_service.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
@@ -104,6 +105,11 @@ Future<void> main() async {
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;
     audioHandler.onOfflineMiss = _offlineMissNote;
+
+    // Keep the home-screen widget in step with what's playing (de-duped inside).
+    final homeWidget = HomeWidgetService();
+    audioHandler.mediaItem.listen((_) => homeWidget.updateFrom(audioHandler));
+    audioHandler.playbackState.listen((_) => homeWidget.updateFrom(audioHandler));
 
     runApp(const MehfilApp());
   }, (error, stack) {
