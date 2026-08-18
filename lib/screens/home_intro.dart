@@ -10,6 +10,7 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
+import 'songs_sections.dart';
 
 /// The scrolling part of the landing: a rotating line about listening, and — if
 /// the console has set any — a few one-tap stations. The greeting and clock sit
@@ -29,10 +30,13 @@ class HomeIntro extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight - 36),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisAlignment:
                 hasLists ? MainAxisAlignment.start : MainAxisAlignment.center,
             children: [
               const _QuoteLine(),
+              const SongCarousel(title: 'Jump back in', liked: false),
+              const SongCarousel(title: 'Songs you love', liked: true),
               if (hasLists) const _SavedPlaylists(),
               const _Stations(),
               if (!hasLists) const _EmptyHint(),

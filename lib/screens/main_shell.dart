@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
+import '../services/auth_service.dart';
 import '../services/security_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -16,6 +17,7 @@ import 'library_sheet.dart';
 import 'player_screen.dart';
 import 'queue_sheet.dart';
 import 'settings_sheet.dart';
+import 'songs_sections.dart';
 import 'tour.dart';
 
 /// The app shell: three tabs (Home / Search / Library) with the mini player
@@ -378,6 +380,8 @@ class _SearchTabState extends State<_SearchTab> {
             style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
         const SizedBox(height: 8),
         const SongSearch(),
+        const SizedBox(height: 20),
+        const RecentlyPlayedList(),
       ],
     );
   }
@@ -390,20 +394,95 @@ class _LibraryTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Text('Library',
-              style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
-        ),
-        Expanded(
-          child: LibraryBody(
-            onOpen: () => Navigator.of(context).push(PlayerScreen.route()),
+    return DefaultTabController(
+      length: 3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
+            child: Row(
+              children: [
+                const Text('Library',
+                    style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
+                const Spacer(),
+                const _SyncButton(),
+              ],
+            ),
           ),
-        ),
-      ],
+          const TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            labelColor: Cream.c50,
+            unselectedLabelColor: Cream.c600,
+            indicatorColor: Gold.c400,
+            indicatorSize: TabBarIndicatorSize.label,
+            labelStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            tabs: [
+              Tab(text: 'Playlists'),
+              Tab(text: 'Liked'),
+              Tab(text: 'History'),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              children: [
+                LibraryBody(
+                  onOpen: () => Navigator.of(context).push(PlayerScreen.route()),
+                ),
+                const LikedSongsBody(),
+                const HistoryBody(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Sync all to your profile" — a manual, forced two-way reconcile. Only shown
+/// when signed in; otherwise a nudge to sign in.
+class _SyncButton extends StatefulWidget {
+  const _SyncButton();
+  @override
+  State<_SyncButton> createState() => _SyncButtonState();
+}
+
+class _SyncButtonState extends State<_SyncButton> {
+  bool _busy = false;
+
+  Future<void> _sync() async {
+    final c = context.read<PlayerController>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (!c.online) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text("You're offline — connect to sync to your profile.")));
+      return;
+    }
+    setState(() => _busy = true);
+    final ok = await c.syncNow();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    messenger.showSnackBar(SnackBar(
+        content: Text(ok
+            ? 'Synced to your profile.'
+            : 'Sign in first to sync to your profile.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = context.watch<AuthService>().user != null;
+    return TextButton.icon(
+      onPressed: _busy ? null : _sync,
+      icon: _busy
+          ? const SizedBox(
+              width: 15, height: 15,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400))
+          : Icon(signedIn ? Icons.cloud_sync_rounded : Icons.cloud_off_rounded,
+              color: Gold.c400, size: 18),
+      label: Text(_busy ? 'Syncing' : 'Sync',
+          style: TextStyle(color: Gold.c400, fontSize: 12.5)),
     );
   }
 }
@@ -449,6 +528,21 @@ class MiniBar extends StatelessWidget {
                       ],
                     ),
                   ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Up next',
+                    onPressed: () => showModalBottomSheet(
+                      context: context,
+                      backgroundColor: Colors.transparent,
+                      isScrollControlled: true,
+                      builder: (_) => SafeArea(
+                        top: false,
+                        child: ChangeNotifierProvider.value(
+                            value: controller, child: const QueueSheet()),
+                      ),
+                    ),
+                    icon: const Icon(Icons.queue_music_rounded, color: Cream.c200, size: 22),
+                  ),
                   StreamBuilder<bool>(
                     stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
                     builder: (context, snap) {
@@ -466,6 +560,7 @@ class MiniBar extends StatelessWidget {
                     },
                   ),
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     onPressed: controller.next,
                     icon: const Icon(Icons.skip_next_rounded, color: Cream.c200),
                   ),
