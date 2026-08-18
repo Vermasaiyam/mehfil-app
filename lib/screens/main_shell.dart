@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -18,6 +20,7 @@ import 'home_intro.dart';
 import 'library_sheet.dart';
 import 'player_screen.dart';
 import 'queue_sheet.dart';
+import 'search_results_sheet.dart';
 import 'settings_sheet.dart';
 import 'songs_sections.dart';
 import 'tour.dart';
@@ -210,14 +213,20 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Future<void> _play() async {
-    if (_input.text.trim().isEmpty) return;
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
     if (blockedOffline(context,
         'You can play saved music offline, but opening new music needs a connection.')) {
       return;
     }
     final c = context.read<PlayerController>();
     FocusScope.of(context).unfocus();
-    await c.open(_input.text);
+    // A plain search offers a list to pick from; a link opens straight away.
+    if (!c.looksLikeLink(text)) {
+      showSearchResults(context, text);
+      return;
+    }
+    await c.open(text);
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _input.clear();
@@ -333,19 +342,27 @@ class _HomeTabState extends State<_HomeTab> {
               SizedBox(
                 height: 46,
                 child: FilledButton(
-                  onPressed: c.loading ? null : _play,
+                  // While opening, the button becomes Stop and cancels the search.
+                  onPressed: c.loading ? c.cancelOpen : _play,
                   style: FilledButton.styleFrom(
                     backgroundColor: Cream.c50,
                     foregroundColor: AppInk.c900,
                     shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                   ),
                   child: c.loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: AppInk.c900))
+                      ? const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: AppInk.c900)),
+                            SizedBox(width: 8),
+                            Text('Stop'),
+                          ],
+                        )
                       : const Text('Play'),
                 ),
               ),
@@ -368,8 +385,21 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
   double get maxExtent => height;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
-      Container(color: AppInk.c900, height: height, child: child);
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    // Frosted, not flat: a blur + light ink scrim lets the backdrop's wash (the
+    // playing song's colour) show through, so the pinned rows match it instead
+    // of sitting as a black block — while still hiding the scrolling content.
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          height: height,
+          color: AppInk.c900.withValues(alpha: 0.6),
+          child: child,
+        ),
+      ),
+    );
+  }
 
   @override
   bool shouldRebuild(_PinnedBar old) => old.child != child || old.height != height;
@@ -395,14 +425,20 @@ class _SearchTabState extends State<_SearchTab> {
   }
 
   Future<void> _play() async {
-    if (_input.text.trim().isEmpty) return;
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
     if (blockedOffline(context,
         'You can play saved music offline, but opening new music needs a connection.')) {
       return;
     }
     final c = context.read<PlayerController>();
     FocusScope.of(context).unfocus();
-    await c.open(_input.text);
+    // A plain search offers a list to pick from; a link opens straight away.
+    if (!c.looksLikeLink(text)) {
+      showSearchResults(context, text);
+      return;
+    }
+    await c.open(text);
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _input.clear();
@@ -472,15 +508,30 @@ class _SearchTabState extends State<_SearchTab> {
               const SizedBox(width: 8),
               SizedBox(
                 height: 46,
-                child: FilledButton(
-                  onPressed: _play,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Cream.c50,
-                    foregroundColor: AppInk.c900,
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                child: Consumer<PlayerController>(
+                  builder: (_, c, __) => FilledButton(
+                    onPressed: c.loading ? c.cancelOpen : _play,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Cream.c50,
+                      foregroundColor: AppInk.c900,
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                    ),
+                    child: c.loading
+                        ? const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: AppInk.c900)),
+                              SizedBox(width: 8),
+                              Text('Stop'),
+                            ],
+                          )
+                        : const Text('Play'),
                   ),
-                  child: const Text('Play'),
                 ),
               ),
             ],

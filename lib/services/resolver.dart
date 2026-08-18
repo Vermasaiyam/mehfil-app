@@ -69,6 +69,20 @@ class Resolver {
     }
   }
 
+  /// A list of matches for a song name — so the listener can pick which to play,
+  /// instead of auto-playing the first. Empty on failure.
+  Future<List<Track>> searchResults(String query, {int limit = 25}) async {
+    try {
+      final results = await _yt.search.search(query);
+      return results
+          .take(limit)
+          .map((v) => Track(videoId: v.id.value, title: v.title, artist: v.author))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Ensures a track has a [videoId], searching by name if needed. Returns the
   /// id, or null if the track could not be matched.
   Future<String?> ensureVideoId(Track track) async {

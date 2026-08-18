@@ -107,6 +107,43 @@ class PlayerController extends ChangeNotifier {
   /// True when the phone is offline (the handler carries the connectivity check).
   bool get online => handler.isOnline();
 
+  /// Bumped on every open and by [cancelOpen]; a stale open discards its result.
+  int _openToken = 0;
+
+  /// Stop an in-flight open/search: the running request's result is thrown away
+  /// and the spinner clears at once.
+  void cancelOpen() {
+    if (!loading) return;
+    _openToken++;
+    loading = false;
+    notifyListeners();
+  }
+
+  /// True when the input is a link/id we open directly; false for a plain search
+  /// term (which should offer a choice of results instead).
+  bool looksLikeLink(String input) {
+    final t = input.trim();
+    return _isImportLink(t) ||
+        _mixParams(t) != null ||
+        _playlistId(t) != null ||
+        _videoId(t) != null;
+  }
+
+  /// YouTube matches for a plain search term, for the "pick which song" list.
+  Future<List<Track>> searchYouTube(String query) async {
+    if (!online || query.trim().isEmpty) return const [];
+    return _resolver.searchResults(query);
+  }
+
+  /// Play a single chosen search result as a one-song queue.
+  Future<void> playSearchResult(Track track) async {
+    _sourceInput = track.videoId;
+    _listTitle = track.title;
+    await handler.setQueue([track]);
+    unawaited(songIndex.record([track], listTitle: track.title, listId: track.videoId));
+    notifyListeners();
+  }
+
   Future<void> open(String input) async {
     final text = input.trim();
     if (text.isEmpty) return;
@@ -117,12 +154,14 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final token = ++_openToken;
     loading = true;
     error = null;
     notifyListeners();
 
     try {
       final resolved = await _resolveInput(text);
+      if (token != _openToken) return; // cancelled while resolving
       if (resolved.error != null) {
         error = resolved.error;
         return;
@@ -134,8 +173,10 @@ class PlayerController extends ChangeNotifier {
       unawaited(songIndex.record(resolved.tracks,
           listTitle: resolved.title, listId: text));
     } finally {
-      loading = false;
-      notifyListeners();
+      if (token == _openToken) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
