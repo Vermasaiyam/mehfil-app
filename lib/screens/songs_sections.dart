@@ -212,6 +212,85 @@ class _SelectBar extends StatelessWidget {
   }
 }
 
+/// A horizontal row of the listener's saved playlists — art + name, tap to play.
+/// Renders nothing when there are none.
+class PlaylistCarousel extends StatelessWidget {
+  const PlaylistCarousel({super.key, this.limit = 12});
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final lists = c.savedLists.take(limit).toList();
+    if (lists.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.queue_music_rounded,
+                  color: Gold.c400.withValues(alpha: 0.8), size: 14),
+              const SizedBox(width: 6),
+              Text('Your playlists', style: TextStyle(color: Cream.c600, fontSize: 12)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 158,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: lists.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final l = lists[i];
+                final url = l.artUrl ??
+                    (l.tracks.isNotEmpty ? l.tracks.first.thumbnail : '');
+                return GestureDetector(
+                  onTap: () => c.openSaved(l),
+                  child: SizedBox(
+                    width: 118,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            width: 118,
+                            height: 118,
+                            child: url.isEmpty
+                                ? Container(
+                                    color: AppInk.c600,
+                                    child: const Icon(Icons.queue_music_rounded,
+                                        color: Cream.c600, size: 24))
+                                : Image.network(url,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                        color: AppInk.c600,
+                                        child: const Icon(Icons.queue_music_rounded,
+                                            color: Cream.c600, size: 24))),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(l.label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Cream.c200, fontSize: 12, height: 1.25)),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A compact "recently played" list for the Search tab — the newest handful of
 /// history songs, Spotify-style. Renders nothing until something's been played.
 class RecentlyPlayedList extends StatelessWidget {

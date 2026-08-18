@@ -421,7 +421,11 @@ class _SearchTabState extends State<_SearchTab> {
             style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
         const SizedBox(height: 8),
         const SongSearch(),
-        const SizedBox(height: 20),
+        // When you're not mid-search, the tab reads like a home for your music:
+        // playlists and liked scroll sideways, history runs down.
+        const PlaylistCarousel(),
+        const SongCarousel(title: 'Songs you love', liked: true),
+        const SizedBox(height: 22),
         const RecentlyPlayedList(),
       ],
     );
@@ -454,11 +458,14 @@ class _LibraryTab extends StatelessWidget {
           const TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
-            labelColor: Cream.c50,
+            labelColor: Gold.c400,
             unselectedLabelColor: Cream.c600,
             indicatorColor: Gold.c400,
             indicatorSize: TabBarIndicatorSize.label,
-            labelStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            indicatorWeight: 2.5,
+            dividerColor: Colors.transparent,
+            labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            unselectedLabelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
             tabs: [
               Tab(text: 'Playlists'),
               Tab(text: 'Liked'),
