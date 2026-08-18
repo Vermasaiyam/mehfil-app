@@ -19,13 +19,56 @@ class HomeIntro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
-      children: const [
-        _QuoteLine(),
-        _SavedPlaylists(),
-        _Stations(),
-      ],
+    final hasLists = context.watch<PlayerController>().savedLists.isNotEmpty;
+    // Empty: centre the quote and a soft hint in the space, so it reads as a
+    // calm landing rather than everything crammed at the top. With playlists,
+    // let it flow from the top and scroll.
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight - 36),
+          child: Column(
+            mainAxisAlignment:
+                hasLists ? MainAxisAlignment.start : MainAxisAlignment.center,
+            children: [
+              const _QuoteLine(),
+              if (hasLists) const _SavedPlaylists(),
+              const _Stations(),
+              if (!hasLists) const _EmptyHint(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown on a fresh, empty landing — a quiet nudge toward the paste bar above,
+/// so the open space feels intentional instead of unfinished.
+class _EmptyHint extends StatelessWidget {
+  const _EmptyHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 36),
+      child: Column(
+        children: [
+          Icon(Icons.library_music_outlined,
+              color: Gold.c400.withValues(alpha: 0.55), size: 30),
+          const SizedBox(height: 12),
+          Text('Your playlists will gather here',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Cream.c200, fontSize: 14)),
+          const SizedBox(height: 6),
+          Text(
+            'Paste a YouTube or Spotify link above, or search a song —\nwhatever you play is saved for next time.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Cream.c600, fontSize: 12, height: 1.5),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -185,7 +185,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
               statusBarColor: Colors.transparent,
               statusBarIconBrightness: Brightness.light,
               statusBarBrightness: Brightness.dark,
-              systemNavigationBarColor: AppInk.c900,
+              // Stop Android painting a grey contrast scrim behind the bars —
+              // that's the odd band; let the app's backdrop show through.
+              systemStatusBarContrastEnforced: false,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
               systemNavigationBarIconBrightness: Brightness.light,
             ),
             child: GestureDetector(
