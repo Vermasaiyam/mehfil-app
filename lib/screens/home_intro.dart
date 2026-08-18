@@ -10,6 +10,7 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
+import 'download_sheet.dart';
 import 'songs_sections.dart';
 
 /// The scrolling part of the landing: a rotating line about listening, and — if
@@ -152,15 +153,24 @@ class _PlaylistCard extends StatelessWidget {
                 onPlay: () => c.playFromSaved(list, i),
                 onQueue: () => _queued(context, c, songs[i]),
               ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => c.shareList(list),
-                icon: const Icon(Icons.ios_share_rounded,
-                    color: Gold.c400, size: 16),
-                label: Text('Share playlist',
-                    style: TextStyle(color: Gold.c400, fontSize: 12.5)),
-              ),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: () => c.shareList(list),
+                  icon: const Icon(Icons.ios_share_rounded,
+                      color: Gold.c400, size: 16),
+                  label: Text('Share',
+                      style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+                ),
+                if (songs.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () => downloadFlow(context, songs),
+                    icon: const Icon(Icons.download_rounded,
+                        color: Gold.c400, size: 16),
+                    label: Text('Download',
+                        style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+                  ),
+              ],
             ),
           ],
         ),

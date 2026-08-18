@@ -7,6 +7,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
+import 'download_sheet.dart';
 import 'lyrics_sheet.dart';
 import 'queue_sheet.dart';
 import 'theater_screen.dart';
@@ -356,6 +357,13 @@ class _Actions extends StatelessWidget {
                 : () => Navigator.of(context).push(TheaterScreen.route()),
           ),
           _SpeedAction(controller: controller),
+          _act(
+            icon: Icons.download_rounded,
+            label: 'Save',
+            onTap: controller.current == null
+                ? null
+                : () => downloadFlow(context, [controller.current!]),
+          ),
           _act(
             icon: Icons.ios_share_rounded,
             label: 'Share',

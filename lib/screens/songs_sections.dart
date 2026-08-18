@@ -5,8 +5,10 @@ import '../services/songs_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/song_tile.dart';
+import 'download_sheet.dart';
 
-/// The Liked-songs tab: every song the listener hearted, newest first.
+/// The Liked-songs tab: every song the listener hearted, newest first. Long-press
+/// to multi-select and download.
 class LikedSongsBody extends StatelessWidget {
   const LikedSongsBody({super.key});
 
@@ -24,18 +26,14 @@ class LikedSongsBody extends StatelessWidget {
             line: 'Tap the heart on a song and it lands here.',
           );
         }
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-          itemCount: liked.length,
-          itemBuilder: (_, i) => SongTile(song: liked[i]),
-        );
+        return SelectableSongs(songs: liked);
       },
     );
   }
 }
 
 /// The History tab: songs actually played, grouped under Today / Yesterday /
-/// the date.
+/// the date. Long-press to multi-select and download.
 class HistoryBody extends StatelessWidget {
   const HistoryBody({super.key});
 
@@ -53,48 +51,164 @@ class HistoryBody extends StatelessWidget {
             line: 'Songs you listen to gather here, by day.',
           );
         }
-        // Flatten into date-header rows + song rows.
-        final rows = <Widget>[];
-        String? lastLabel;
-        for (final s in history) {
-          final label = _dayLabel(s.playedAt ?? 0);
-          if (label != lastLabel) {
-            rows.add(Padding(
-              padding: EdgeInsets.only(left: 8, top: lastLabel == null ? 4 : 18, bottom: 6),
-              child: Text(label,
-                  style: TextStyle(
-                      color: Gold.c400.withValues(alpha: 0.8),
-                      fontSize: 11,
-                      letterSpacing: 1.5)),
-            ));
-            lastLabel = label;
-          }
-          rows.add(SongTile(song: s));
-        }
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-          children: rows,
-        );
+        return SelectableSongs(songs: history, groupByDate: true);
       },
     );
   }
+}
 
-  static const _months = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
+const _months = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
-  static String _dayLabel(int ms) {
-    if (ms == 0) return 'Earlier';
-    final now = DateTime.now();
-    final d = DateTime.fromMillisecondsSinceEpoch(ms);
-    final today = DateTime(now.year, now.month, now.day);
-    final that = DateTime(d.year, d.month, d.day);
-    final days = today.difference(that).inDays;
-    if (days <= 0) return 'Today';
-    if (days == 1) return 'Yesterday';
-    if (days < 7) return '$days days ago';
-    return '${d.day} ${_months[d.month - 1]}';
+String _dayLabel(int ms) {
+  if (ms == 0) return 'Earlier';
+  final now = DateTime.now();
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  final today = DateTime(now.year, now.month, now.day);
+  final that = DateTime(d.year, d.month, d.day);
+  final days = today.difference(that).inDays;
+  if (days <= 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  if (days < 7) return '$days days ago';
+  return '${d.day} ${_months[d.month - 1]}';
+}
+
+/// A song list you can long-press into a multi-select, then download the picks.
+/// Handles History's date headers when [groupByDate] is on.
+class SelectableSongs extends StatefulWidget {
+  const SelectableSongs({super.key, required this.songs, this.groupByDate = false});
+  final List<SongEntry> songs;
+  final bool groupByDate;
+
+  @override
+  State<SelectableSongs> createState() => _SelectableSongsState();
+}
+
+class _SelectableSongsState extends State<SelectableSongs> {
+  final Set<String> _sel = {};
+  bool get _selecting => _sel.isNotEmpty;
+
+  void _toggle(String id) => setState(() {
+        _sel.contains(id) ? _sel.remove(id) : _sel.add(id);
+      });
+
+  void _selectAll() =>
+      setState(() => _sel.addAll(widget.songs.map((e) => e.videoId)));
+
+  void _clear() => setState(_sel.clear);
+
+  Future<void> _download() async {
+    final picks = widget.songs
+        .where((s) => _sel.contains(s.videoId))
+        .map((s) => s.toTrack())
+        .toList();
+    _clear();
+    await downloadFlow(context, picks);
+  }
+
+  Widget _tile(SongEntry s) => SongTile(
+        song: s,
+        selecting: _selecting,
+        selected: _sel.contains(s.videoId),
+        onSelectToggle: () => _toggle(s.videoId),
+        onLongPress: () => _toggle(s.videoId),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    if (widget.groupByDate) {
+      String? last;
+      for (final s in widget.songs) {
+        final label = _dayLabel(s.playedAt ?? 0);
+        if (label != last) {
+          rows.add(Padding(
+            padding: EdgeInsets.only(left: 8, top: last == null ? 4 : 18, bottom: 6),
+            child: Text(label,
+                style: TextStyle(
+                    color: Gold.c400.withValues(alpha: 0.8),
+                    fontSize: 11,
+                    letterSpacing: 1.5)),
+          ));
+          last = label;
+        }
+        rows.add(_tile(s));
+      }
+    } else {
+      rows.addAll(widget.songs.map(_tile));
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+            children: rows,
+          ),
+        ),
+        if (_selecting) _SelectBar(
+          count: _sel.length,
+          onSelectAll: _selectAll,
+          onDownload: _download,
+          onCancel: _clear,
+        ),
+      ],
+    );
+  }
+}
+
+class _SelectBar extends StatelessWidget {
+  const _SelectBar(
+      {required this.count,
+      required this.onSelectAll,
+      required this.onDownload,
+      required this.onCancel});
+  final int count;
+  final VoidCallback onSelectAll;
+  final VoidCallback onDownload;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: AppInk.c700,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        ),
+        child: Row(
+          children: [
+            Text('$count selected',
+                style: const TextStyle(color: Cream.c50, fontSize: 13)),
+            const Spacer(),
+            TextButton(
+                onPressed: onSelectAll,
+                child: Text('All', style: TextStyle(color: Cream.c400, fontSize: 12.5))),
+            IconButton(
+              tooltip: 'Cancel',
+              onPressed: onCancel,
+              icon: const Icon(Icons.close_rounded, color: Cream.c400, size: 20),
+            ),
+            FilledButton.icon(
+              onPressed: onDownload,
+              style: FilledButton.styleFrom(
+                backgroundColor: Cream.c50,
+                foregroundColor: AppInk.c900,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text('Download'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

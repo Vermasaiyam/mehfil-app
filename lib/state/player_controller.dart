@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../config.dart';
@@ -615,6 +617,42 @@ class PlayerController extends ChangeNotifier {
           ? '\n$s'
           : '';
 
+  // ── downloads ──────────────────────────────────────────────────────────────
+
+  /// Download songs as audio (.m4a) or muxed video (.mp4) to on-device files.
+  /// Returns their paths so the caller can hand them to the share sheet (where
+  /// the listener saves them to Files / Downloads). [progress] reports
+  /// (completed, total) as it goes.
+  Future<DownloadResult> downloadSongs(List<Track> list,
+      {required bool video, void Function(int done, int total)? progress}) async {
+    if (list.isEmpty) return const DownloadResult([], 0);
+    if (!online) return const DownloadResult([], 0, offline: true);
+    final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
+    await dir.create(recursive: true);
+    final paths = <String>[];
+    var failed = 0;
+    for (var i = 0; i < list.length; i++) {
+      progress?.call(i, list.length);
+      final t = list[i];
+      final id = t.videoId ?? await _resolver.ensureVideoId(t);
+      if (id == null) {
+        failed++;
+        continue;
+      }
+      final file = File('${dir.path}/${_safeName(t.title)}.${video ? 'mp4' : 'm4a'}');
+      final ok = await _resolver.downloadTo(id, file, video: video);
+      ok ? paths.add(file.path) : failed++;
+    }
+    progress?.call(list.length, list.length);
+    return DownloadResult(paths, failed);
+  }
+
+  static String _safeName(String s) {
+    final cleaned = s.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
+    final capped = cleaned.length > 60 ? cleaned.substring(0, 60) : cleaned;
+    return capped.isEmpty ? 'mehfil-song' : capped;
+  }
+
   // ── input parsing (mirrors the website's lib/yt parsing) ──────────────────
 
   static final _idRe = RegExp(r'^[A-Za-z0-9_-]{11}$');
@@ -688,4 +726,13 @@ class PlayerController extends ChangeNotifier {
 class AddException implements Exception {
   const AddException(this.message);
   final String message;
+}
+
+/// The tally from a download batch — the saved file paths and how many failed.
+class DownloadResult {
+  const DownloadResult(this.paths, this.failed, {this.offline = false});
+  final List<String> paths;
+  final int failed;
+  final bool offline;
+  int get ok => paths.length;
 }

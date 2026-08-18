@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track.dart';
@@ -98,6 +100,53 @@ class Resolver {
       // Partial list is still better than none.
     }
     return out;
+  }
+
+  /// Highest-bitrate mp4/AAC audio stream (falls back to any), so a downloaded
+  /// .m4a plays everywhere — same pick as playback.
+  AudioOnlyStreamInfo? _bestAudio(StreamManifest manifest) {
+    final audio = manifest.audioOnly;
+    if (audio.isEmpty) return null;
+    final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
+    return (mp4.isEmpty ? audio.toList() : mp4).sortByBitrate().last;
+  }
+
+  /// Download a song's audio (.m4a) or muxed video (.mp4) to [file]. Uses
+  /// youtube_explode's own downloader (handles ranges/throttling). [onProgress]
+  /// reports 0..1 when the total size is known. Returns false on any failure.
+  Future<bool> downloadTo(String videoId, File file,
+      {required bool video, void Function(double)? onProgress}) async {
+    try {
+      final manifest = await _yt.videos.streamsClient.getManifest(
+        videoId,
+        ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
+      );
+      final StreamInfo? info = video
+          ? (manifest.muxed.isEmpty ? null : manifest.muxed.sortByVideoQuality().first)
+          : _bestAudio(manifest);
+      if (info == null) return false;
+
+      final total = info.size.totalBytes;
+      var received = 0;
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in _yt.videos.streamsClient.get(info)) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress?.call((received / total).clamp(0.0, 1.0));
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return true;
+    } catch (_) {
+      // Clean up a half-written file so a failed download leaves nothing behind.
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+      return false;
+    }
   }
 
   void dispose() => _yt.close();
