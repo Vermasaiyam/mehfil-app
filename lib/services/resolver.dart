@@ -20,9 +20,15 @@ class Resolver {
         videoId,
         ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
       );
-      final audio = manifest.audioOnly.sortByBitrate();
+      final audio = manifest.audioOnly;
       if (audio.isEmpty) return null;
-      return audio.last.url.toString();
+      // Prefer mp4/AAC. iOS's AVPlayer (just_audio's iOS engine) cannot decode
+      // opus/webm, which is exactly what the highest-bitrate audio-only stream
+      // usually is — so the plain "loudest" pick sits stuck at 0:00 on iPhone.
+      // mp4 plays on both iOS and Android; fall back to anything if there's no mp4.
+      final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
+      final pick = (mp4.isEmpty ? audio.toList() : mp4).sortByBitrate();
+      return pick.last.url.toString();
     } catch (_) {
       // Region block, takedown, or a manifest shape change — the caller treats
       // a null as "skip this track", exactly like the website does.
