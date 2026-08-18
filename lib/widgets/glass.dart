@@ -92,17 +92,35 @@ class ArtworkBackdrop extends StatelessWidget {
             ),
           ),
         ),
-        // A faint gold breath at the top, the room's warmth.
+        // A faint gold breath, the room's warmth — kept below the status bar so
+        // it glows behind the clock, not up in the notch.
         Positioned.fill(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: RadialGradient(
-                center: const Alignment(0, -0.85),
+                center: const Alignment(0, -0.45),
                 radius: 1.1,
                 colors: [
                   Gold.c500.withValues(alpha: 0.10),
                   Colors.transparent,
                 ],
+              ),
+            ),
+          ),
+        ),
+        // Settle the status-bar strip back to a clean, consistent ink — so the
+        // bar never picks up the gold glow or an album's colour bleeding upward.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: MediaQuery.of(context).padding.top + 20,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [AppInk.c900, AppInk.c900.withValues(alpha: 0.0)],
               ),
             ),
           ),
