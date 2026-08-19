@@ -44,13 +44,13 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
     if (mounted) setState(() => _results = results);
   }
 
-  Future<void> _play(Track t) async {
+  void _play(Track t) {
     final c = context.read<PlayerController>();
     final nav = Navigator.of(context);
-    await c.playSearchResult(t);
-    if (!mounted) return;
-    nav.pop(); // close the sheet
+    // Close the list at once and open the player; playback starts underneath.
+    nav.pop();
     nav.push(PlayerScreen.route());
+    c.playSearchResult(t);
   }
 
   @override
