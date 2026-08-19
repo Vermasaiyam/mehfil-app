@@ -9,6 +9,7 @@ import '../config.dart';
 import '../models/track.dart';
 import '../services/api_client.dart';
 import '../services/audio_handler.dart';
+import '../services/debug_log.dart';
 import '../services/library_service.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
@@ -137,6 +138,7 @@ class PlayerController extends ChangeNotifier {
 
   /// Play a single chosen search result as a one-song queue.
   Future<void> playSearchResult(Track track) async {
+    mlog('open', 'playSearchResult "${track.title}" videoId=${track.videoId}');
     _sourceInput = track.videoId;
     _listTitle = track.title;
     await handler.setQueue([track]);
@@ -159,13 +161,19 @@ class PlayerController extends ChangeNotifier {
     error = null;
     notifyListeners();
 
+    mlog('open', 'open("$text") online=$online token=$token');
     try {
       final resolved = await _resolveInput(text);
-      if (token != _openToken) return; // cancelled while resolving
+      if (token != _openToken) {
+        mlog('open', 'cancelled while resolving "$text"');
+        return; // cancelled while resolving
+      }
       if (resolved.error != null) {
+        mlog('open', 'resolve error "$text": ${resolved.error}');
         error = resolved.error;
         return;
       }
+      mlog('open', 'resolved "$text" → ${resolved.tracks.length} tracks "${resolved.title}"');
       _sourceInput = text;
       _listTitle = resolved.title;
       await handler.setQueue(resolved.tracks);

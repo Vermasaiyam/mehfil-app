@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/track.dart';
 import 'audio_cache.dart';
+import 'debug_log.dart';
 import 'resolver.dart';
 
 /// off → play to the end and stop · all → loop the list · one → repeat the song.
@@ -25,11 +26,15 @@ enum RepeatMode { off, all, one }
 /// of a thousand song names costs nothing until you reach each one.
 class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   MehfilAudioHandler() {
-    _player.playbackEventStream.listen(_broadcastState, onError: (_) {});
+    _player.playbackEventStream.listen(_broadcastState, onError: (e, _) {
+      mlog('player', 'playbackEvent ERROR $e');
+    });
 
     // Advance the queue ourselves when a track ends — we own the order, so
     // just_audio plays one source at a time and we decide what comes next.
     _player.processingStateStream.listen((state) {
+      mlog('player', 'processingState=${state.name} playing=${_player.playing} '
+          'pos=${_player.position.inMilliseconds}ms dur=${_player.duration?.inMilliseconds}ms');
       if (state != ProcessingState.completed) return;
       if (videoMode) return; // Theater's video drives advancement, not audio.
       if (repeat == RepeatMode.one) {
@@ -140,37 +145,52 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     final token = ++_loadToken;
     final track = _queue[_index];
+    mlog('restore', 'restore idx=$_index "${track.title}" pos=${position.inMilliseconds}ms');
     _setMediaItem(track, buffering: true);
 
     final online = isOnline();
     var videoId = track.videoId;
     if (videoId == null && online) videoId = await _resolver.ensureVideoId(track);
-    if (token != _loadToken || videoId == null) return;
+    if (token != _loadToken || videoId == null) {
+      mlog('restore', 'abort (staleToken=${token != _loadToken} videoId=$videoId)');
+      return;
+    }
     final file = await audioCache.fileFor(videoId);
     _setMediaItem(track, buffering: false);
     try {
       if (!online) {
         if (await audioCache.isCached(videoId) && await file.exists()) {
           await _player.setFilePath(file.path);
+          mlog('restore', 'offline cued from cache id=$videoId');
         } else {
+          mlog('restore', 'offline, nothing cached id=$videoId — left idle');
           return; // nothing cached to resume; the transport still works
         }
       } else {
         final url = await _resolver.audioUrl(videoId);
-        if (token != _loadToken || url == null) return;
+        if (token != _loadToken || url == null) {
+          mlog('restore', 'abort url (staleToken=${token != _loadToken} url=${url == null ? "null" : "ok"})');
+          return;
+        }
         await _player.setUrl(url); // direct stream — no local proxy
+        mlog('restore', 'cued (not playing) id=$videoId');
       }
       if (position > Duration.zero) await _player.seek(position);
-    } catch (_) {
+    } catch (e) {
+      mlog('restore', 'FAILED id=$videoId error=$e — left cued');
       /* leave it cued; the transport still works */
     }
   }
 
   Future<void> playAt(int index) async {
-    if (index < 0 || index >= _queue.length) return;
+    if (index < 0 || index >= _queue.length) {
+      mlog('play', 'playAt($index) out of range (queue=${_queue.length}) — ignored');
+      return;
+    }
     _index = index;
     final token = ++_loadToken;
     final track = _queue[index];
+    mlog('play', 'playAt($index) "${track.title}" videoId=${track.videoId} token=$token');
 
     _setMediaItem(track, buffering: true);
 
@@ -178,20 +198,33 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // A videoId is needed. Matching an imported song needs a search (network),
     // so offline we can only use one we already know.
     var videoId = track.videoId;
-    if (videoId == null && online) videoId = await _resolver.ensureVideoId(track);
-    if (token != _loadToken) return; // user moved on while we searched
+    if (videoId == null && online) {
+      mlog('play', 'no videoId — searching by name "${track.searchQuery}"');
+      videoId = await _resolver.ensureVideoId(track);
+    }
+    if (token != _loadToken) {
+      mlog('play', 'stale token after id-resolve (now=$_loadToken) — abort $index');
+      return; // user moved on while we searched
+    }
 
-    if (videoId == null) return _skipUnplayable(track);
+    if (videoId == null) {
+      mlog('play', 'no videoId for "${track.title}" online=$online → skip');
+      return _skipUnplayable(track);
+    }
     final file = await audioCache.fileFor(videoId);
 
     // ── Offline: only what's already cached can play ──
     if (!online) {
-      if (await audioCache.isCached(videoId) && await file.exists()) {
+      final cached = await audioCache.isCached(videoId) && await file.exists();
+      mlog('play', 'offline id=$videoId cached=$cached');
+      if (cached) {
         _setMediaItem(track, buffering: false);
         try {
           await _player.setFilePath(file.path);
           if (!videoMode) await _player.play();
-        } catch (_) {
+          mlog('play', 'offline setFilePath+play ok id=$videoId');
+        } catch (e) {
+          mlog('play', 'offline setFilePath FAILED id=$videoId error=$e → skip');
           return _skipUnplayable(track);
         }
       } else {
@@ -208,16 +241,28 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // at 0:00 forever. A direct URL plays instantly and reliably (offline is
     // covered by the explicit Download action instead of auto-caching).
     final url = await _resolver.audioUrl(videoId);
-    if (token != _loadToken) return;
-    if (url == null) return _skipUnplayable(track);
+    if (token != _loadToken) {
+      mlog('play', 'stale token after url-resolve (now=$_loadToken) — abort $index');
+      return;
+    }
+    if (url == null) {
+      mlog('play', 'null url id=$videoId → skip "${track.title}"');
+      return _skipUnplayable(track);
+    }
 
     _setMediaItem(track, buffering: false);
     try {
-      await _player.setUrl(url);
+      mlog('play', 'setUrl id=$videoId len=${url.length} host=${Uri.tryParse(url)?.host}');
+      final dur = await _player.setUrl(url);
+      mlog('play', 'setUrl ok id=$videoId reportedDuration=${dur?.inMilliseconds}ms videoMode=$videoMode');
       // In Theater the video plays the sound; the audio is only cued so leaving
       // Theater can resume it instantly at the right spot.
-      if (!videoMode) await _player.play();
-    } catch (_) {
+      if (!videoMode) {
+        await _player.play();
+        mlog('play', 'play() returned id=$videoId playing=${_player.playing} state=${_player.processingState.name}');
+      }
+    } catch (e) {
+      mlog('play', 'setUrl/play FAILED id=$videoId error=$e → skip');
       _skipUnplayable(track);
     }
   }
@@ -226,7 +271,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   void _skipUnplayable(Track track) {
     track.missing = true;
     _publishQueue();
-    if (_queue.any((t) => !t.missing)) skipToNext();
+    final playable = _queue.where((t) => !t.missing).length;
+    mlog('play', 'skipUnplayable "${track.title}" — $playable/${_queue.length} still playable');
+    if (playable > 0) {
+      skipToNext();
+    } else {
+      mlog('play', 'whole queue unplayable — nothing to skip to, stopping');
+    }
   }
 
   @override

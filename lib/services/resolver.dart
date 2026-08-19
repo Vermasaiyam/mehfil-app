@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track.dart';
+import 'debug_log.dart';
 
 /// Turns links, ids and song names into playable audio — entirely on-device.
 ///
@@ -17,13 +18,20 @@ class Resolver {
   /// A direct, playable audio-only stream URL for a video id. Highest-bitrate
   /// audio, which for music is what matters; video tracks are never fetched.
   Future<String?> audioUrl(String videoId) async {
+    final t = DateTime.now();
+    mlog('resolve', 'audioUrl start id=$videoId');
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(
         videoId,
         ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
       );
       final audio = manifest.audioOnly;
-      if (audio.isEmpty) return null;
+      final ms = DateTime.now().difference(t).inMilliseconds;
+      mlog('resolve', 'manifest ok id=$videoId audioStreams=${audio.length} in ${ms}ms');
+      if (audio.isEmpty) {
+        mlog('resolve', 'NO audio-only streams id=$videoId → skip');
+        return null;
+      }
       // iOS ONLY: prefer mp4/AAC. iOS's AVPlayer can't decode opus/webm, so the
       // highest-bitrate pick (usually opus) sits stuck at 0:00 on iPhone. On
       // Android, ExoPlayer plays webm fine, so keep the original highest-bitrate
@@ -31,12 +39,19 @@ class Resolver {
       // one that fails.
       if (Platform.isIOS) {
         final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
-        if (mp4.isNotEmpty) return mp4.sortByBitrate().last.url.toString();
+        if (mp4.isNotEmpty) {
+          final pick = mp4.sortByBitrate().last;
+          mlog('resolve', 'iOS mp4 pick id=$videoId ${pick.container.name} ${pick.bitrate}');
+          return pick.url.toString();
+        }
       }
-      return audio.sortByBitrate().last.url.toString();
-    } catch (_) {
+      final pick = audio.sortByBitrate().last;
+      mlog('resolve', 'pick id=$videoId ${pick.container.name} ${pick.bitrate}');
+      return pick.url.toString();
+    } catch (e) {
       // Region block, takedown, or a manifest shape change — the caller treats
       // a null as "skip this track", exactly like the website does.
+      mlog('resolve', 'audioUrl FAILED id=$videoId error=$e');
       return null;
     }
   }
@@ -62,9 +77,15 @@ class Resolver {
   Future<String?> searchId(String query) async {
     try {
       final results = await _yt.search.search(query);
-      if (results.isEmpty) return null;
-      return results.first.id.value;
-    } catch (_) {
+      if (results.isEmpty) {
+        mlog('resolve', 'searchId no results q="$query"');
+        return null;
+      }
+      final id = results.first.id.value;
+      mlog('resolve', 'searchId q="$query" → $id');
+      return id;
+    } catch (e) {
+      mlog('resolve', 'searchId FAILED q="$query" error=$e');
       return null;
     }
   }
