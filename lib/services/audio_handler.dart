@@ -158,9 +158,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       } else {
         final url = await _resolver.audioUrl(videoId);
         if (token != _loadToken || url == null) return;
-        final source = LockCachingAudioSource(Uri.parse(url), cacheFile: file);
-        _markWhenDownloaded(source, videoId);
-        await _player.setAudioSource(source);
+        await _player.setUrl(url); // direct stream — no local proxy
       }
       if (position > Duration.zero) await _player.seek(position);
     } catch (_) {
@@ -203,34 +201,25 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       return;
     }
 
-    // ── Online: stream, and cache to disk as it plays for next time offline ──
+    // ── Online: stream the URL DIRECTLY (no local proxy) ──
+    // We used to wrap this in a LockCachingAudioSource to cache-while-playing,
+    // but that streams through just_audio's local http proxy on 127.0.0.1, which
+    // stalls behind the cleartext policy / ATS on release builds — the song sat
+    // at 0:00 forever. A direct URL plays instantly and reliably (offline is
+    // covered by the explicit Download action instead of auto-caching).
     final url = await _resolver.audioUrl(videoId);
     if (token != _loadToken) return;
     if (url == null) return _skipUnplayable(track);
 
     _setMediaItem(track, buffering: false);
     try {
-      final source = LockCachingAudioSource(Uri.parse(url), cacheFile: file);
-      _markWhenDownloaded(source, videoId);
-      await _player.setAudioSource(source);
+      await _player.setUrl(url);
       // In Theater the video plays the sound; the audio is only cued so leaving
       // Theater can resume it instantly at the right spot.
       if (!videoMode) await _player.play();
     } catch (_) {
       _skipUnplayable(track);
     }
-  }
-
-  /// Mark a song fully cached once its download finishes, so it's offered
-  /// offline. The subscription cancels itself on completion.
-  void _markWhenDownloaded(LockCachingAudioSource source, String videoId) {
-    StreamSubscription<double>? sub;
-    sub = source.downloadProgressStream.listen((p) {
-      if (p >= 1.0) {
-        audioCache.markCached(videoId);
-        sub?.cancel();
-      }
-    }, onError: (_) => sub?.cancel());
   }
 
   /// Skip a track that can't play, unless the whole list is unplayable.
