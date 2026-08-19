@@ -134,11 +134,24 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
     return Scaffold(
+      // NO TOP INSET HERE ANY MORE.
+      //
+      // `SafeArea` reserved the status bar for the whole shell, so that strip
+      // was painted by the Scaffold — flat `AppInk.c900` — while the home tab's
+      // backdrop only started underneath it. The join showed as a black band
+      // above a lighter page: the odd strip at the top of the screen.
+      //
+      // Each tab takes the inset itself now. The home tab lets its backdrop run
+      // full-bleed and pads its own pinned title row; the other two keep a
+      // plain `SafeArea` and look exactly as they did.
       body: SafeArea(
+        top: false,
         bottom: false,
         child: Column(
           children: [
-            const OfflineBanner(),
+            // Clear of the notch on its own, since nothing above it reserves
+            // that room any more.
+            const SafeArea(bottom: false, child: OfflineBanner()),
             Expanded(
               child: IndexedStack(
                 index: _index,
@@ -249,36 +262,46 @@ class _HomeTabState extends State<_HomeTab> {
     // or a calm gold glow on ink when nothing is. The title row pins at the top;
     // the clock and greeting scroll away beneath it; then the search bar pins
     // just below the title; the rest scrolls under both.
+    // The status bar's height, taken here rather than by a `SafeArea` around
+    // the whole shell. The backdrop then reaches the very top of the screen and
+    // the pinned title row simply grows by that much and pads its contents
+    // down — so the strip behind the clock is the same wash as the page,
+    // instead of the Scaffold's flat ink showing above it.
+    final inset = MediaQuery.paddingOf(context).top;
+
     return ArtworkBackdrop(
       imageUrl: c.current?.thumbnail,
       child: CustomScrollView(
-        slivers: [
-          SliverPersistentHeader(pinned: true, delegate: _PinnedBar(58, _titleRow(c))),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Clock(),
-                  SizedBox(height: 16),
-                  GreetingLine(),
-                  _SecurityNotice(),
-                ],
-              ),
-            ),
-          ),
-          SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _pasteBar(c))),
-          if (c.error != null)
+          slivers: [
+            SliverPersistentHeader(
+                pinned: true,
+                delegate: _PinnedBar(58 + inset,
+                    Padding(padding: EdgeInsets.only(top: inset), child: _titleRow(c)))),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-                child: Text(c.error!,
-                    style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Clock(),
+                    SizedBox(height: 16),
+                    GreetingLine(),
+                    _SecurityNotice(),
+                  ],
+                ),
               ),
             ),
-          const SliverToBoxAdapter(child: HomeIntro()),
-        ],
+            SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _pasteBar(c))),
+            if (c.error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                  child: Text(c.error!,
+                      style: const TextStyle(color: Color(0xFFE58B8B), fontSize: 13)),
+                ),
+              ),
+            const SliverToBoxAdapter(child: HomeIntro()),
+          ],
       ),
     );
   }
@@ -386,17 +409,22 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    // Frosted, not flat: a blur + light ink scrim lets the backdrop's wash (the
-    // playing song's colour) show through, so the pinned rows match it instead
-    // of sitting as a black block — while still hiding the scrolling content.
+    // BLUR ONLY — no ink scrim, and that is the whole fix.
+    //
+    // The scrim was `AppInk.c900` at 0.6, which is what made these rows read as
+    // black blocks: the page between them is the backdrop, and the bars were
+    // that same backdrop with six-tenths of near-black laid over it. Any
+    // opacity above zero is a visible seam, so matching the page means adding
+    // nothing at all and letting the blur stand alone between the bar and
+    // whatever scrolls under it.
+    //
+    // The blur has to do that hiding on its own now, hence the heavier sigma:
+    // at this radius a line of text passing behind the bar is a smear rather
+    // than words, which is how every frosted bar people already use behaves.
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Container(
-          height: height,
-          color: AppInk.c900.withValues(alpha: 0.6),
-          child: child,
-        ),
+        filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+        child: SizedBox(height: height, child: child),
       ),
     );
   }
@@ -449,8 +477,11 @@ class _SearchTabState extends State<_SearchTab> {
   @override
   Widget build(BuildContext context) {
     // The search bar pins to the top; the title scrolls away above it and the
-    // songs/playlists scroll beneath it.
-    return CustomScrollView(
+    // songs/playlists scroll beneath it. `SafeArea` here rather than around the
+    // whole shell — see the Scaffold. This tab looks exactly as it did.
+    return SafeArea(
+      bottom: false,
+      child: CustomScrollView(
       slivers: [
         const SliverToBoxAdapter(
           child: Padding(
@@ -480,6 +511,7 @@ class _SearchTabState extends State<_SearchTab> {
           ),
         ),
       ],
+      ),
     );
   }
 
@@ -547,51 +579,56 @@ class _LibraryTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
-            child: Row(
-              children: [
-                const Text('Library',
-                    style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
-                const Spacer(),
-                const _SyncButton(),
+    // `SafeArea` here rather than around the whole shell — see the Scaffold.
+    // This tab looks exactly as it did.
+    return SafeArea(
+      bottom: false,
+      child: DefaultTabController(
+        length: 3,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
+              child: Row(
+                children: [
+                  const Text('Library',
+                      style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
+                  const Spacer(),
+                  const _SyncButton(),
+                ],
+              ),
+            ),
+            const TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: Gold.c400,
+              unselectedLabelColor: Cream.c600,
+              indicatorColor: Gold.c400,
+              indicatorSize: TabBarIndicatorSize.label,
+              indicatorWeight: 2.5,
+              dividerColor: Colors.transparent,
+              labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              unselectedLabelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              tabs: [
+                Tab(text: 'Playlists'),
+                Tab(text: 'Liked'),
+                Tab(text: 'History'),
               ],
             ),
-          ),
-          const TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            labelColor: Gold.c400,
-            unselectedLabelColor: Cream.c600,
-            indicatorColor: Gold.c400,
-            indicatorSize: TabBarIndicatorSize.label,
-            indicatorWeight: 2.5,
-            dividerColor: Colors.transparent,
-            labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            unselectedLabelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            tabs: [
-              Tab(text: 'Playlists'),
-              Tab(text: 'Liked'),
-              Tab(text: 'History'),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                LibraryBody(
-                  onOpen: () => Navigator.of(context).push(PlayerScreen.route()),
-                ),
-                const LikedSongsBody(),
-                const HistoryBody(),
-              ],
+            Expanded(
+              child: TabBarView(
+                children: [
+                  LibraryBody(
+                    onOpen: () => Navigator.of(context).push(PlayerScreen.route()),
+                  ),
+                  const LikedSongsBody(),
+                  const HistoryBody(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
