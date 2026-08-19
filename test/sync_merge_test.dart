@@ -43,6 +43,32 @@ void main() {
     expect(merged.single.name, 'mine');
   });
 
+  test('the same playlist under different ids is merged, not duplicated', () {
+    const pl = 'PLrAl6rYgs4IsUj0kUFHDac'; // a realistic-length bare id
+    // Website keyed by the bare id; the app by the pasted watch URL — same list.
+    final merged = SyncService.mergeLibraries(
+      [
+        list('https://www.youtube.com/watch?v=abcdefghijk&list=$pl',
+            tracks: [Track(title: 'song')], playedAt: 10),
+      ],
+      [list(pl, name: 'from web', playedAt: 20)],
+    );
+    expect(merged.length, 1); // collapsed to one
+    // The openable id (the URL with list=) is kept so it still plays, and the
+    // web copy's newer metadata + the local tracks both survive.
+    expect(merged.single.id, contains('list=$pl'));
+    expect(merged.single.name, 'from web');
+    expect(merged.single.tracks, isNotEmpty);
+  });
+
+  test('distinct playlists are left alone', () {
+    final merged = SyncService.mergeLibraries(
+      [list('PLrAl6rYgs4IsUj0kUFHDac')],
+      [list('PLdifferentId0987654321xyz')],
+    );
+    expect(merged.length, 2);
+  });
+
   test('totals take the larger of each field', () {
     final merged = SyncService.mergeTotals(
       const Stats(songs: 5, seconds: 100, days: 2, lastDay: '2026-08-10'),

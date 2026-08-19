@@ -440,21 +440,54 @@ class SyncService {
     } catch (_) {}
   }
 
+  // ── canonical playlist identity ─────────────────────────────────────────────
+  // The same playlist can be stored under different ids — the app keys by the
+  // raw pasted text (`…?list=PLxxx`), the website by the bare id (`PLxxx`), and
+  // a `watch?v=…&list=…` URL differs again. Collapse them all to one key so a
+  // merge de-dupes instead of keeping two copies of the same list.
+  static final _listParam = RegExp(r'[?&]list=([A-Za-z0-9_-]+)');
+  static final _vParam = RegExp(r'[?&]v=([A-Za-z0-9_-]{11})');
+  static final _bareList = RegExp(r'^(PL|OL|UU|LL|FL|RD)[A-Za-z0-9_-]{10,}$');
+  static final _bareVideo = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+  static String _canonicalKey(String id) {
+    final t = id.trim();
+    final list = _listParam.firstMatch(t)?.group(1);
+    if (list != null) return 'l:$list';
+    if (_bareList.hasMatch(t)) return 'l:$t';
+    final v = _vParam.firstMatch(t)?.group(1);
+    if (v != null) return 'v:$v';
+    if (_bareVideo.hasMatch(t)) return 'v:$t';
+    // Spotify/Apple/… import links: normalise casing + a trailing slash.
+    return 'u:${t.toLowerCase().replaceAll(RegExp(r'/+$'), '')}';
+  }
+
+  /// When two copies collapse, keep the id the app can open directly (a URL or a
+  /// `list=` form) over a bare id — so opening the merged playlist still works.
+  static String _preferOpenableId(String a, String b) {
+    bool openable(String s) =>
+        s.contains('list=') || s.startsWith('http') || s.startsWith('spotify:');
+    if (openable(a) && !openable(b)) return a;
+    if (openable(b) && !openable(a)) return b;
+    return a;
+  }
+
   // ── merge (no Firebase; the part that can lose data, so it is the tested part)
   static List<SavedList> mergeLibraries(List<SavedList> local, List<SavedList> remote) {
     final byKey = <String, SavedList>{};
     for (final entry in [...remote, ...local]) {
-      final before = byKey[entry.id];
+      final key = _canonicalKey(entry.id);
+      final before = byKey[key];
       if (before == null) {
-        byKey[entry.id] = entry;
+        byKey[key] = entry;
         continue;
       }
       final newer = (entry.playedAt ?? entry.savedAt) >= (before.playedAt ?? before.savedAt)
           ? entry
           : before;
       final older = identical(newer, entry) ? before : entry;
-      byKey[entry.id] = SavedList(
-        id: newer.id,
+      byKey[key] = SavedList(
+        id: _preferOpenableId(newer.id, older.id),
         title: newer.title,
         artUrl: newer.artUrl ?? older.artUrl,
         // Keep whichever copy actually has tracks (the local one, usually).
