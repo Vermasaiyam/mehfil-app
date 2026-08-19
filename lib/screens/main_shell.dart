@@ -149,9 +149,13 @@ class _MainShellState extends State<MainShell> {
         bottom: false,
         child: Column(
           children: [
-            // Clear of the notch on its own, since nothing above it reserves
-            // that room any more.
-            const SafeArea(bottom: false, child: OfflineBanner()),
+            // NOT wrapped in a `SafeArea` here — that was the black strip.
+            // `SafeArea` pads whether or not its child has any size, so with
+            // the banner collapsed (the normal state, i.e. online) the Column
+            // still began with a status-bar-tall empty box painted by the
+            // Scaffold's flat ink, and the backdrop started below it again.
+            // The banner takes the inset itself, only when it is actually on.
+            const OfflineBanner(),
             Expanded(
               child: IndexedStack(
                 index: _index,

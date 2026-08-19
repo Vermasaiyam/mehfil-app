@@ -18,10 +18,15 @@ class OfflineBanner extends StatelessWidget {
       curve: Curves.easeOut,
       child: !offline
           ? const SizedBox(width: double.infinity, height: 0)
+          // The status-bar inset lives HERE rather than around this widget in
+          // the shell, because a `SafeArea` pads even when its child is empty:
+          // wrapped from outside it reserved that strip permanently and the
+          // page's backdrop could never reach the top of the screen.
           : Container(
               width: double.infinity,
               color: const Color(0xFF3A2A2A),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsets.fromLTRB(
+                  16, 8 + MediaQuery.paddingOf(context).top, 16, 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
