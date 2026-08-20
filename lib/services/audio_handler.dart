@@ -28,6 +28,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   MehfilAudioHandler() {
     _player.playbackEventStream.listen(_broadcastState, onError: (e, _) {
       mlog('player', 'playbackEvent ERROR $e');
+      // A source error means the stream URL died in the player (e.g. a mid-play
+      // 403). Don't just stall on it — drop this track and move on, exactly as
+      // if it were unplayable. The `missing` guard stops repeat errors for the
+      // same source from skipping again.
+      final t = current;
+      if (t != null && !videoMode && !t.missing) _skipUnplayable(t);
     });
 
     // Advance the queue ourselves when a track ends — we own the order, so

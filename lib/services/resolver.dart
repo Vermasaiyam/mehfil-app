@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track.dart';
@@ -56,32 +57,63 @@ class Resolver {
     return null;
   }
 
-  /// A direct, playable audio-only stream URL for a video id. Highest-bitrate
-  /// audio, which for music is what matters; video tracks are never fetched.
+  /// A direct, playable audio-only stream URL for a video id, from the first
+  /// client whose URL actually serves bytes to THIS device.
+  ///
+  /// Getting a manifest is not enough: on a throttled/blocked network YouTube
+  /// hands back a URL that then 403s when the player fetches it ("Source
+  /// error"), stalling the song. So for each client we pick the best audio
+  /// stream and probe its URL with a one-byte ranged GET; only a URL that
+  /// answers 200/206 is returned. The winning client is remembered.
   Future<String?> audioUrl(String videoId) async {
-    final manifest = await _manifest(videoId);
-    if (manifest == null) return null;
-    final audio = manifest.audioOnly;
-    if (audio.isEmpty) {
-      mlog('resolve', 'NO audio-only streams id=$videoId → skip');
-      return null;
-    }
-    // iOS ONLY: prefer mp4/AAC. iOS's AVPlayer can't decode opus/webm, so the
-    // highest-bitrate pick (usually opus) sits stuck at 0:00 on iPhone. On
-    // Android, ExoPlayer plays webm fine, so keep the original highest-bitrate
-    // pick there — forcing mp4 changed which stream Android used and could pick
-    // one that fails.
-    if (Platform.isIOS) {
-      final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
-      if (mp4.isNotEmpty) {
-        final pick = mp4.sortByBitrate().last;
-        mlog('resolve', 'iOS mp4 pick id=$videoId ${pick.container.name} ${pick.bitrate}');
-        return pick.url.toString();
+    for (var i = 0; i < _clientChain.length; i++) {
+      final idx = (_preferred + i) % _clientChain.length;
+      final (name, clients) = _clientChain[idx];
+      try {
+        final m = await _yt.videos.streamsClient.getManifest(videoId, ytClients: clients);
+        final audio = m.audioOnly;
+        if (audio.isEmpty) continue;
+        final pick = _pickAudio(audio);
+        final url = pick.url.toString();
+        if (!await _serves(url)) {
+          mlog('resolve', 'client "$name" url not playable id=$videoId — next');
+          continue;
+        }
+        if (idx != _preferred) {
+          mlog('resolve', 'client → "$name" for $videoId');
+          _preferred = idx;
+        }
+        mlog('resolve', 'audio ok id=$videoId via "$name" ${pick.container.name} ${pick.bitrate}');
+        return url;
+      } catch (e) {
+        mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
       }
     }
-    final pick = audio.sortByBitrate().last;
-    mlog('resolve', 'pick id=$videoId ${pick.container.name} ${pick.bitrate}');
-    return pick.url.toString();
+    mlog('resolve', 'no client produced a playable url id=$videoId → skip');
+    return null;
+  }
+
+  /// Best audio stream for playback: on iOS prefer mp4/AAC (AVPlayer can't
+  /// decode opus/webm); elsewhere the highest bitrate.
+  AudioOnlyStreamInfo _pickAudio(List<AudioOnlyStreamInfo> audio) {
+    if (Platform.isIOS) {
+      final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
+      if (mp4.isNotEmpty) return mp4.sortByBitrate().last;
+    }
+    return audio.sortByBitrate().last;
+  }
+
+  /// True if [url] actually returns media bytes to this device (200/206 to a
+  /// one-byte range request) — filters out URLs that will 403 in the player.
+  Future<bool> _serves(String url) async {
+    try {
+      final res = await http
+          .get(Uri.parse(url), headers: {'range': 'bytes=0-1'})
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200 || res.statusCode == 206;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// A direct, playable VIDEO+audio (muxed) stream URL, for Theater mode. Muxed
