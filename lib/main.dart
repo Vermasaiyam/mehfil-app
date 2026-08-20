@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:provider/provider.dart';
 
+import 'nav.dart';
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
 import 'screens/player_screen.dart';
@@ -188,7 +189,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     await _controller.open(url);
     if (!mounted) return;
     if (_controller.tracks.isNotEmpty && _controller.error == null) {
-      navigatorKey.currentState?.push(PlayerScreen.route());
+      final nav = navigatorKey.currentState;
+      if (nav != null) pushOnceNav(nav, PlayerScreen.route());
     }
   }
 

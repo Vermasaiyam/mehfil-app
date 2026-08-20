@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
+import '../nav.dart';
 import '../services/auth_service.dart';
 import '../services/firebase_service.dart';
 import '../services/greeting.dart';
@@ -119,7 +120,7 @@ class AccountSheet extends StatelessWidget {
                 TextButton(
                   onPressed: () {
                     Navigator.of(context).pop();
-                    Navigator.of(context).push(AboutScreen.route());
+                    pushOnce(context, AboutScreen.route());
                   },
                   child: Text('About', style: TextStyle(color: Cream.c400, fontSize: 13)),
                 ),

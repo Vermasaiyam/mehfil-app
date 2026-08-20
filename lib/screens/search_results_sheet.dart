@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/track.dart';
+import '../nav.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'player_screen.dart';
@@ -49,7 +50,7 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
     final nav = Navigator.of(context);
     // Close the list at once and open the player; playback starts underneath.
     nav.pop();
-    nav.push(PlayerScreen.route());
+    pushOnceNav(nav, PlayerScreen.route());
     c.playSearchResult(t);
   }
 

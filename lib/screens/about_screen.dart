@@ -12,7 +12,9 @@ import '../widgets/glass.dart';
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static Route<void> route() => MaterialPageRoute(builder: (_) => const AboutScreen());
+  static Route<void> route() => MaterialPageRoute(
+      settings: const RouteSettings(name: 'about'),
+      builder: (_) => const AboutScreen());
 
   static const _cards = [
     ('Your playlist, start to finish',

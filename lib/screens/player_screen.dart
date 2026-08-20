@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
+import '../nav.dart';
 import '../services/audio_handler.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -21,6 +22,7 @@ class PlayerScreen extends StatelessWidget {
   const PlayerScreen({super.key});
 
   static Route<void> route() => PageRouteBuilder(
+        settings: const RouteSettings(name: 'player'),
         opaque: false,
         transitionDuration: const Duration(milliseconds: 360),
         reverseTransitionDuration: const Duration(milliseconds: 300),
@@ -376,7 +378,7 @@ class _Actions extends StatelessWidget {
             label: 'Video',
             onTap: controller.current == null
                 ? null
-                : () => Navigator.of(context).push(TheaterScreen.route()),
+                : () => pushOnce(context, TheaterScreen.route()),
           ),
           _SpeedAction(controller: controller),
           _act(

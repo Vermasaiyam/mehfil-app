@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:quick_actions/quick_actions.dart';
 
 import '../main.dart';
+import '../nav.dart';
 import '../services/auth_service.dart';
 import '../services/security_service.dart';
 import '../state/player_controller.dart';
@@ -86,7 +87,7 @@ class _MainShellState extends State<MainShell> {
         final c = context.read<PlayerController>();
         if (c.tracks.isNotEmpty) {
           if (!c.playing) c.toggle();
-          Navigator.of(context).push(PlayerScreen.route());
+          pushOnce(context, PlayerScreen.route());
         }
     }
   }
@@ -247,7 +248,7 @@ class _HomeTabState extends State<_HomeTab> {
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _input.clear();
-      Navigator.of(context).push(PlayerScreen.route());
+      pushOnce(context, PlayerScreen.route());
     }
   }
 
@@ -474,7 +475,7 @@ class _SearchTabState extends State<_SearchTab> {
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _input.clear();
-      Navigator.of(context).push(PlayerScreen.route());
+      pushOnce(context, PlayerScreen.route());
     }
   }
 
@@ -624,7 +625,7 @@ class _LibraryTab extends StatelessWidget {
               child: TabBarView(
                 children: [
                   LibraryBody(
-                    onOpen: () => Navigator.of(context).push(PlayerScreen.route()),
+                    onOpen: () => pushOnce(context, PlayerScreen.route()),
                   ),
                   const LikedSongsBody(),
                   const HistoryBody(),
@@ -694,7 +695,7 @@ class MiniBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = controller.current;
     return GestureDetector(
-      onTap: () => Navigator.of(context).push(PlayerScreen.route()),
+      onTap: () => pushOnce(context, PlayerScreen.route()),
       child: GlassPanel(
         radius: 16,
         strong: true,

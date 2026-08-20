@@ -18,7 +18,9 @@ import '../widgets/glass.dart';
 class TheaterScreen extends StatefulWidget {
   const TheaterScreen({super.key});
 
-  static Route<void> route() => MaterialPageRoute(builder: (_) => const TheaterScreen());
+  static Route<void> route() => MaterialPageRoute(
+      settings: const RouteSettings(name: 'theater'),
+      builder: (_) => const TheaterScreen());
 
   @override
   State<TheaterScreen> createState() => _TheaterScreenState();
