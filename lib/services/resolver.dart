@@ -15,71 +15,84 @@ import 'debug_log.dart';
 class Resolver {
   final YoutubeExplode _yt = YoutubeExplode();
 
-  /// Which InnerTube clients to read stream manifests from. The `android`
-  /// client is the one that currently returns fetchable stream URLs — the old
-  /// `androidVr`/`ios` pair started returning 403 (and "unplayable") on every
-  /// stream in Aug 2026, which skipped the whole queue without playing. `android`
-  /// also yields mp4/AAC streams, which iOS's AVPlayer needs, so one list covers
-  /// both platforms. Verified against a live video before changing.
-  /// ponytail: single client that works today; add fallbacks only if it breaks.
-  static const _clients = [YoutubeApiClient.android];
+  /// InnerTube clients to read stream manifests from, tried in order until one
+  /// serves a playable manifest. YouTube rotates which clients it will serve —
+  /// a client that works today starts returning 403 / "unplayable" tomorrow
+  /// (and getManifest throws if it can't validate even a video stream we don't
+  /// want), which skipped the whole queue without playing. No single client is
+  /// reliable, so we fall through the list; the one that works is remembered and
+  /// tried first next time, so steady state is still one request.
+  static final _clientChain = <(String, List<YoutubeApiClient>)>[
+    ('android', [YoutubeApiClient.android]),
+    ('androidVr', [YoutubeApiClient.androidVr]),
+    ('ios', [YoutubeApiClient.ios]),
+    ('mediaConnect', [YoutubeApiClient.mediaConnect]),
+    ('tv', [YoutubeApiClient.tv]),
+  ];
+  int _preferred = 0; // index of the last client that worked
+
+  /// The stream manifest for [videoId] from the first client that serves one.
+  /// Null if every client failed (a real block/takedown, not just a stale one).
+  Future<StreamManifest?> _manifest(String videoId) async {
+    for (var i = 0; i < _clientChain.length; i++) {
+      final idx = (_preferred + i) % _clientChain.length;
+      final (name, clients) = _clientChain[idx];
+      final t = DateTime.now();
+      try {
+        final m = await _yt.videos.streamsClient.getManifest(videoId, ytClients: clients);
+        if (m.audioOnly.isEmpty && m.muxed.isEmpty) continue;
+        final ms = DateTime.now().difference(t).inMilliseconds;
+        if (idx != _preferred) {
+          mlog('resolve', 'client → "$name" (others failed) for $videoId');
+          _preferred = idx;
+        }
+        mlog('resolve', 'manifest ok id=$videoId via "$name" audio=${m.audioOnly.length} in ${ms}ms');
+        return m;
+      } catch (e) {
+        mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
+      }
+    }
+    mlog('resolve', 'no client could load id=$videoId → skip');
+    return null;
+  }
 
   /// A direct, playable audio-only stream URL for a video id. Highest-bitrate
   /// audio, which for music is what matters; video tracks are never fetched.
   Future<String?> audioUrl(String videoId) async {
-    final t = DateTime.now();
-    mlog('resolve', 'audioUrl start id=$videoId');
-    try {
-      final manifest = await _yt.videos.streamsClient.getManifest(
-        videoId,
-        ytClients: _clients,
-      );
-      final audio = manifest.audioOnly;
-      final ms = DateTime.now().difference(t).inMilliseconds;
-      mlog('resolve', 'manifest ok id=$videoId audioStreams=${audio.length} in ${ms}ms');
-      if (audio.isEmpty) {
-        mlog('resolve', 'NO audio-only streams id=$videoId → skip');
-        return null;
-      }
-      // iOS ONLY: prefer mp4/AAC. iOS's AVPlayer can't decode opus/webm, so the
-      // highest-bitrate pick (usually opus) sits stuck at 0:00 on iPhone. On
-      // Android, ExoPlayer plays webm fine, so keep the original highest-bitrate
-      // pick there — forcing mp4 changed which stream Android used and could pick
-      // one that fails.
-      if (Platform.isIOS) {
-        final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
-        if (mp4.isNotEmpty) {
-          final pick = mp4.sortByBitrate().last;
-          mlog('resolve', 'iOS mp4 pick id=$videoId ${pick.container.name} ${pick.bitrate}');
-          return pick.url.toString();
-        }
-      }
-      final pick = audio.sortByBitrate().last;
-      mlog('resolve', 'pick id=$videoId ${pick.container.name} ${pick.bitrate}');
-      return pick.url.toString();
-    } catch (e) {
-      // Region block, takedown, or a manifest shape change — the caller treats
-      // a null as "skip this track", exactly like the website does.
-      mlog('resolve', 'audioUrl FAILED id=$videoId error=$e');
+    final manifest = await _manifest(videoId);
+    if (manifest == null) return null;
+    final audio = manifest.audioOnly;
+    if (audio.isEmpty) {
+      mlog('resolve', 'NO audio-only streams id=$videoId → skip');
       return null;
     }
+    // iOS ONLY: prefer mp4/AAC. iOS's AVPlayer can't decode opus/webm, so the
+    // highest-bitrate pick (usually opus) sits stuck at 0:00 on iPhone. On
+    // Android, ExoPlayer plays webm fine, so keep the original highest-bitrate
+    // pick there — forcing mp4 changed which stream Android used and could pick
+    // one that fails.
+    if (Platform.isIOS) {
+      final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
+      if (mp4.isNotEmpty) {
+        final pick = mp4.sortByBitrate().last;
+        mlog('resolve', 'iOS mp4 pick id=$videoId ${pick.container.name} ${pick.bitrate}');
+        return pick.url.toString();
+      }
+    }
+    final pick = audio.sortByBitrate().last;
+    mlog('resolve', 'pick id=$videoId ${pick.container.name} ${pick.bitrate}');
+    return pick.url.toString();
   }
 
   /// A direct, playable VIDEO+audio (muxed) stream URL, for Theater mode. Muxed
   /// streams top out around 720p — plenty for a phone, and a single URL a plain
   /// video player can take. Null if none (then Theater falls back to audio).
   Future<String?> muxedUrl(String videoId) async {
-    try {
-      final manifest = await _yt.videos.streamsClient.getManifest(
-        videoId,
-        ytClients: _clients,
-      );
-      final muxed = manifest.muxed.sortByVideoQuality();
-      if (muxed.isEmpty) return null;
-      return muxed.first.url.toString();
-    } catch (_) {
-      return null;
-    }
+    final manifest = await _manifest(videoId);
+    if (manifest == null) return null;
+    final muxed = manifest.muxed.sortByVideoQuality();
+    if (muxed.isEmpty) return null;
+    return muxed.first.url.toString();
   }
 
   /// Best matching video id for a song name. Null when nothing was found.
@@ -164,10 +177,8 @@ class Resolver {
   Future<bool> downloadTo(String videoId, File file,
       {required bool video, void Function(double)? onProgress}) async {
     try {
-      final manifest = await _yt.videos.streamsClient.getManifest(
-        videoId,
-        ytClients: _clients,
-      );
+      final manifest = await _manifest(videoId);
+      if (manifest == null) return false;
       final StreamInfo? info = video
           ? (manifest.muxed.isEmpty ? null : manifest.muxed.sortByVideoQuality().first)
           : _bestAudio(manifest);
