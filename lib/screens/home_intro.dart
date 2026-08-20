@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../services/greeting.dart';
 import '../services/library_service.dart';
+import '../widgets/foreground_ticker.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -236,10 +238,13 @@ class _Thumb extends StatelessWidget {
                 color: AppInk.c600,
                 child: const Icon(Icons.queue_music_rounded,
                     color: Cream.c600, size: 20))
-            : Image.network(url!,
+            : CachedNetworkImage(
+                imageUrl: url!,
                 fit: BoxFit.cover,
-                cacheWidth: 128, // 42px slot — decode small
-                errorBuilder: (_, __, ___) => Container(
+                memCacheWidth: 128, // 42px slot; disk-cached, no re-download
+                fadeInDuration: Duration.zero,
+                placeholder: (_, __) => Container(color: AppInk.c600),
+                errorWidget: (_, __, ___) => Container(
                     color: AppInk.c600,
                     child: const Icon(Icons.queue_music_rounded,
                         color: Cream.c600, size: 20))),
@@ -256,21 +261,25 @@ class Clock extends StatefulWidget {
   State<Clock> createState() => _ClockState();
 }
 
-class _ClockState extends State<Clock> {
-  Timer? _timer;
+class _ClockState extends State<Clock> with WidgetsBindingObserver, ForegroundTicker {
   DateTime _now = DateTime.now();
+
+  @override
+  Duration get tickEvery => const Duration(seconds: 20);
+  @override
+  void onForegroundTick() {
+    if (mounted) setState(() => _now = DateTime.now());
+  }
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
+    startTicker();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    stopTicker();
     super.dispose();
   }
 
@@ -326,17 +335,22 @@ class GreetingLine extends StatefulWidget {
   State<GreetingLine> createState() => _GreetingLineState();
 }
 
-class _GreetingLineState extends State<GreetingLine> {
+class _GreetingLineState extends State<GreetingLine>
+    with WidgetsBindingObserver, ForegroundTicker {
   late Greeting _g;
-  Timer? _timer;
+
+  @override
+  Duration get tickEvery => const Duration(minutes: 1);
+  // Re-read every minute so an evening turning to night, or midnight passing,
+  // does not leave yesterday's greeting up.
+  @override
+  void onForegroundTick() => _read();
 
   @override
   void initState() {
     super.initState();
     _read();
-    // Re-read every minute so an evening turning to night, or midnight passing,
-    // does not leave yesterday's greeting up.
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _read());
+    startTicker();
   }
 
   void _read() {
@@ -346,7 +360,7 @@ class _GreetingLineState extends State<GreetingLine> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    stopTicker();
     super.dispose();
   }
 
@@ -372,16 +386,21 @@ class _QuoteLine extends StatefulWidget {
   State<_QuoteLine> createState() => _QuoteLineState();
 }
 
-class _QuoteLineState extends State<_QuoteLine> {
+class _QuoteLineState extends State<_QuoteLine>
+    with WidgetsBindingObserver, ForegroundTicker {
   int _at = 0;
   int _roll = 3; // seeds the first shuffle without Math.random at construction
-  Timer? _timer;
+
+  @override
+  Duration get tickEvery => const Duration(seconds: 9);
+  @override
+  void onForegroundTick() => _shuffle();
 
   @override
   void initState() {
     super.initState();
     _at = DateTime.now().second % quotes.length;
-    _timer = Timer.periodic(const Duration(seconds: 9), (_) => _shuffle());
+    startTicker();
   }
 
   void _shuffle() {
@@ -391,7 +410,7 @@ class _QuoteLineState extends State<_QuoteLine> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    stopTicker();
     super.dispose();
   }
 

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -264,10 +265,13 @@ class PlaylistCarousel extends StatelessWidget {
                                     color: AppInk.c600,
                                     child: const Icon(Icons.queue_music_rounded,
                                         color: Cream.c600, size: 24))
-                                : Image.network(url,
+                                : CachedNetworkImage(
+                                    imageUrl: url,
                                     fit: BoxFit.cover,
-                                    cacheWidth: 320, // ~118px slot, retina-safe
-                                    errorBuilder: (_, __, ___) => Container(
+                                    memCacheWidth: 320, // ~118px slot, disk-cached
+                                    fadeInDuration: Duration.zero,
+                                    placeholder: (_, __) => Container(color: AppInk.c600),
+                                    errorWidget: (_, __, ___) => Container(
                                         color: AppInk.c600,
                                         child: const Icon(Icons.queue_music_rounded,
                                             color: Cream.c600, size: 24))),
@@ -388,10 +392,13 @@ class _Card extends StatelessWidget {
               child: SizedBox(
                 width: 116,
                 height: 116,
-                child: Image.network(url,
+                child: CachedNetworkImage(
+                    imageUrl: url,
                     fit: BoxFit.cover,
-                    cacheWidth: 320, // ~116px slot, retina-safe
-                    errorBuilder: (_, __, ___) => Container(
+                    memCacheWidth: 320, // ~116px slot, disk-cached
+                    fadeInDuration: Duration.zero,
+                    placeholder: (_, __) => Container(color: AppInk.c600),
+                    errorWidget: (_, __, ___) => Container(
                         color: AppInk.c600,
                         child: const Icon(Icons.music_note_rounded,
                             color: Cream.c600, size: 22))),

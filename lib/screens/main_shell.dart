@@ -176,7 +176,8 @@ class _MainShellState extends State<MainShell> {
           if (c.tracks.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-              child: MiniBar(controller: c),
+              // Isolate the docked player's raster from the nav bar beside it.
+              child: RepaintBoundary(child: MiniBar(controller: c)),
             ),
           NavigationBar(
             selectedIndex: _index,
@@ -432,7 +433,10 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-        child: SizedBox(height: height, child: child),
+        // The blur re-samples what scrolls behind it every frame; a
+        // RepaintBoundary caches the bar's own text/icons so they aren't
+        // re-rastered along with it.
+        child: RepaintBoundary(child: SizedBox(height: height, child: child)),
       ),
     );
   }

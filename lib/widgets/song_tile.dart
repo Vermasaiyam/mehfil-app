@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -96,10 +97,13 @@ class _Art extends StatelessWidget {
       child: SizedBox(
         width: 44,
         height: 44,
-        child: Image.network(url,
+        child: CachedNetworkImage(
+            imageUrl: url,
             fit: BoxFit.cover,
-            cacheWidth: 132, // decode ~slot size, not the full-res thumbnail
-            errorBuilder: (_, __, ___) => Container(
+            memCacheWidth: 132, // decode ~slot size; disk-cached, no re-download
+            fadeInDuration: Duration.zero, // appear instantly, as before
+            placeholder: (_, __) => Container(color: AppInk.c600),
+            errorWidget: (_, __, ___) => Container(
                 color: AppInk.c600,
                 child: const Icon(Icons.music_note_rounded,
                     color: Cream.c600, size: 18))),

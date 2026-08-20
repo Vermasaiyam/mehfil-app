@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -67,13 +68,15 @@ class ArtworkBackdrop extends StatelessWidget {
         const ColoredBox(color: AppInk.c900),
         if (imageUrl != null && imageUrl!.isNotEmpty)
           Positioned.fill(
-            child: Image.network(
-              imageUrl!,
+            child: CachedNetworkImage(
+              imageUrl: imageUrl!,
               fit: BoxFit.cover,
               // Blurred at sigma 60 below, so a small decode is invisible and
-              // saves ~10× the memory of a full-res cover.
-              cacheWidth: 400,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              // saves ~10× the memory of a full-res cover. Disk-cached too, so
+              // the backdrop doesn't re-download on every open.
+              memCacheWidth: 400,
+              fadeInDuration: Duration.zero,
+              errorWidget: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),
         // Blur + darken so text stays readable over any album cover.
