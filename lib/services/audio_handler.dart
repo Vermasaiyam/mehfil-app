@@ -189,7 +189,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           mlog('restore', 'abort url (staleToken=${token != _loadToken} url=${url == null ? "null" : "ok"})');
           return;
         }
-        await _player.setUrl(url); // direct stream — no local proxy
+        await _player.setUrl(url, headers: _resolver.playbackHeaders); // direct stream — no local proxy
         mlog('restore', 'cued (not playing) id=$videoId');
       }
       if (position > Duration.zero) await _player.seek(position);
@@ -270,7 +270,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _setMediaItem(track, buffering: false);
     try {
       mlog('play', 'setUrl id=$videoId len=${url.length} host=${Uri.tryParse(url)?.host}');
-      final dur = await _player.setUrl(url);
+      // Send the resolver's client User-Agent so googlevideo serves the same
+      // stream it handed us (default UA → 403 "Source error").
+      final dur = await _player.setUrl(url, headers: _resolver.playbackHeaders);
       mlog('play', 'setUrl ok id=$videoId reportedDuration=${dur?.inMilliseconds}ms videoMode=$videoMode');
       // In Theater the video plays the sound; the audio is only cued so leaving
       // Theater can resume it instantly at the right spot.

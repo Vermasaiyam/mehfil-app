@@ -23,21 +23,37 @@ class Resolver {
   /// want), which skipped the whole queue without playing. No single client is
   /// reliable, so we fall through the list; the one that works is remembered and
   /// tried first next time, so steady state is still one request.
-  static final _clientChain = <(String, List<YoutubeApiClient>)>[
-    ('android', [YoutubeApiClient.android]),
-    ('androidVr', [YoutubeApiClient.androidVr]),
-    ('ios', [YoutubeApiClient.ios]),
-    ('mediaConnect', [YoutubeApiClient.mediaConnect]),
-    ('tv', [YoutubeApiClient.tv]),
+  // The stream URL a client returns is tied to that client's User-Agent:
+  // googlevideo serves it to a request with the matching UA and 403s the
+  // player's default UA ("Source error"). So each client carries the UA we must
+  // replay to the media player. (These mirror youtube_explode's own clients;
+  // androidVr/mediaConnect send no special UA.)
+  static const _uaAndroid = 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip';
+  static const _uaIos = 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+  static const _uaTv = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version,gzip(gfe)';
+
+  static final _clientChain = <(String, List<YoutubeApiClient>, String?)>[
+    ('android', [YoutubeApiClient.android], _uaAndroid),
+    ('androidVr', [YoutubeApiClient.androidVr], null),
+    ('ios', [YoutubeApiClient.ios], _uaIos),
+    ('mediaConnect', [YoutubeApiClient.mediaConnect], null),
+    ('tv', [YoutubeApiClient.tv], _uaTv),
   ];
   int _preferred = 0; // index of the last client that worked
+  String? _playbackUa; // UA of the winning client, replayed to the media player
+
+  /// Headers the media player MUST send so the stream URL is served the same
+  /// way the resolver fetched it — the same UA that produced the URL. Without
+  /// this the player's default UA gets a 403 mid-load ("Source error").
+  Map<String, String> get playbackHeaders =>
+      _playbackUa == null ? const {} : {'User-Agent': _playbackUa!};
 
   /// The stream manifest for [videoId] from the first client that serves one.
   /// Null if every client failed (a real block/takedown, not just a stale one).
   Future<StreamManifest?> _manifest(String videoId) async {
     for (var i = 0; i < _clientChain.length; i++) {
       final idx = (_preferred + i) % _clientChain.length;
-      final (name, clients) = _clientChain[idx];
+      final (name, clients, _) = _clientChain[idx];
       final t = DateTime.now();
       try {
         final m = await _yt.videos.streamsClient.getManifest(videoId, ytClients: clients);
@@ -68,14 +84,16 @@ class Resolver {
   Future<String?> audioUrl(String videoId) async {
     for (var i = 0; i < _clientChain.length; i++) {
       final idx = (_preferred + i) % _clientChain.length;
-      final (name, clients) = _clientChain[idx];
+      final (name, clients, ua) = _clientChain[idx];
       try {
         final m = await _yt.videos.streamsClient.getManifest(videoId, ytClients: clients);
         final audio = m.audioOnly;
         if (audio.isEmpty) continue;
         final pick = _pickAudio(audio);
         final url = pick.url.toString();
-        if (!await _serves(url)) {
+        // Probe with the SAME UA the player will use — otherwise the probe
+        // passes on a URL the player then 403s.
+        if (!await _serves(url, ua)) {
           mlog('resolve', 'client "$name" url not playable id=$videoId — next');
           continue;
         }
@@ -83,6 +101,7 @@ class Resolver {
           mlog('resolve', 'client → "$name" for $videoId');
           _preferred = idx;
         }
+        _playbackUa = ua;
         mlog('resolve', 'audio ok id=$videoId via "$name" ${pick.container.name} ${pick.bitrate}');
         return url;
       } catch (e) {
@@ -103,13 +122,18 @@ class Resolver {
     return audio.sortByBitrate().last;
   }
 
-  /// True if [url] actually returns media bytes to this device (200/206 to a
-  /// one-byte range request) — filters out URLs that will 403 in the player.
-  Future<bool> _serves(String url) async {
+  /// True if [url] actually returns media bytes to this device — a 64 KB range
+  /// request sent with the client's [ua], mirroring the player's own request so
+  /// a pass here predicts the player will play it (not just a 1-byte peek).
+  Future<bool> _serves(String url, String? ua) async {
     try {
-      final res = await http
-          .get(Uri.parse(url), headers: {'range': 'bytes=0-1'})
-          .timeout(const Duration(seconds: 8));
+      final res = await http.get(
+        Uri.parse(url),
+        headers: {
+          'range': 'bytes=0-65535',
+          if (ua != null) 'user-agent': ua,
+        },
+      ).timeout(const Duration(seconds: 8));
       return res.statusCode == 200 || res.statusCode == 206;
     } catch (_) {
       return false;
