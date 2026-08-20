@@ -21,6 +21,18 @@ Future<T?> pushOnceNav<T>(NavigatorState nav, Route<T> route) {
   return nav.push(route);
 }
 
+/// Run [open] (a modal sheet / dialog) unless the same [tag] just opened within
+/// the debounce window — stops a double-tap from stacking two sheets/dialogs.
+Future<T?> openOnce<T>(String tag, Future<T?> Function() open) {
+  if (_isDuplicate(tag)) return Future.value(null);
+  return open();
+}
+
+/// True when [tag] was triggered within the debounce window — i.e. this is an
+/// accidental double-tap and the action should be skipped. For guarding a whole
+/// flow that isn't a single push/modal (e.g. the download journey).
+bool tappedTwice(String tag) => _isDuplicate(tag);
+
 bool _isDuplicate(String? name) {
   if (name == null) return false;
   final now = DateTime.now();

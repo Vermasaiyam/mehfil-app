@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../nav.dart';
 import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -118,6 +119,7 @@ class LibraryBody extends StatelessWidget {
   }
 
   void _rename(BuildContext context, PlayerController c, SavedList l) {
+    if (tappedTwice('rename')) return; // ignore a double-tap
     final input = TextEditingController(text: l.label);
     showDialog<void>(
       context: context,

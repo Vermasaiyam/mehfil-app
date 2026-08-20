@@ -120,13 +120,13 @@ class _TopRow extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Up next',
-          onPressed: () => showModalBottomSheet(
-            context: context,
-            backgroundColor: Colors.transparent,
-            isScrollControlled: true,
-            builder: (_) => ChangeNotifierProvider.value(
-                value: controller, child: const QueueSheet()),
-          ),
+          onPressed: () => openOnce('queue', () => showModalBottomSheet(
+                context: context,
+                backgroundColor: Colors.transparent,
+                isScrollControlled: true,
+                builder: (_) => ChangeNotifierProvider.value(
+                    value: controller, child: const QueueSheet()),
+              )),
           icon: const Icon(Icons.queue_music_rounded, color: Cream.c200),
         ),
       ],
@@ -365,13 +365,13 @@ class _Actions extends StatelessWidget {
           _act(
             icon: Icons.article_outlined,
             label: 'Lyrics',
-            onTap: () => showModalBottomSheet(
-              context: context,
-              backgroundColor: Colors.transparent,
-              isScrollControlled: true,
-              builder: (_) => ChangeNotifierProvider.value(
-                  value: controller, child: const LyricsSheet()),
-            ),
+            onTap: () => openOnce('lyrics', () => showModalBottomSheet(
+                  context: context,
+                  backgroundColor: Colors.transparent,
+                  isScrollControlled: true,
+                  builder: (_) => ChangeNotifierProvider.value(
+                      value: controller, child: const LyricsSheet()),
+                )),
           ),
           _act(
             icon: Icons.smart_display_outlined,
@@ -435,11 +435,11 @@ class _SpeedAction extends StatelessWidget {
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => showModalBottomSheet(
-          context: context,
-          backgroundColor: Colors.transparent,
-          builder: (_) => _SpeedSheet(controller: controller, speeds: _speeds),
-        ),
+        onTap: () => openOnce('speed', () => showModalBottomSheet(
+              context: context,
+              backgroundColor: Colors.transparent,
+              builder: (_) => _SpeedSheet(controller: controller, speeds: _speeds),
+            )),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Column(

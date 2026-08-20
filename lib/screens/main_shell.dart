@@ -252,12 +252,15 @@ class _HomeTabState extends State<_HomeTab> {
     }
   }
 
-  void _sheet(Widget child) => showModalBottomSheet(
-        context: context,
-        backgroundColor: Colors.transparent,
-        isScrollControlled: true,
-        // Keep sheet content clear of the status bar and the home indicator.
-        builder: (_) => SafeArea(top: false, child: child),
+  void _sheet(Widget child) => openOnce(
+        child.runtimeType.toString(), // one open per sheet type — no double-tap stack
+        () => showModalBottomSheet(
+          context: context,
+          backgroundColor: Colors.transparent,
+          isScrollControlled: true,
+          // Keep sheet content clear of the status bar and the home indicator.
+          builder: (_) => SafeArea(top: false, child: child),
+        ),
       );
 
   @override
@@ -729,16 +732,16 @@ class MiniBar extends StatelessWidget {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: 'Up next',
-                    onPressed: () => showModalBottomSheet(
-                      context: context,
-                      backgroundColor: Colors.transparent,
-                      isScrollControlled: true,
-                      builder: (_) => SafeArea(
-                        top: false,
-                        child: ChangeNotifierProvider.value(
-                            value: controller, child: const QueueSheet()),
-                      ),
-                    ),
+                    onPressed: () => openOnce('queue', () => showModalBottomSheet(
+                          context: context,
+                          backgroundColor: Colors.transparent,
+                          isScrollControlled: true,
+                          builder: (_) => SafeArea(
+                            top: false,
+                            child: ChangeNotifierProvider.value(
+                                value: controller, child: const QueueSheet()),
+                          ),
+                        )),
                     icon: const Icon(Icons.queue_music_rounded, color: Cream.c200, size: 22),
                   ),
                   StreamBuilder<bool>(

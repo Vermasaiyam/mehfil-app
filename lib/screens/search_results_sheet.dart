@@ -12,15 +12,15 @@ import 'player_screen.dart';
 /// sheet to stop the search.
 Future<void> showSearchResults(BuildContext context, String query) {
   final c = context.read<PlayerController>();
-  return showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    builder: (_) => ChangeNotifierProvider.value(
-      value: c,
-      child: SafeArea(top: false, child: _SearchResultsSheet(query: query)),
-    ),
-  );
+  return openOnce('search', () => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (_) => ChangeNotifierProvider.value(
+          value: c,
+          child: SafeArea(top: false, child: _SearchResultsSheet(query: query)),
+        ),
+      ));
 }
 
 class _SearchResultsSheet extends StatefulWidget {

@@ -133,6 +133,7 @@ class AccountSheet extends StatelessWidget {
   }
 
   void _open(BuildContext context, Widget sheet) {
+    if (tappedTwice(sheet.runtimeType.toString())) return; // ignore a double-tap
     Navigator.of(context).pop();
     showModalBottomSheet(
       context: context,

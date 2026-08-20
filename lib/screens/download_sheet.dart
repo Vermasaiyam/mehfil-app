@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/track.dart';
+import '../nav.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 
@@ -12,6 +13,7 @@ import '../theme.dart';
 /// multi-select bars.
 Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   if (tracks.isEmpty) return;
+  if (tappedTwice('download')) return; // ignore a double-tap on the download button
   final c = context.read<PlayerController>();
   final messenger = ScaffoldMessenger.of(context);
   if (!c.online) {
