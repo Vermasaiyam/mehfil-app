@@ -652,6 +652,9 @@ class _SyncButton extends StatefulWidget {
 
 class _SyncButtonState extends State<_SyncButton> {
   bool _busy = false;
+  // True once a sync finds nothing to send — shows "100% synced" until the next
+  // press. Reset by [_sync] so a real change re-enables a normal sync.
+  bool _upToDate = false;
 
   Future<void> _sync() async {
     final c = context.read<PlayerController>();
@@ -661,14 +664,22 @@ class _SyncButtonState extends State<_SyncButton> {
           content: Text("You're offline — connect to sync to your profile.")));
       return;
     }
-    setState(() => _busy = true);
-    final ok = await c.syncNow();
+    setState(() {
+      _busy = true;
+      _upToDate = false;
+    });
+    final n = await c.syncNow();
     if (!mounted) return;
-    setState(() => _busy = false);
+    setState(() {
+      _busy = false;
+      _upToDate = n == 0; // nothing needed sending
+    });
     messenger.showSnackBar(SnackBar(
-        content: Text(ok
-            ? 'Synced to your profile.'
-            : 'Sign in first to sync to your profile.')));
+        content: Text(n < 0
+            ? 'Sign in first to sync to your profile.'
+            : n == 0
+                ? "You're 100% synced — nothing to sync."
+                : 'Synced to your profile.')));
   }
 
   @override
@@ -680,9 +691,17 @@ class _SyncButtonState extends State<_SyncButton> {
           ? const SizedBox(
               width: 15, height: 15,
               child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400))
-          : Icon(signedIn ? Icons.cloud_sync_rounded : Icons.cloud_off_rounded,
+          : Icon(
+              _upToDate
+                  ? Icons.cloud_done_rounded
+                  : (signedIn ? Icons.cloud_sync_rounded : Icons.cloud_off_rounded),
               color: Gold.c400, size: 18),
-      label: Text(_busy ? 'Syncing' : 'Sync',
+      label: Text(
+          _busy
+              ? 'Syncing'
+              : _upToDate
+                  ? '100% synced'
+                  : 'Sync',
           style: TextStyle(color: Gold.c400, fontSize: 12.5)),
     );
   }

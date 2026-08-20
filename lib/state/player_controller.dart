@@ -78,11 +78,12 @@ class PlayerController extends ChangeNotifier {
     await _loadLikedCache();
   }
 
-  /// The "Sync all to profile" button. Returns false when not signed in.
-  Future<bool> syncNow() async {
-    final ok = await (sync?.syncNow() ?? Future.value(false));
+  /// The "Sync all to profile" button. Returns how many writes were made — 0
+  /// when already 100% synced — or -1 when not signed in.
+  Future<int> syncNow() async {
+    final n = await (sync?.syncNow() ?? Future.value(-1));
     await reloadLibrary();
-    return ok;
+    return n;
   }
 
   bool loading = false;

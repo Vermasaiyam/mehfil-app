@@ -210,22 +210,27 @@ class SyncService {
     return '$played.$liked.$pMax.$lMax';
   }
 
-  /// Send history + liked up, but only when they actually changed.
-  Future<void> pushSongs({bool force = false}) async {
+  /// Send history + liked up, but only when they actually changed. Returns true
+  /// if it wrote. Identical data is never rewritten — even under [force] — so
+  /// re-syncing an already-synced profile issues no write. ([force] is kept for
+  /// call-site symmetry with [pushEverything]; songs have no throttle to skip.)
+  Future<bool> pushSongs({bool force = false}) async {
     final uid = _uid;
-    if (!FirebaseService.enabled || uid == null) return;
+    if (!FirebaseService.enabled || uid == null) return false;
     final all = await songs.all();
     final print = _songsFingerprint(all);
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!force && prefs.getString(_songsKey(uid)) == print) return;
+      if (prefs.getString(_songsKey(uid)) == print) return false; // unchanged
       await _songsDoc(uid).set({
         'entries': all.map((e) => e.toJson()).toList(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
       await prefs.setString(_songsKey(uid), print);
+      return true;
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not send songs to account: $e');
+      return false;
     }
   }
 
@@ -248,14 +253,16 @@ class SyncService {
   }
 
   /// The "Sync all to profile" button: a full, forced reconcile both ways.
-  /// Returns false if there's no account to sync with.
-  Future<bool> syncNow() async {
-    if (!FirebaseService.enabled || _uid == null) return false;
-    await pushEverything(force: true);
-    await pushSongs(force: true);
+  /// Returns how many writes it actually made — 0 when the profile was already
+  /// fully synced (nothing to send, so no write goes) — or -1 when there's no
+  /// account to sync with. Pulls are reads and don't count.
+  Future<int> syncNow() async {
+    if (!FirebaseService.enabled || _uid == null) return -1;
+    final wroteLists = await pushEverything(force: true); // 0 when unchanged
+    final wroteSongs = await pushSongs(force: true) ? 1 : 0;
     await pullEverything();
     await pullSongs();
-    return true;
+    return wroteLists + wroteSongs;
   }
 
   // ── reading the account ────────────────────────────────────────────────────
