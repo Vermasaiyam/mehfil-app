@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import '../config.dart';
 import '../models/track.dart';
 import 'debug_log.dart';
 
@@ -82,6 +83,18 @@ class Resolver {
   /// stream and probe its URL with a one-byte ranged GET; only a URL that
   /// answers 200/206 is returned. The winning client is remembered.
   Future<String?> audioUrl(String videoId) async {
+    // 0. Prefer the backend's server-side stream when it's available. It
+    // extracts on the server (via cobalt), so the audio comes from the server's
+    // IP — the only thing that works when YouTube blocks/degrades this device's
+    // own requests (403 "Source error" on every on-device URL). Off by default
+    // (backend returns 501 until STREAM_ENDPOINT is set); then we fall through
+    // to on-device extraction below, so nothing regresses.
+    final server = await _serverStreamUrl(videoId);
+    if (server != null) {
+      _playbackUa = null; // a cobalt tunnel needs no client UA
+      mlog('resolve', 'audio ok id=$videoId via backend /api/stream');
+      return server;
+    }
     for (var i = 0; i < _clientChain.length; i++) {
       final idx = (_preferred + i) % _clientChain.length;
       final (name, clients, ua) = _clientChain[idx];
@@ -110,6 +123,33 @@ class Resolver {
     }
     mlog('resolve', 'no client produced a playable url id=$videoId → skip');
     return null;
+  }
+
+  /// The backend's server-side stream URL for [videoId], if that endpoint is
+  /// live. Returns the `/api/stream` URL itself (the player follows its 302 to
+  /// the cobalt tunnel, keeping the short-lived token fresh), or null when the
+  /// backend has no stream service configured (501) — learned once per session
+  /// so we don't re-probe a disabled endpoint on every track.
+  bool _serverStreamOff = false;
+  Future<String?> _serverStreamUrl(String videoId) async {
+    if (_serverStreamOff) return null;
+    final url = '${AppConfig.backendUrl}/api/stream?v=$videoId';
+    try {
+      final req = http.Request('GET', Uri.parse(url))..followRedirects = false;
+      final res = await http.Client().send(req).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 501) {
+        _serverStreamOff = true; // not configured — stop asking this session
+        mlog('resolve', 'backend stream not configured (501) — using on-device');
+        return null;
+      }
+      // 302/redirect (or a direct 200) → playable through the backend.
+      return (res.statusCode == 302 || res.statusCode == 301 || res.statusCode == 200)
+          ? url
+          : null;
+    } catch (e) {
+      mlog('resolve', 'backend stream probe failed id=$videoId: ${e.toString().split("\n").first}');
+      return null;
+    }
   }
 
   /// Best audio stream for playback: on iOS prefer mp4/AAC (AVPlayer can't
