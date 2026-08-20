@@ -15,6 +15,15 @@ import 'debug_log.dart';
 class Resolver {
   final YoutubeExplode _yt = YoutubeExplode();
 
+  /// Which InnerTube clients to read stream manifests from. The `android`
+  /// client is the one that currently returns fetchable stream URLs — the old
+  /// `androidVr`/`ios` pair started returning 403 (and "unplayable") on every
+  /// stream in Aug 2026, which skipped the whole queue without playing. `android`
+  /// also yields mp4/AAC streams, which iOS's AVPlayer needs, so one list covers
+  /// both platforms. Verified against a live video before changing.
+  /// ponytail: single client that works today; add fallbacks only if it breaks.
+  static const _clients = [YoutubeApiClient.android];
+
   /// A direct, playable audio-only stream URL for a video id. Highest-bitrate
   /// audio, which for music is what matters; video tracks are never fetched.
   Future<String?> audioUrl(String videoId) async {
@@ -23,7 +32,7 @@ class Resolver {
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(
         videoId,
-        ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
+        ytClients: _clients,
       );
       final audio = manifest.audioOnly;
       final ms = DateTime.now().difference(t).inMilliseconds;
@@ -63,7 +72,7 @@ class Resolver {
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(
         videoId,
-        ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
+        ytClients: _clients,
       );
       final muxed = manifest.muxed.sortByVideoQuality();
       if (muxed.isEmpty) return null;
@@ -157,7 +166,7 @@ class Resolver {
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(
         videoId,
-        ytClients: [YoutubeApiClient.androidVr, YoutubeApiClient.ios],
+        ytClients: _clients,
       );
       final StreamInfo? info = video
           ? (manifest.muxed.isEmpty ? null : manifest.muxed.sortByVideoQuality().first)

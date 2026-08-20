@@ -21,7 +21,7 @@ dependencies:
   # Resolves a video (by url or search) and hands back a direct audio stream
   # URL — the on-device equivalent of what a cobalt server would do, so no
   # server and each phone uses its own connection.
-  youtube_explode_dart: ^2.3.9
+  youtube_explode_dart: ^3.1.0
 
   # ── State, navigation, storage (mirrors ecommerce_app's choices) ───────────
   provider: ^6.1.1
