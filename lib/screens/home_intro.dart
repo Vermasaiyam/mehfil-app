@@ -238,6 +238,7 @@ class _Thumb extends StatelessWidget {
                     color: Cream.c600, size: 20))
             : Image.network(url!,
                 fit: BoxFit.cover,
+                cacheWidth: 128, // 42px slot — decode small
                 errorBuilder: (_, __, ___) => Container(
                     color: AppInk.c600,
                     child: const Icon(Icons.queue_music_rounded,

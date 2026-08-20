@@ -70,6 +70,9 @@ class ArtworkBackdrop extends StatelessWidget {
             child: Image.network(
               imageUrl!,
               fit: BoxFit.cover,
+              // Blurred at sigma 60 below, so a small decode is invisible and
+              // saves ~10× the memory of a full-res cover.
+              cacheWidth: 400,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),

@@ -45,8 +45,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
     });
 
-    // Keep position fresh in the notification/lock screen even mid-track.
-    _player.positionStream.listen((_) => _broadcastState(_player.playbackEvent));
+    // Keep position fresh in the notification/lock screen even mid-track — but
+    // at ~1/s, not the ~5/s the position stream ticks at, so we don't spam the
+    // platform channel (and the battery). Real changes (play/pause/seek/track)
+    // still broadcast instantly via playbackEventStream above.
+    _player.positionStream.listen((pos) {
+      if ((pos - _lastPosBroadcast).abs() < const Duration(milliseconds: 900)) return;
+      _lastPosBroadcast = pos;
+      _broadcastState(_player.playbackEvent);
+    });
 
     // The real duration only arrives once a new source loads — push it into the
     // current media item so the notification/lock screen show the right length
@@ -72,6 +79,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Called when a list plays to its end with repeat off — the controller uses
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
+
+  /// The position last pushed to the MediaSession, to throttle position-only
+  /// broadcasts to ~1/s (see the positionStream listener).
+  Duration _lastPosBroadcast = Duration.zero;
 
   final List<Track> _queue = [];
   int _index = 0;

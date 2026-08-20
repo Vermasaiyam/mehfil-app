@@ -266,6 +266,7 @@ class PlaylistCarousel extends StatelessWidget {
                                         color: Cream.c600, size: 24))
                                 : Image.network(url,
                                     fit: BoxFit.cover,
+                                    cacheWidth: 320, // ~118px slot, retina-safe
                                     errorBuilder: (_, __, ___) => Container(
                                         color: AppInk.c600,
                                         child: const Icon(Icons.queue_music_rounded,
@@ -389,6 +390,7 @@ class _Card extends StatelessWidget {
                 height: 116,
                 child: Image.network(url,
                     fit: BoxFit.cover,
+                    cacheWidth: 320, // ~116px slot, retina-safe
                     errorBuilder: (_, __, ___) => Container(
                         color: AppInk.c600,
                         child: const Icon(Icons.music_note_rounded,

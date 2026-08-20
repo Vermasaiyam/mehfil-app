@@ -28,12 +28,19 @@ import '../services/sync_service.dart';
 class PlayerController extends ChangeNotifier {
   PlayerController(this.handler,
       {required this.stats, required this.songs, this.sync}) {
-    // Repaint the UI on any playback change so buttons and the current row
-    // stay right — the handler owns the actual state.
-    handler.playbackState.listen((_) {
-      notifyListeners();
-      _scheduleSave();
+    // Repaint the UI on a *meaningful* playback change — play/pause, buffering,
+    // or the track changing. playbackState also fires on every position tick
+    // (~5×/s, to keep the lock screen moving); repainting the whole UI that
+    // often would drain the battery for a number the seek bar already reads
+    // from its own stream, so those ticks are filtered out here.
+    handler.playbackState.listen((s) {
+      _scheduleSave(); // keeps the resume-position fresh; cheap timer reset
       _maybeRecordHistory();
+      final sig = '${s.playing}|${s.processingState}|${s.queueIndex}';
+      if (sig != _lastStateSig) {
+        _lastStateSig = sig;
+        notifyListeners();
+      }
     });
     handler.mediaItem.listen((_) => notifyListeners());
     // When a list plays to its end (repeat off), roll on through the saved
@@ -59,6 +66,9 @@ class PlayerController extends ChangeNotifier {
   final SongsService songs;
   Timer? _saveTimer;
   Timer? _statsTimer;
+  /// The last meaningful playback signature (playing|state|index) — used to skip
+  /// UI repaints on pure position ticks. See the playbackState listener.
+  String _lastStateSig = '';
 
   void _countListening() {
     if (!playing) return;

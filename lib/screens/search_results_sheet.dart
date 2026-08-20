@@ -145,6 +145,7 @@ class _ResultRow extends StatelessWidget {
                 height: 48,
                 child: Image.network(track.thumbnail,
                     fit: BoxFit.cover,
+                    cacheWidth: 144, // 48px slot — no need to decode full-res
                     errorBuilder: (_, __, ___) => Container(
                         color: AppInk.c600,
                         child: const Icon(Icons.music_note_rounded,

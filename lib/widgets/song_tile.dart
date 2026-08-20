@@ -98,6 +98,7 @@ class _Art extends StatelessWidget {
         height: 44,
         child: Image.network(url,
             fit: BoxFit.cover,
+            cacheWidth: 132, // decode ~slot size, not the full-res thumbnail
             errorBuilder: (_, __, ___) => Container(
                 color: AppInk.c600,
                 child: const Icon(Icons.music_note_rounded,
