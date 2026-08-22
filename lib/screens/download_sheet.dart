@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../main.dart';
 import '../models/track.dart';
 import '../nav.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 
-/// The whole download journey from a tap: pick a format, watch progress, then
-/// the share sheet to save the file(s). One call, used by the player and the
-/// multi-select bars.
+/// The whole download journey from a tap: pick a format, then a live list of
+/// every song being downloaded — each cancellable on its own, plus Cancel all —
+/// and finally the share sheet to save the finished files.
+///
+/// It does NOT block the screen: the run happens in the background (on the
+/// controller), the list is a dismissible sheet, and closing it leaves a banner
+/// that reopens the list or cancels everything.
 Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   if (tracks.isEmpty) return;
   if (tappedTwice('download')) return; // ignore a double-tap on the download button
@@ -24,78 +29,254 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   final video = await _pickFormat(context, tracks.length);
   if (video == null || !context.mounted) return;
 
-  final progress = ValueNotifier<String>('Preparing…');
-  // Flipped by the banner's Cancel button; downloadSongs polls it and stops.
-  final cancelled = ValueNotifier<bool>(false);
+  final mgr = DownloadManager(tracks, video: video);
+  // Start the run in the background — it keeps going whether or not the sheet
+  // (or the banner) is on screen.
+  final run = c.runDownloads(mgr);
 
-  // A NON-BLOCKING banner instead of a modal dialog: the download runs in the
-  // background and the app stays fully usable — you can keep browsing or
-  // playing while it works. Cancel is right there on the banner.
-  messenger.showMaterialBanner(MaterialBanner(
-    backgroundColor: AppInk.c800,
-    content: ValueListenableBuilder<String>(
-      valueListenable: progress,
-      builder: (_, text, __) => Row(
-        children: [
+  // Show the live list. Dismissible: the run continues if it's swiped away.
+  if (context.mounted) await _showList(context, mgr);
+
+  // Closed early while still working → a banner to reopen the list or stop.
+  if (mgr.active) {
+    messenger.showMaterialBanner(MaterialBanner(
+      backgroundColor: AppInk.c800,
+      content: AnimatedBuilder(
+        animation: mgr,
+        builder: (_, __) => Row(children: [
           const SizedBox(
               width: 16,
               height: 16,
               child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
           const SizedBox(width: 14),
-          Expanded(child: Text(text, style: const TextStyle(color: Cream.c200, fontSize: 13.5))),
-        ],
+          Expanded(
+            child: Text('Downloading ${mgr.doneCount}/${mgr.items.length}…',
+                style: const TextStyle(color: Cream.c200, fontSize: 13.5)),
+          ),
+        ]),
       ),
-    ),
-    actions: [
-      ValueListenableBuilder<bool>(
-        valueListenable: cancelled,
-        builder: (_, isCancelling, __) => TextButton(
-          onPressed: isCancelling ? null : () => cancelled.value = true,
-          child: Text(isCancelling ? 'Cancelling…' : 'Cancel',
-              style: TextStyle(color: isCancelling ? Cream.c600 : Cream.c200)),
+      actions: [
+        TextButton(
+          onPressed: () {
+            messenger.hideCurrentMaterialBanner();
+            final ctx = navigatorKey.currentContext;
+            if (ctx != null) _showList(ctx, mgr);
+          },
+          child: const Text('View', style: TextStyle(color: Cream.c200)),
+        ),
+        TextButton(
+          onPressed: mgr.cancelAll,
+          child: const Text('Cancel all', style: TextStyle(color: Cream.c200)),
+        ),
+      ],
+    ));
+  }
+
+  // Wait for the run to finish, then clear the banner, offer the files, report.
+  await run;
+  messenger.hideCurrentMaterialBanner();
+  await _share(mgr); // no-op if the sheet's Save already shared them
+  messenger.showSnackBar(SnackBar(content: Text(_resultMessage(mgr))));
+}
+
+/// Hands the finished files to the system share sheet, once. Safe to call from
+/// both the sheet's Save button and the flow's completion — [DownloadManager.shared]
+/// dedupes.
+Future<void> _share(DownloadManager mgr) async {
+  if (mgr.shared) return;
+  final paths = mgr.donePaths;
+  if (paths.isEmpty) return;
+  mgr.shared = true;
+  await SharePlus.instance.share(ShareParams(files: paths.map((p) => XFile(p)).toList()));
+}
+
+String _resultMessage(DownloadManager mgr) {
+  final done = mgr.doneCount;
+  final failed = mgr.items.where((i) => i.status == DlStatus.failed).length;
+  if (done == 0) {
+    return mgr.cancelledAll ? 'Download cancelled.' : 'Could not download that. Try again.';
+  }
+  if (failed == 0) return done == 1 ? 'Saved.' : '$done songs saved.';
+  return '$done saved, $failed could not be downloaded.';
+}
+
+Future<void> _showList(BuildContext context, DownloadManager mgr) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (_) => _DownloadsSheet(mgr),
+  );
+}
+
+/// The live list of songs being downloaded — each with its status, a per-song
+/// cancel (when there is more than one), Cancel all, and Save when finished.
+class _DownloadsSheet extends StatelessWidget {
+  const _DownloadsSheet(this.mgr);
+  final DownloadManager mgr;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        minChildSize: 0.35,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (context, scroll) => Container(
+          decoration: const BoxDecoration(
+            color: AppInk.c800,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: AnimatedBuilder(
+            animation: mgr,
+            builder: (context, _) {
+              final many = mgr.items.length > 1;
+              return Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Downloading',
+                                  style: TextStyle(
+                                      color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
+                              Text('${mgr.doneCount} of ${mgr.items.length} done',
+                                  style: const TextStyle(color: Cream.c400, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        if (mgr.active)
+                          TextButton(
+                            onPressed: mgr.cancelAll,
+                            child: const Text('Cancel all',
+                                style: TextStyle(color: Cream.c200)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: scroll,
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      itemCount: mgr.items.length,
+                      itemBuilder: (_, i) => _Row(mgr: mgr, item: mgr.items[i], showCancel: many),
+                    ),
+                  ),
+                  if (!mgr.active && mgr.doneCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Cream.c50,
+                            foregroundColor: AppInk.c900,
+                            shape:
+                                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: const Icon(Icons.save_alt_rounded, size: 18),
+                          label: Text(mgr.doneCount == 1
+                              ? 'Save file'
+                              : 'Save ${mgr.doneCount} files'),
+                          onPressed: () => _share(mgr),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
-    ],
-  ));
-
-  final result = await c.downloadSongs(
-    tracks,
-    video: video,
-    cancelled: () => cancelled.value,
-    progress: (done, total) => progress.value = cancelled.value
-        ? 'Cancelling…'
-        : total <= 1
-            ? 'Downloading…'
-            : 'Downloading $done of $total…',
-  );
-
-  messenger.hideCurrentMaterialBanner();
-  progress.dispose();
-  cancelled.dispose();
-
-  if (result.offline) {
-    messenger.showSnackBar(const SnackBar(
-        content: Text("You're offline — connect to download.")));
-    return;
+    );
   }
-  // Share whatever completed before a cancel, but do not badger with a failure
-  // message — the user asked to stop.
-  if (result.paths.isNotEmpty) {
-    await SharePlus.instance.share(
-        ShareParams(files: result.paths.map((p) => XFile(p)).toList()));
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.mgr, required this.item, required this.showCancel});
+  final DownloadManager mgr;
+  final DlItem item;
+  final bool showCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = item.status == DlStatus.queued || item.status == DlStatus.downloading;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      leading: _StatusIcon(item),
+      title: Text(item.track.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Cream.c50, fontSize: 14)),
+      subtitle: Text(_label(item),
+          style: const TextStyle(color: Cream.c400, fontSize: 12)),
+      // Cancel just this one — only while it can still be stopped, and only when
+      // the run has more than one song (a single one uses Cancel all).
+      trailing: (showCancel && active)
+          ? IconButton(
+              tooltip: 'Cancel this song',
+              icon: const Icon(Icons.close_rounded, color: Cream.c400, size: 20),
+              onPressed: () => mgr.cancelOne(item),
+            )
+          : null,
+    );
   }
-  final msg = result.cancelled
-      ? (result.ok == 0
-          ? 'Download cancelled.'
-          : 'Cancelled — ${result.ok} already saved.')
-      : result.ok == 0
-          ? 'Could not download that. Try again.'
-          : result.failed == 0
-              ? (result.ok == 1
-                  ? 'Ready — choose where to save it.'
-                  : '${result.ok} songs ready — choose where to save them.')
-              : '${result.ok} ready, ${result.failed} could not be downloaded.';
-  messenger.showSnackBar(SnackBar(content: Text(msg)));
+
+  static String _label(DlItem i) {
+    switch (i.status) {
+      case DlStatus.queued:
+        return 'Waiting…';
+      case DlStatus.downloading:
+        return i.progress > 0 ? 'Downloading… ${(i.progress * 100).round()}%' : 'Downloading…';
+      case DlStatus.done:
+        return 'Ready';
+      case DlStatus.failed:
+        return 'Could not download';
+      case DlStatus.cancelled:
+        return 'Cancelled';
+    }
+  }
+}
+
+class _StatusIcon extends StatelessWidget {
+  const _StatusIcon(this.item);
+  final DlItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (item.status) {
+      case DlStatus.downloading:
+        return SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Gold.c400,
+            value: item.progress > 0 ? item.progress : null,
+          ),
+        );
+      case DlStatus.done:
+        return const Icon(Icons.check_circle_rounded, color: Gold.c400, size: 22);
+      case DlStatus.failed:
+        return const Icon(Icons.error_outline_rounded, color: Cream.c600, size: 22);
+      case DlStatus.cancelled:
+        return const Icon(Icons.block_rounded, color: Cream.c600, size: 22);
+      case DlStatus.queued:
+        return const Icon(Icons.schedule_rounded, color: Cream.c600, size: 22);
+    }
+  }
 }
 
 /// Returns true for video (.mp4), false for audio (.m4a), null if cancelled.

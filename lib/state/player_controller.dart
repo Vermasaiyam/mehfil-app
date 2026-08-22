@@ -714,42 +714,68 @@ class PlayerController extends ChangeNotifier {
 
   // ── downloads ──────────────────────────────────────────────────────────────
 
-  /// Download songs as audio (.m4a) or muxed video (.mp4) to on-device files.
-  /// Returns their paths so the caller can hand them to the share sheet (where
-  /// the listener saves them to Files / Downloads). [progress] reports
-  /// (completed, total) as it goes.
-  Future<DownloadResult> downloadSongs(List<Track> list,
-      {required bool video,
-      void Function(int done, int total)? progress,
-      bool Function()? cancelled}) async {
-    if (list.isEmpty) return const DownloadResult([], 0);
-    if (!online) return const DownloadResult([], 0, offline: true);
-    final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
-    await dir.create(recursive: true);
-    final paths = <String>[];
-    var failed = 0;
-    for (var i = 0; i < list.length; i++) {
-      // Stop cleanly between songs the moment the user cancels.
-      if (cancelled?.call() ?? false) {
-        return DownloadResult(paths, failed, cancelled: true);
+  /// The download in progress, so its sheet can be reopened from the banner and
+  /// it survives the sheet being dismissed. Null when nothing is downloading.
+  DownloadManager? downloads;
+
+  /// Runs every item in [mgr] to an on-device file, one at a time, updating each
+  /// item's status/progress as it goes so any watching UI stays live. Honours
+  /// per-item and cancel-all flags, and never hangs (the resolver bounds each
+  /// step). Offline marks everything failed rather than pretending to try.
+  Future<void> runDownloads(DownloadManager mgr) async {
+    downloads = mgr;
+    notifyListeners();
+    try {
+      if (!online) {
+        for (final it in mgr.items) {
+          it.status = DlStatus.failed;
+        }
+        mgr.notify();
+        return;
       }
-      progress?.call(i, list.length);
-      final t = list[i];
-      // Matching a title to a video can also hang on a bad network — bound it.
-      final id = t.videoId ??
-          await _resolver
-              .ensureVideoId(t)
-              .timeout(const Duration(seconds: 20), onTimeout: () => null);
-      if (id == null) {
-        failed++;
-        continue;
+      final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
+      await dir.create(recursive: true);
+      for (final it in mgr.items) {
+        if (mgr.cancelledAll) break;
+        if (it.cancel) {
+          it.status = DlStatus.cancelled;
+          mgr.notify();
+          continue;
+        }
+        it.status = DlStatus.downloading;
+        it.progress = 0;
+        mgr.notify();
+        // Matching a title to a video can hang on a bad network — bound it.
+        final id = it.track.videoId ??
+            await _resolver
+                .ensureVideoId(it.track)
+                .timeout(const Duration(seconds: 20), onTimeout: () => null);
+        if (id == null) {
+          it.status = DlStatus.failed;
+          mgr.notify();
+          continue;
+        }
+        final file =
+            File('${dir.path}/${_safeName(it.track.title)}.${mgr.video ? 'mp4' : 'm4a'}');
+        final ok = await _resolver.downloadTo(id, file,
+            video: mgr.video,
+            cancelled: () => it.cancel || mgr.cancelledAll,
+            onProgress: (p) {
+              it.progress = p;
+              mgr.notify();
+            });
+        if (ok) {
+          it.status = DlStatus.done;
+          it.path = file.path;
+        } else {
+          it.status = (it.cancel || mgr.cancelledAll) ? DlStatus.cancelled : DlStatus.failed;
+        }
+        mgr.notify();
       }
-      final file = File('${dir.path}/${_safeName(t.title)}.${video ? 'mp4' : 'm4a'}');
-      final ok = await _resolver.downloadTo(id, file, video: video, cancelled: cancelled);
-      ok ? paths.add(file.path) : failed++;
+    } finally {
+      downloads = null;
+      notifyListeners();
     }
-    progress?.call(list.length, list.length);
-    return DownloadResult(paths, failed);
   }
 
   static String _safeName(String s) {
@@ -862,12 +888,55 @@ class AddException implements Exception {
 }
 
 /// The tally from a download batch — the saved file paths and how many failed.
-class DownloadResult {
-  const DownloadResult(this.paths, this.failed,
-      {this.offline = false, this.cancelled = false});
-  final List<String> paths;
-  final int failed;
-  final bool offline;
-  final bool cancelled;
-  int get ok => paths.length;
+/// One song in a download run, with its live status and progress.
+enum DlStatus { queued, downloading, done, failed, cancelled }
+
+class DlItem {
+  DlItem(this.track);
+  final Track track;
+  DlStatus status = DlStatus.queued;
+  double progress = 0; // 0..1 while downloading
+  bool cancel = false; // skip just this one
+  String? path; // set when done
+}
+
+/// A background download run the UI can watch and control. Held on the
+/// controller so its sheet can be reopened and it survives the sheet closing.
+class DownloadManager extends ChangeNotifier {
+  DownloadManager(List<Track> tracks, {required this.video})
+      : items = tracks.map(DlItem.new).toList();
+  final List<DlItem> items;
+  final bool video;
+  bool _cancelAll = false;
+  /// Set once the finished files have been handed to the share sheet, so the
+  /// sheet's Save button and the flow's completion don't share them twice.
+  bool shared = false;
+
+  bool get cancelledAll => _cancelAll;
+  bool get active =>
+      items.any((i) => i.status == DlStatus.queued || i.status == DlStatus.downloading);
+  int get doneCount => items.where((i) => i.status == DlStatus.done).length;
+  List<String> get donePaths =>
+      items.where((i) => i.status == DlStatus.done && i.path != null).map((i) => i.path!).toList();
+
+  /// Skip a single song. Only meaningful while it is queued or downloading.
+  void cancelOne(DlItem it) {
+    if (it.status == DlStatus.done || it.status == DlStatus.failed) return;
+    it.cancel = true;
+    if (it.status == DlStatus.queued) it.status = DlStatus.cancelled;
+    notifyListeners();
+  }
+
+  /// Stop everything still to come (and the one in flight).
+  void cancelAll() {
+    _cancelAll = true;
+    for (final i in items) {
+      if (i.status == DlStatus.downloading) i.cancel = true;
+      if (i.status == DlStatus.queued) i.status = DlStatus.cancelled;
+    }
+    notifyListeners();
+  }
+
+  /// Let the controller push a status/progress change out to listeners.
+  void notify() => notifyListeners();
 }
