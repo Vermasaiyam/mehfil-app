@@ -118,21 +118,23 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _exit() async {
     if (_exiting) return;
     _exiting = true;
+    final c = _c; // capture before pop — context is unsafe once we're gone
     final pos = _video?.value.position ?? audioHandler.player.position;
     final wasPlaying = _video?.value.isPlaying ?? _resumePlaying;
     _trackSub?.cancel();
     _video?.removeListener(_onTick);
+    // Leave FIRST — cleanup and the audio hand-off must never trap the user on
+    // this screen (a stuck seek/play would otherwise freeze the top bar). The
+    // State's dispose() tears down the video controller.
+    if (mounted) Navigator.of(context).pop();
+    // Hand the sound back to the audio engine at the video's position, in the
+    // background and time-boxed so a slow/stale source can't hang the exit.
     try {
-      await _video?.dispose();
-      _video = null;
       await _restoreOrientation();
-      // Hand the sound back to the audio engine at the video's position.
-      await _c.exitVideoMode(pos, play: wasPlaying);
-    } catch (_) {
-      // Cleanup must never trap us on this screen — leave regardless.
-    } finally {
-      if (mounted) Navigator.of(context).pop();
-    }
+      await c
+          .exitVideoMode(pos, play: wasPlaying)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {/* videoMode is already cleared; resuming exactly matters less */}
   }
 
   Future<void> _toggleFullscreen() async {
