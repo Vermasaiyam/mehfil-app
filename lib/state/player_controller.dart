@@ -386,6 +386,17 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stop and clear the whole queue — swiping the mini player away. The bar
+  /// disappears, the now-playing highlight clears everywhere, and the session is
+  /// forgotten so nothing resumes on next launch.
+  Future<void> clearQueue() async {
+    await handler.clearQueue();
+    _sourceInput = null;
+    _listTitle = '';
+    await _session.clear();
+    notifyListeners();
+  }
+
   /// Play one song from inside a saved list, keeping the rest as the queue.
   Future<void> playFromSaved(SavedList entry, int index) =>
       openSaved(entry, startIndex: index);

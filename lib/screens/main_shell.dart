@@ -722,6 +722,11 @@ class MiniBar extends StatelessWidget {
     final track = controller.current;
     return GestureDetector(
       onTap: () => pushOnce(context, PlayerScreen.route()),
+      // Fling the bar sideways to stop and clear — it disappears and the
+      // now-playing highlight clears across the home and library.
+      onHorizontalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0).abs() > 250) controller.clearQueue();
+      },
       child: GlassPanel(
         radius: 16,
         strong: true,

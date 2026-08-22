@@ -508,6 +508,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     await super.stop();
   }
 
+  /// Stop and empty the queue entirely — used when the listener swipes the mini
+  /// player away. Clears the notification and the current item, and bumps the
+  /// load token so any in-flight resolve is discarded.
+  Future<void> clearQueue() async {
+    _loadToken++;
+    await stop();
+    _queue.clear();
+    _index = 0;
+    _publishQueue();
+    mediaItem.add(null);
+  }
+
   /// Swiping the app out of the recents list stops playback and clears the
   /// notification — "remove from history = music stops", like most players.
   /// (Background playback still works while the app is merely backgrounded;
