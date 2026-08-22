@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart';
 
@@ -52,7 +53,7 @@ class JioSaavnService {
       // Score candidates so a cover/remix/same-titled different song doesn't win
       // just for ranking first — the wrong-song bug. Falls back to the first
       // playable hit only when nothing scores.
-      final song = _pickBest(results, wantTitle, artist);
+      final song = pickBest(results, wantTitle, artist);
       final info = song?['more_info'];
       final enc = info is Map ? info['encrypted_media_url'] as String? : null;
       if (song == null || enc == null) {
@@ -71,14 +72,25 @@ class JioSaavnService {
     }
   }
 
+  /// Titles that mean "a different recording of this song". Matched as plain
+  /// substrings against the normalised title, so 'mix' also covers 'Club Mix'
+  /// and 'Techno Mix'. Kept in step with the website's VARIANTS list.
+  static const _variants = [
+    'remix', 'mix', 'lofi', 'lo fi', 'cover', 'karaoke', 'instrumental', 'live', 'reverb',
+    'slowed', 'sped up', 'mashup', '8d', 'chipmunk', 'unplugged', 'acoustic', 'reprise',
+    'recreated', 'revisited', 'version', 'jhankar', 'snippet', 'teaser', 'duet',
+  ];
+
+  /// Below this, a hit is a teaser or an interlude rather than the track.
+  static const _snippetSeconds = 90;
+
   /// Choose the result best matching [wantTitle] (+ [artist]); null-safe. Mirrors
   /// the website's scorer (lib/saavnMatch.ts).
-  Map<String, dynamic>? _pickBest(List results, String wantTitle, String? artist) {
+  @visibleForTesting
+  Map<String, dynamic>? pickBest(List results, String wantTitle, String? artist) {
     final wt = _norm(wantTitle);
     final wtTokens = wt.split(' ').where((s) => s.isNotEmpty).toSet();
     final wa = artist != null ? _norm(artist) : '';
-    const junk = ['remix', 'lofi', 'lo fi', 'cover', 'karaoke', 'instrumental',
-      'live', 'reverb', 'slowed', 'sped up', 'mashup', '8d', 'chipmunk'];
 
     Map<String, dynamic>? best;
     var bestScore = double.negativeInfinity;
@@ -113,9 +125,22 @@ class JioSaavnService {
         if (wa.split(' ').any((t) => t.length > 2 && ra.contains(t))) score += 5;
       }
 
-      for (final j in junk) {
+      // Load-bearing, not decoration: a variant's title is SHORTER than the
+      // real thing's ("Tere Vaaste - Unplugged" against "Tere Vaaste (From
+      // \"Zara Hatke Zara Bachke\")"), so it wins the substring bonus the full
+      // official title is too long to qualify for. Without a penalty here the
+      // variant beats the song, and an import plays a 55-second unplugged cut
+      // of a three-minute track.
+      for (final j in _variants) {
         if (rt.contains(j) && !wt.contains(j)) score -= 4;
       }
+
+      // A snippet is not the song. JioSaavn carries genuine sub-minute cuts and
+      // reports their length truthfully, which catches the ones whose titles do
+      // not say what they are. A penalty rather than a filter, so a genuinely
+      // short album interlude still wins when nothing else matches.
+      final seconds = double.tryParse('${info['duration'] ?? 0}') ?? 0;
+      if (seconds > 0 && seconds < _snippetSeconds) score -= 5;
 
       if (score > bestScore) {
         bestScore = score;
