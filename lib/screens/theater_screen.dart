@@ -90,6 +90,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
       await v.seekTo(at);
       await v.play();
+      // Honour the speed the listener chose in the player — the video ignored
+      // it before, playing at 1x however fast the audio was set to go.
+      await v.setPlaybackSpeed(_c.speed);
       v.addListener(_onTick);
       setState(() {
         _video = v;
