@@ -10,6 +10,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
+import '../widgets/seek_overlay.dart';
 import 'download_sheet.dart';
 import 'lyrics_sheet.dart';
 import 'queue_sheet.dart';
@@ -20,6 +21,15 @@ import 'theater_screen.dart';
 /// This is the room lit up; the website never had a screen this focused.
 class PlayerScreen extends StatelessWidget {
   const PlayerScreen({super.key});
+
+  /// Seek by a signed [delta] from the current position, clamped to the track.
+  static void _seekBy(PlayerController c, Duration delta) {
+    final dur = audioHandler.player.duration;
+    var target = audioHandler.player.position + delta;
+    if (target < Duration.zero) target = Duration.zero;
+    if (dur != null && target > dur) target = dur;
+    c.seek(target);
+  }
 
   static Route<void> route() => PageRouteBuilder(
         settings: const RouteSettings(name: 'player'),
@@ -59,7 +69,16 @@ class PlayerScreen extends StatelessWidget {
                       child: LayoutBuilder(
                         builder: (context, box) {
                           final side = box.maxWidth.clamp(0, 360).toDouble();
-                          return Artwork(track: track, size: side);
+                          // Double-tap the artwork to seek, YouTube-style: left
+                          // rewinds, right fast-forwards (10s), clamped to the
+                          // track. A single tap does nothing here.
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: DoubleTapSeek(
+                              onSeek: (delta) => _seekBy(c, delta),
+                              child: Artwork(track: track, size: side),
+                            ),
+                          );
                         },
                       ),
                     ),

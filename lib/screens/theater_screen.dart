@@ -10,6 +10,7 @@ import '../main.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
+import '../widgets/seek_overlay.dart';
 
 /// Theater — the website's "Watch video". The same song, as video, playing in
 /// the app. Audio-only background is untouched: entering here pauses the audio
@@ -137,6 +138,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } catch (_) {/* videoMode is already cleared; resuming exactly matters less */}
   }
 
+  /// Seek the video by a signed [delta], clamped to its length. Drives the
+  /// double-tap-to-seek zones over the picture.
+  void _seekVideoBy(Duration delta) {
+    final v = _video;
+    if (v == null || !v.value.isInitialized) return;
+    var t = v.value.position + delta;
+    if (t < Duration.zero) t = Duration.zero;
+    if (t > v.value.duration) t = v.value.duration;
+    v.seekTo(t);
+  }
+
   Future<void> _toggleFullscreen() async {
     _fullscreen = !_fullscreen;
     if (_fullscreen) {
@@ -239,12 +251,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       );
     }
-    return GestureDetector(
-      onTap: _toggleFullscreen,
-      child: AspectRatio(
-        aspectRatio: v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+    return AspectRatio(
+      aspectRatio: v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        // Double-tap left/right to seek (10s); a single tap toggles fullscreen.
+        child: DoubleTapSeek(
+          onSeek: _seekVideoBy,
+          onTap: _toggleFullscreen,
           child: VideoPlayer(v),
         ),
       ),
@@ -252,14 +266,24 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _fullscreenView(VideoPlayerController? v) {
-    return GestureDetector(
-      onTap: _toggleFullscreen,
-      child: Container(
-        color: Colors.black,
-        alignment: Alignment.center,
-        child: v == null
-            ? const CircularProgressIndicator(color: Gold.c400)
-            : AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v)),
+    if (v == null) {
+      return GestureDetector(
+        onTap: _toggleFullscreen,
+        child: Container(
+          color: Colors.black,
+          alignment: Alignment.center,
+          child: const CircularProgressIndicator(color: Gold.c400),
+        ),
+      );
+    }
+    return Container(
+      color: Colors.black,
+      alignment: Alignment.center,
+      // Double-tap left/right to seek (10s); a single tap toggles fullscreen.
+      child: DoubleTapSeek(
+        onSeek: _seekVideoBy,
+        onTap: _toggleFullscreen,
+        child: AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v)),
       ),
     );
   }
