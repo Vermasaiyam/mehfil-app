@@ -60,6 +60,7 @@ class Resolver {
   /// The stream manifest for [videoId] from the first client that serves one.
   /// Null if every client failed (a real block/takedown, not just a stale one).
   Future<StreamManifest?> _manifest(String videoId) async {
+    rateLimited = false;
     for (var i = 0; i < _clientChain.length; i++) {
       final idx = (_preferred + i) % _clientChain.length;
       final (name, clients, _) = _clientChain[idx];
@@ -77,6 +78,7 @@ class Resolver {
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
         if (_isRateLimit(e)) {
+          rateLimited = true;
           mlog('resolve', 'rate-limited — stop trying other clients id=$videoId');
           break;
         }
@@ -85,6 +87,11 @@ class Resolver {
     mlog('resolve', 'no client could load id=$videoId → skip');
     return null;
   }
+
+  /// True when the most recent resolve failed because YouTube is rate-limiting
+  /// this IP. The handler reads it to STOP advancing the queue (each skip is
+  /// another request that keeps the limit alive) and pause instead.
+  bool rateLimited = false;
 
   /// YouTube throttling this IP for too many requests. It's per-IP, so once one
   /// client hits it every other client will too — no point trying the rest.
@@ -108,6 +115,7 @@ class Resolver {
   /// client when every stream from the first one failed to play.
   Future<List<({String url, Map<String, String> headers, String client})>>
       audioCandidates(String videoId, {Set<String> skip = const {}}) async {
+    rateLimited = false;
     final out = <({String url, Map<String, String> headers, String client})>[];
 
     // Backend server-side stream first, if configured. It extracts on the
@@ -143,6 +151,7 @@ class Resolver {
         // A rate-limit is per-IP, not per-client — every other client will hit
         // the same wall. Stop hammering (which only deepens the limit) and bail.
         if (_isRateLimit(e)) {
+          rateLimited = true;
           mlog('resolve', 'rate-limited — stop trying other clients id=$videoId');
           break;
         }

@@ -85,6 +85,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// can say so once rather than silently skipping everything.
   void Function()? onOfflineMiss;
 
+  /// Raised when playback stopped because YouTube is rate-limiting this IP, so
+  /// the UI can tell the user to wait/retry rather than showing a silent stall.
+  void Function()? onRateLimited;
+
   /// Called when a list plays to its end with repeat off — the controller uses
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
@@ -350,10 +354,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       //    the player's doesn't) and play the local file. Slower to start, but
       //    it actually plays — and caches the song for instant replay next time.
       if (await _playViaDownload(videoId, track, token)) return;
-      if (token == _loadToken) {
-        mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
-        _skipUnplayable(track);
+      if (token != _loadToken) return;
+      // Rate-limited by YouTube: skipping to the next track just fires another
+      // request that keeps the limit alive, storming the whole queue in seconds.
+      // Stop and pause instead — the user can retry once the limit clears.
+      if (_resolver.rateLimited) {
+        mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
+        await _player.pause();
+        onRateLimited?.call();
+        return;
       }
+      mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
+      _skipUnplayable(track);
     } finally {
       if (token == _loadToken) _loading = false;
     }

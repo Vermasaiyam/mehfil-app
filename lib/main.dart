@@ -44,6 +44,17 @@ void _offlineMissNote() {
       content: Text("That one isn't saved for offline yet — skipping to one that is.")));
 }
 
+/// A throttled note when YouTube is rate-limiting this network.
+DateTime _lastRateLimitNote = DateTime.fromMillisecondsSinceEpoch(0);
+void _rateLimitedNote() {
+  final now = DateTime.now();
+  if (now.difference(_lastRateLimitNote).inSeconds < 8) return;
+  _lastRateLimitNote = now;
+  scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+      content: Text('YouTube is busy on this network right now. Wait a minute and tap play again.'),
+      duration: Duration(seconds: 5)));
+}
+
 
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
@@ -106,6 +117,7 @@ Future<void> main() async {
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;
     audioHandler.onOfflineMiss = _offlineMissNote;
+    audioHandler.onRateLimited = _rateLimitedNote;
 
     // Keep the home-screen widget in step with what's playing (de-duped inside).
     final homeWidget = HomeWidgetService();
