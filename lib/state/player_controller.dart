@@ -135,7 +135,9 @@ class PlayerController extends ChangeNotifier {
   /// True when the input is a link/id we open directly; false for a plain search
   /// term (which should offer a choice of results instead).
   bool looksLikeLink(String input) {
-    final t = input.trim();
+    // Unwrap a Mehfil share link first, so one of our own links is opened
+    // rather than searched for as if it were a song title.
+    final t = _unwrapSelfLink(input.trim()) ?? input.trim();
     return _isImportLink(t) ||
         _mixParams(t) != null ||
         _playlistId(t) != null ||
@@ -220,7 +222,10 @@ class PlayerController extends ChangeNotifier {
   /// Turns any input (import link / YouTube playlist / video / plain search)
   /// into a queue + a title. Shared by [open] and [addToQueue].
   Future<({List<Track> tracks, String title, String? error})> _resolveInput(
-      String text) async {
+      String input) async {
+    // A Mehfil share link (…/?im=… or …/?list=…) is unwrapped to the source it
+    // carries, so pasting one of our own links opens what it points to.
+    final text = _unwrapSelfLink(input) ?? input;
     try {
       if (_isImportLink(text)) {
         final list = await _api.import(text);
@@ -801,6 +806,34 @@ class PlayerController extends ChangeNotifier {
     final m = _listRe.firstMatch(s);
     final id = m?.group(1);
     if (id != null && !id.startsWith('RD') && id != 'WL' && id != 'LL') return id;
+    return null;
+  }
+
+  /// A Mehfil share link → the source it wraps. We hand out …/?im=<source>
+  /// (and the old ?sp=), plus ?v=/?list= for YouTube. Pasting one used to fail
+  /// because the parsers saw our host, not the inner link. Returns null for a
+  /// genuine YouTube link (handled directly) or anything that isn't ours.
+  String? _unwrapSelfLink(String input) {
+    final uri = Uri.tryParse(input.trim());
+    if (uri == null || !uri.hasScheme) return null;
+    final q = uri.queryParameters;
+
+    final sp = q['sp'];
+    final im = q['im'] ?? (sp != null ? 'https://open.spotify.com/$sp' : null);
+    if (im != null && im.isNotEmpty) return im;
+
+    final host = uri.host.replaceFirst(RegExp(r'^www\.'), '');
+    if (RegExp(r'(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$')
+        .hasMatch(host)) {
+      return null;
+    }
+    final list = q['list'];
+    final v = q['v'];
+    if (list != null && v != null) {
+      return 'https://www.youtube.com/watch?v=$v&list=$list';
+    }
+    if (list != null) return 'https://www.youtube.com/playlist?list=$list';
+    if (v != null) return 'https://www.youtube.com/watch?v=$v';
     return null;
   }
 
