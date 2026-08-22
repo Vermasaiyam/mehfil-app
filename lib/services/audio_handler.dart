@@ -186,6 +186,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     }
     final file = await audioCache.fileFor(videoId);
     _setMediaItem(track, buffering: false);
+    // _loading stops the playbackEventStream listener from skipping this track
+    // if the cue errors (a cued source that fails is not an unplayable song —
+    // we just fall through to the download path, and cold start has no gesture
+    // to skip on anyway).
+    _loading = true;
     try {
       if (!online) {
         if (await audioCache.isCached(videoId) && await file.exists()) {
@@ -196,18 +201,47 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           return; // nothing cached to resume; the transport still works
         }
       } else {
-        final url = await _resolver.audioUrl(videoId);
-        if (token != _loadToken || url == null) {
-          mlog('restore', 'abort url (staleToken=${token != _loadToken} url=${url == null ? "null" : "ok"})');
+        var cued = false;
+        // Cached already? Cue from disk instantly.
+        if (await audioCache.isCached(videoId) && await file.exists()) {
+          await _player.setFilePath(file.path);
+          cued = true;
+          mlog('restore', 'cued from cache id=$videoId');
+        }
+        // Try a direct stream cue, unless we've learned the player can't.
+        if (!cued && _directStreamOk != false) {
+          final url = await _resolver.audioUrl(videoId);
+          if (token != _loadToken) return;
+          if (url != null) {
+            try {
+              await _player.setUrl(url, headers: _resolver.playbackHeaders);
+              cued = true;
+              _directStreamOk = true;
+              mlog('restore', 'cued via direct stream id=$videoId');
+            } catch (e) {
+              mlog('restore', 'direct cue failed id=$videoId: ${e.toString().split("\n").first} — download');
+              _directStreamOk = false;
+            }
+          }
+        }
+        // Fall back to fetching the bytes and cueing from the local file (no
+        // autoplay — cold start waits for the first Play tap).
+        if (!cued && await _playViaDownload(videoId, track, token, play: false)) {
+          cued = true;
+          mlog('restore', 'cued via download id=$videoId');
+        }
+        if (token != _loadToken) return;
+        if (!cued) {
+          mlog('restore', 'could not cue id=$videoId — left idle');
           return;
         }
-        await _player.setUrl(url, headers: _resolver.playbackHeaders); // direct stream — no local proxy
-        mlog('restore', 'cued (not playing) id=$videoId');
       }
       if (position > Duration.zero) await _player.seek(position);
     } catch (e) {
-      mlog('restore', 'FAILED id=$videoId error=$e — left cued');
+      mlog('restore', 'FAILED id=$videoId error=${e.toString().split("\n").first} — left cued');
       /* leave it cued; the transport still works */
+    } finally {
+      if (token == _loadToken) _loading = false;
     }
   }
 
@@ -324,9 +358,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     }
   }
 
-  /// Fetch a track's audio with youtube_explode into the cache and play the
-  /// local file. Returns true once playing (or superseded by a newer track).
-  Future<bool> _playViaDownload(String videoId, Track track, int token) async {
+  /// Fetch a track's audio with youtube_explode into the cache and cue the local
+  /// file (starting playback unless [play] is false, or Theater owns the sound).
+  /// Returns true once cued/playing (or superseded by a newer track).
+  Future<bool> _playViaDownload(String videoId, Track track, int token,
+      {bool play = true}) async {
     try {
       final file = await audioCache.fileFor(videoId);
       final have = await audioCache.isCached(videoId) && await file.exists();
@@ -341,8 +377,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
       if (token != _loadToken) return true; // superseded — stop, don't skip
       await _player.setFilePath(file.path);
-      if (!videoMode) await _player.play();
-      mlog('play', 'download-and-play playing id=$videoId '
+      if (play && !videoMode) await _player.play();
+      mlog('play', 'download-and-play ${play ? "playing" : "cued"} id=$videoId '
           'playing=${_player.playing} state=${_player.processingState.name}');
       return true;
     } catch (e) {
