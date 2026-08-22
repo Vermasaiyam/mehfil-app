@@ -111,6 +111,10 @@ Future<void> main() async {
         androidNotificationChannelName: 'Mehfil playback',
         androidNotificationOngoing: true,
         androidStopForegroundOnPause: true,
+        // Our own white mark. Without this, audio_service falls back to
+        // mipmap/ic_launcher — the leftover DEFAULT FLUTTER icon — and the
+        // media notification showed the Flutter logo.
+        androidNotificationIcon: 'drawable/ic_stat_mehfil',
       ),
     );
 
