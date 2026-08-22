@@ -312,21 +312,22 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
     }
 
-    // 2. Stream the googlevideo URL DIRECTLY through the player — instant, no
-    //    disk — UNLESS we've already learned it doesn't work on this device.
-    //    On some devices/networks the player's native HTTP is refused by
-    //    googlevideo ("Source error") even for AAC-LC, while youtube_explode's
-    //    Dart HTTP reaches it fine. When that's the case we skip straight to
-    //    the download path below so every track doesn't waste time failing here.
-    if (_directStreamOk != false) {
-      var candidates = await _resolver.audioCandidates(videoId);
-      if (token != _loadToken) return;
-      if (candidates.isNotEmpty) {
-        // Hand the player streams best-first; the first it actually plays wins.
-        // _loading tells the event-stream listener not to skip the track while
-        // we're still trying candidates.
-        _loading = true;
-        try {
+    // _loading tells the event-stream listener not to skip this track while
+    // we're still resolving it — a candidate's async "Source error" (or a stale
+    // one from a prior attempt) must not skip the song out from under the
+    // download path below. Held across BOTH steps 2 and 3.
+    _loading = true;
+    try {
+      // 2. Stream the googlevideo URL DIRECTLY through the player — instant, no
+      //    disk — UNLESS we've already learned it doesn't work on this device.
+      //    On some devices/networks the player's native HTTP is refused by
+      //    googlevideo ("Source error") even for AAC-LC, while youtube_explode's
+      //    Dart HTTP reaches it fine. Then we skip straight to download so every
+      //    track doesn't waste time failing here.
+      if (_directStreamOk != false) {
+        var candidates = await _resolver.audioCandidates(videoId);
+        if (token != _loadToken) return;
+        if (candidates.isNotEmpty) {
           if (await _tryCandidates(videoId, candidates, token)) {
             _directStreamOk = true;
             return;
@@ -337,24 +338,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
             _directStreamOk = true;
             return;
           }
-        } finally {
-          if (token == _loadToken) _loading = false;
         }
+        if (token != _loadToken) return;
+        if (_directStreamOk == null) {
+          mlog('play', 'direct streaming refused by player on this device — switching to download-and-play');
+        }
+        _directStreamOk = false;
       }
-      if (token != _loadToken) return;
-      if (_directStreamOk == null) {
-        mlog('play', 'direct streaming refused by player on this device — switching to download-and-play');
-      }
-      _directStreamOk = false;
-    }
 
-    // 3. Download the bytes with youtube_explode (its Dart HTTP works where the
-    //    player's doesn't) and play the local file. Slower to start, but it
-    //    actually plays — and caches the song for instant replay next time.
-    if (await _playViaDownload(videoId, track, token)) return;
-    if (token == _loadToken) {
-      mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
-      _skipUnplayable(track);
+      // 3. Download the bytes with youtube_explode (its Dart HTTP works where
+      //    the player's doesn't) and play the local file. Slower to start, but
+      //    it actually plays — and caches the song for instant replay next time.
+      if (await _playViaDownload(videoId, track, token)) return;
+      if (token == _loadToken) {
+        mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
+        _skipUnplayable(track);
+      }
+    } finally {
+      if (token == _loadToken) _loading = false;
     }
   }
 
@@ -376,6 +377,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         await audioCache.markCached(videoId);
       }
       if (token != _loadToken) return true; // superseded — stop, don't skip
+      final size = await file.exists() ? await file.length() : -1;
+      mlog('play', 'download-and-play: file ready id=$videoId bytes=$size — setFilePath');
       await _player.setFilePath(file.path);
       if (play && !videoMode) await _player.play();
       mlog('play', 'download-and-play ${play ? "playing" : "cued"} id=$videoId '
