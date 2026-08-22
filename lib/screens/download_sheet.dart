@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -26,13 +25,38 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   if (video == null || !context.mounted) return;
 
   final progress = ValueNotifier<String>('Preparing…');
-  // Flipped by the dialog's Cancel button; downloadSongs polls it and stops.
+  // Flipped by the banner's Cancel button; downloadSongs polls it and stops.
   final cancelled = ValueNotifier<bool>(false);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => _ProgressDialog(progress, cancelled),
-  );
+
+  // A NON-BLOCKING banner instead of a modal dialog: the download runs in the
+  // background and the app stays fully usable — you can keep browsing or
+  // playing while it works. Cancel is right there on the banner.
+  messenger.showMaterialBanner(MaterialBanner(
+    backgroundColor: AppInk.c800,
+    content: ValueListenableBuilder<String>(
+      valueListenable: progress,
+      builder: (_, text, __) => Row(
+        children: [
+          const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+          const SizedBox(width: 14),
+          Expanded(child: Text(text, style: const TextStyle(color: Cream.c200, fontSize: 13.5))),
+        ],
+      ),
+    ),
+    actions: [
+      ValueListenableBuilder<bool>(
+        valueListenable: cancelled,
+        builder: (_, isCancelling, __) => TextButton(
+          onPressed: isCancelling ? null : () => cancelled.value = true,
+          child: Text(isCancelling ? 'Cancelling…' : 'Cancel',
+              style: TextStyle(color: isCancelling ? Cream.c600 : Cream.c200)),
+        ),
+      ),
+    ],
+  ));
 
   final result = await c.downloadSongs(
     tracks,
@@ -45,7 +69,7 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
             : 'Downloading $done of $total…',
   );
 
-  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+  messenger.hideCurrentMaterialBanner();
   progress.dispose();
   cancelled.dispose();
 
@@ -165,58 +189,6 @@ class _FormatTile extends StatelessWidget {
               ),
             ),
             const Icon(Icons.download_rounded, color: Cream.c400, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ProgressDialog extends StatelessWidget {
-  const _ProgressDialog(this.label, this.cancelled);
-  final ValueListenable<String> label;
-  final ValueNotifier<bool> cancelled;
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: AppInk.c800,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 22, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
-                const SizedBox(width: 16),
-                Flexible(
-                  child: ValueListenableBuilder<String>(
-                    valueListenable: label,
-                    builder: (_, text, __) => Text(text,
-                        style: const TextStyle(color: Cream.c200, fontSize: 14)),
-                  ),
-                ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              // Stops the download — the loop and the current transfer both check
-              // this flag, so it takes effect within a moment even mid-transfer.
-              child: ValueListenableBuilder<bool>(
-                valueListenable: cancelled,
-                builder: (_, isCancelling, __) => TextButton(
-                  onPressed: isCancelling ? null : () => cancelled.value = true,
-                  child: Text(isCancelling ? 'Cancelling…' : 'Cancel',
-                      style: TextStyle(color: isCancelling ? Cream.c600 : Cream.c200)),
-                ),
-              ),
-            ),
           ],
         ),
       ),
