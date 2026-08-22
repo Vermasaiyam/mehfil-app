@@ -102,6 +102,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// so the playbackEventStream's async source-errors don't skip the song out
   /// from under the retry loop (see the listener in the constructor).
   bool _loading = false;
+  /// Whether the player can stream googlevideo URLs directly on this device:
+  /// null = not yet known, true = works, false = refused (use download-and-play
+  /// straight away). Learned once per session so we don't retry a dead path on
+  /// every track.
+  bool? _directStreamOk;
 
   // Default off, so a finished list rolls on into the next saved playlist
   // (all → loop this one · one → repeat the song) — the home-tab flow.
@@ -258,42 +263,91 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       return;
     }
 
-    // ── Online: stream the URL DIRECTLY (no local proxy) ──
-    // We used to wrap this in a LockCachingAudioSource to cache-while-playing,
-    // but that streams through just_audio's local http proxy on 127.0.0.1, which
-    // stalls behind the cleartext policy / ATS on release builds — the song sat
-    // at 0:00 forever. A direct URL plays instantly and reliably (offline is
-    // covered by the explicit Download action instead of auto-caching).
-    var candidates = await _resolver.audioCandidates(videoId);
-    if (token != _loadToken) {
-      mlog('play', 'stale token after url-resolve (now=$_loadToken) — abort $index');
-      return;
-    }
-    if (candidates.isEmpty) {
-      mlog('play', 'no candidates id=$videoId → skip "${track.title}"');
-      return _skipUnplayable(track);
+    // ── Online ──
+    _setMediaItem(track, buffering: false);
+
+    // 1. Instant replay if we already have the bytes on disk.
+    if (await audioCache.isCached(videoId) && await file.exists()) {
+      try {
+        await _player.setFilePath(file.path);
+        if (!videoMode) await _player.play();
+        mlog('play', 'played from cache id=$videoId');
+        return;
+      } catch (e) {
+        mlog('play', 'cache play failed id=$videoId: ${e.toString().split("\n").first} — re-fetch');
+      }
     }
 
-    _setMediaItem(track, buffering: false);
-    // Hand the player streams best-first; the first one it actually plays wins.
-    // A stream can resolve fine yet fail in the player (codec missing on this
-    // device/emulator, or a mid-load 403) — so we try the rest, then a fresh
-    // client, and only skip the song when nothing plays. _loading tells the
-    // event-stream listener not to skip the track while we're still trying.
-    _loading = true;
-    try {
-      if (await _tryCandidates(videoId, candidates, token)) return;
-      // Every stream from that client failed in the player — try another client.
-      final tried = {candidates.first.client};
-      candidates = await _resolver.audioCandidates(videoId, skip: tried);
+    // 2. Stream the googlevideo URL DIRECTLY through the player — instant, no
+    //    disk — UNLESS we've already learned it doesn't work on this device.
+    //    On some devices/networks the player's native HTTP is refused by
+    //    googlevideo ("Source error") even for AAC-LC, while youtube_explode's
+    //    Dart HTTP reaches it fine. When that's the case we skip straight to
+    //    the download path below so every track doesn't waste time failing here.
+    if (_directStreamOk != false) {
+      var candidates = await _resolver.audioCandidates(videoId);
       if (token != _loadToken) return;
-      if (candidates.isNotEmpty && await _tryCandidates(videoId, candidates, token)) return;
-      if (token == _loadToken) {
-        mlog('play', 'all candidates failed id=$videoId → skip "${track.title}"');
-        _skipUnplayable(track);
+      if (candidates.isNotEmpty) {
+        // Hand the player streams best-first; the first it actually plays wins.
+        // _loading tells the event-stream listener not to skip the track while
+        // we're still trying candidates.
+        _loading = true;
+        try {
+          if (await _tryCandidates(videoId, candidates, token)) {
+            _directStreamOk = true;
+            return;
+          }
+          final more = await _resolver.audioCandidates(videoId, skip: {candidates.first.client});
+          if (token != _loadToken) return;
+          if (more.isNotEmpty && await _tryCandidates(videoId, more, token)) {
+            _directStreamOk = true;
+            return;
+          }
+        } finally {
+          if (token == _loadToken) _loading = false;
+        }
       }
-    } finally {
-      if (token == _loadToken) _loading = false;
+      if (token != _loadToken) return;
+      if (_directStreamOk == null) {
+        mlog('play', 'direct streaming refused by player on this device — switching to download-and-play');
+      }
+      _directStreamOk = false;
+    }
+
+    // 3. Download the bytes with youtube_explode (its Dart HTTP works where the
+    //    player's doesn't) and play the local file. Slower to start, but it
+    //    actually plays — and caches the song for instant replay next time.
+    if (await _playViaDownload(videoId, track, token)) return;
+    if (token == _loadToken) {
+      mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
+      _skipUnplayable(track);
+    }
+  }
+
+  /// Fetch a track's audio with youtube_explode into the cache and play the
+  /// local file. Returns true once playing (or superseded by a newer track).
+  Future<bool> _playViaDownload(String videoId, Track track, int token) async {
+    try {
+      final file = await audioCache.fileFor(videoId);
+      final have = await audioCache.isCached(videoId) && await file.exists();
+      if (!have) {
+        mlog('play', 'download-and-play: fetching bytes id=$videoId');
+        final ok = await _resolver.downloadTo(videoId, file, video: false);
+        if (!ok) {
+          mlog('play', 'download-and-play FAILED to fetch id=$videoId');
+          return false;
+        }
+        await audioCache.markCached(videoId);
+      }
+      if (token != _loadToken) return true; // superseded — stop, don't skip
+      await _player.setFilePath(file.path);
+      if (!videoMode) await _player.play();
+      mlog('play', 'download-and-play playing id=$videoId '
+          'playing=${_player.playing} state=${_player.processingState.name}');
+      return true;
+    } catch (e) {
+      mlog('play', 'download-and-play error id=$videoId: ${e.toString().split("\n").first}');
+      return false;
     }
   }
 
