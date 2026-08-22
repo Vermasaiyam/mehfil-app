@@ -226,6 +226,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       ],
       child: MaterialApp(
         navigatorKey: navigatorKey,
+        navigatorObservers: [navTracker],
         scaffoldMessengerKey: scaffoldMessengerKey,
         title: 'Mehfil',
         debugShowCheckedModeBanner: false,

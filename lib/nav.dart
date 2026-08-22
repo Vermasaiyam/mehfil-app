@@ -3,21 +3,61 @@ import 'package:flutter/material.dart';
 DateTime? _lastPushAt;
 String? _lastPushName;
 
-/// Push [route] unless it's an accidental duplicate — a fast double-tap fires
-/// two pushes of the same screen before the first has settled, opening it
-/// twice. We ignore a second push of the same named route within a short
-/// window. Named routes only (an unnamed route is never debounced), so distinct
-/// screens are unaffected.
+/// The named routes currently in the stack, kept in step by [navTracker].
 ///
-/// ponytail: time+name debounce; "already on top" misses same-frame taps.
+/// This is what stops the stack growing without bound. Toggling audio → video →
+/// audio, or opening a new song while the player is already up, used to push a
+/// second (third, fourth…) copy of the same screen; the time debounce below
+/// only ever caught same-frame double-taps, not this. A screen already in the
+/// stack is now brought back to the front instead of stacked again.
+final Set<String> _liveRoutes = {};
+
+/// Register on `MaterialApp(navigatorObservers: [navTracker])` so [_liveRoutes]
+/// tracks pushes and pops from every source — buttons, deep links, system back.
+final NavigatorObserver navTracker = _NavTracker();
+
+class _NavTracker extends NavigatorObserver {
+  void _add(Route<dynamic>? r) {
+    final n = r?.settings.name;
+    if (n != null) _liveRoutes.add(n);
+  }
+
+  void _remove(Route<dynamic>? r) {
+    final n = r?.settings.name;
+    if (n != null) _liveRoutes.remove(n);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _add(route);
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _remove(route);
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _remove(route);
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _remove(oldRoute);
+    _add(newRoute);
+  }
+}
+
+/// Push [route] unless it would duplicate a screen. Two guards: a same-frame
+/// double-tap (the time window below), and a named screen already somewhere in
+/// the stack — that one is popped back to instead of pushed again, so the same
+/// screen can never appear twice and the stack cannot grow without bound.
+/// Named routes only; an unnamed route is always pushed.
 Future<T?> pushOnce<T>(BuildContext context, Route<T> route) {
-  if (_isDuplicate(route.settings.name)) return Future.value(null);
-  return Navigator.of(context).push(route);
+  return pushOnceNav(Navigator.of(context), route);
 }
 
 /// Same guard, driven off a [NavigatorState] (e.g. a global navigatorKey).
 Future<T?> pushOnceNav<T>(NavigatorState nav, Route<T> route) {
-  if (_isDuplicate(route.settings.name)) return Future.value(null);
+  final name = route.settings.name;
+  if (_isDuplicate(name)) return Future.value(null);
+  if (name != null && _liveRoutes.contains(name)) {
+    // Already open — bring it to the front rather than stack another copy.
+    nav.popUntil((r) => r.settings.name == name);
+    return Future.value(null);
+  }
   return nav.push(route);
 }
 
