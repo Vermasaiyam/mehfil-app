@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import '../models/track.dart';
 import 'audio_cache.dart';
 import 'debug_log.dart';
+import 'jiosaavn.dart';
 import 'resolver.dart';
 
 /// off → play to the end and stop · all → loop the list · one → repeat the song.
@@ -75,6 +76,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   final AudioPlayer _player = AudioPlayer();
   final Resolver _resolver = Resolver();
+  final JioSaavnService _jiosaavn = JioSaavnService();
   final AudioCache audioCache = AudioCache();
 
   /// Set by [main] from the connectivity service. Offline, playback only uses
@@ -183,66 +185,77 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     final online = isOnline();
     var videoId = track.videoId;
-    if (videoId == null && online) videoId = await _resolver.ensureVideoId(track);
-    if (token != _loadToken || videoId == null) {
-      mlog('restore', 'abort (staleToken=${token != _loadToken} videoId=$videoId)');
-      return;
-    }
-    final file = await audioCache.fileFor(videoId);
     _setMediaItem(track, buffering: false);
     // _loading stops the playbackEventStream listener from skipping this track
     // if the cue errors (a cued source that fails is not an unplayable song —
-    // we just fall through to the download path, and cold start has no gesture
-    // to skip on anyway).
+    // we just fall through, and cold start has no gesture to skip on anyway).
     _loading = true;
     try {
+      var cued = false;
+
+      // Offline: only a cached file (videoId-keyed) can resume.
       if (!online) {
-        if (await audioCache.isCached(videoId) && await file.exists()) {
-          await _player.setFilePath(file.path);
+        if (videoId != null &&
+            await audioCache.isCached(videoId) &&
+            await (await audioCache.fileFor(videoId)).exists()) {
+          await _player.setFilePath((await audioCache.fileFor(videoId)).path);
+          cued = true;
           mlog('restore', 'offline cued from cache id=$videoId');
         } else {
-          mlog('restore', 'offline, nothing cached id=$videoId — left idle');
-          return; // nothing cached to resume; the transport still works
+          mlog('restore', 'offline, nothing cached — left idle');
+          return; // transport still works; first Play does nothing until online
         }
       } else {
-        var cued = false;
-        // Cached already? Cue from disk instantly.
-        if (await audioCache.isCached(videoId) && await file.exists()) {
-          await _player.setFilePath(file.path);
+        // 1. Cached bytes on disk (needs videoId).
+        if (videoId != null &&
+            await audioCache.isCached(videoId) &&
+            await (await audioCache.fileFor(videoId)).exists()) {
+          await _player.setFilePath((await audioCache.fileFor(videoId)).path);
           cued = true;
           mlog('restore', 'cued from cache id=$videoId');
         }
-        // Try a direct stream cue, unless we've learned the player can't.
-        if (!cued && _directStreamOk != false) {
-          final url = await _resolver.audioUrl(videoId);
+        // 2. JioSaavn cue (primary; title only, no autoplay on cold start).
+        if (!cued && await _playViaJioSaavn(track, token, play: false)) {
           if (token != _loadToken) return;
-          if (url != null) {
-            try {
-              await _player.setUrl(url, headers: _resolver.playbackHeaders);
-              cued = true;
-              _directStreamOk = true;
-              mlog('restore', 'cued via direct stream id=$videoId');
-            } catch (e) {
-              mlog('restore', 'direct cue failed id=$videoId: ${e.toString().split("\n").first} — download');
-              _directStreamOk = false;
+          cued = true;
+          mlog('restore', 'cued via jiosaavn "${track.title}"');
+        }
+        // 3+4. YouTube fallback — need a videoId (search by name if missing).
+        if (!cued) {
+          if (videoId == null) {
+            videoId = await _resolver.ensureVideoId(track);
+            if (token != _loadToken) return;
+          }
+          if (videoId != null && _directStreamOk != false) {
+            final url = await _resolver.audioUrl(videoId);
+            if (token != _loadToken) return;
+            if (url != null) {
+              try {
+                await _player.setUrl(url, headers: _resolver.playbackHeaders);
+                cued = true;
+                _directStreamOk = true;
+                mlog('restore', 'cued via direct stream id=$videoId');
+              } catch (e) {
+                mlog('restore', 'direct cue failed id=$videoId: ${e.toString().split("\n").first} — download');
+                _directStreamOk = false;
+              }
             }
           }
+          if (!cued && videoId != null &&
+              await _playViaDownload(videoId, track, token, play: false)) {
+            cued = true;
+            mlog('restore', 'cued via download id=$videoId');
+          }
         }
-        // Fall back to fetching the bytes and cueing from the local file (no
-        // autoplay — cold start waits for the first Play tap).
-        if (!cued && await _playViaDownload(videoId, track, token, play: false)) {
-          cued = true;
-          mlog('restore', 'cued via download id=$videoId');
-        }
-        if (token != _loadToken) return;
-        if (!cued) {
-          mlog('restore', 'could not cue id=$videoId — left idle');
-          return;
-        }
+      }
+      if (token != _loadToken) return;
+      if (!cued) {
+        mlog('restore', 'could not cue "${track.title}" — left idle');
+        return;
       }
       if (position > Duration.zero) await _player.seek(position);
     } catch (e) {
-      mlog('restore', 'FAILED id=$videoId error=${e.toString().split("\n").first} — left cued');
+      mlog('restore', 'FAILED "${track.title}" error=${e.toString().split("\n").first} — left cued');
       /* leave it cued; the transport still works */
     } finally {
       if (token == _loadToken) _loading = false;
@@ -262,26 +275,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _setMediaItem(track, buffering: true);
 
     final online = isOnline();
-    // A videoId is needed. Matching an imported song needs a search (network),
-    // so offline we can only use one we already know.
     var videoId = track.videoId;
-    if (videoId == null && online) {
-      mlog('play', 'no videoId — searching by name "${track.searchQuery}"');
-      videoId = await _resolver.ensureVideoId(track);
-    }
-    if (token != _loadToken) {
-      mlog('play', 'stale token after id-resolve (now=$_loadToken) — abort $index');
-      return; // user moved on while we searched
-    }
 
-    if (videoId == null) {
-      mlog('play', 'no videoId for "${track.title}" online=$online → skip');
-      return _skipUnplayable(track);
-    }
-    final file = await audioCache.fileFor(videoId);
-
-    // ── Offline: only what's already cached can play ──
+    // ── Offline: only what's already cached can play (cache is videoId-keyed) ──
     if (!online) {
+      if (videoId == null) {
+        mlog('play', 'offline, no videoId for "${track.title}" → skip');
+        return _skipUnplayable(track);
+      }
+      final file = await audioCache.fileFor(videoId);
       final cached = await audioCache.isCached(videoId) && await file.exists();
       mlog('play', 'offline id=$videoId cached=$cached');
       if (cached) {
@@ -303,26 +305,50 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     // ── Online ──
     _setMediaItem(track, buffering: false);
-
-    // 1. Instant replay if we already have the bytes on disk.
-    if (await audioCache.isCached(videoId) && await file.exists()) {
-      try {
-        await _player.setFilePath(file.path);
-        if (!videoMode) await _player.play();
-        mlog('play', 'played from cache id=$videoId');
-        return;
-      } catch (e) {
-        mlog('play', 'cache play failed id=$videoId: ${e.toString().split("\n").first} — re-fetch');
-      }
-    }
-
     // _loading tells the event-stream listener not to skip this track while
-    // we're still resolving it — a candidate's async "Source error" (or a stale
-    // one from a prior attempt) must not skip the song out from under the
-    // download path below. Held across BOTH steps 2 and 3.
+    // we're still resolving it — a source's async "Source error" (or a stale one
+    // from a prior attempt) must not skip the song out from under the fallbacks.
     _loading = true;
     try {
-      // 2. Stream the googlevideo URL DIRECTLY through the player — instant, no
+      // 1. Instant replay if we already have the bytes on disk (needs videoId).
+      if (videoId != null) {
+        final file = await audioCache.fileFor(videoId);
+        if (await audioCache.isCached(videoId) && await file.exists()) {
+          try {
+            await _player.setFilePath(file.path);
+            if (!videoMode) await _player.play();
+            mlog('play', 'played from cache id=$videoId');
+            return;
+          } catch (e) {
+            mlog('play', 'cache play failed id=$videoId: ${e.toString().split("\n").first} — re-fetch');
+          }
+        }
+      }
+
+      // 2. JioSaavn — the primary source. A direct CDN URL that plays instantly
+      //    in the player, with none of YouTube's PO-token/IP-lock/rate-limit
+      //    problems, and it needs only the song name (no videoId). Falls through
+      //    to YouTube when the song isn't in JioSaavn's (Indian-heavy) catalogue.
+      if (await _playViaJioSaavn(track, token)) return;
+
+      // ── YouTube fallback — now we need a videoId (search by name if needed) ──
+      if (videoId == null) {
+        mlog('play', 'no JioSaavn match — searching YouTube by name "${track.searchQuery}"');
+        videoId = await _resolver.ensureVideoId(track);
+        if (token != _loadToken) return;
+      }
+      if (videoId == null) {
+        if (_resolver.rateLimited) {
+          mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
+          await _player.pause();
+          onRateLimited?.call();
+          return;
+        }
+        mlog('play', 'no source (JioSaavn miss + no videoId) for "${track.title}" → skip');
+        return _skipUnplayable(track);
+      }
+
+      // 3. Stream the googlevideo URL DIRECTLY through the player — instant, no
       //    disk — UNLESS we've already learned it doesn't work on this device.
       //    On some devices/networks the player's native HTTP is refused by
       //    googlevideo ("Source error") even for AAC-LC, while youtube_explode's
@@ -350,7 +376,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         _directStreamOk = false;
       }
 
-      // 3. Download the bytes with youtube_explode (its Dart HTTP works where
+      // 4. Download the bytes with youtube_explode (its Dart HTTP works where
       //    the player's doesn't) and play the local file. Slower to start, but
       //    it actually plays — and caches the song for instant replay next time.
       if (await _playViaDownload(videoId, track, token)) return;
@@ -368,6 +394,28 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       _skipUnplayable(track);
     } finally {
       if (token == _loadToken) _loading = false;
+    }
+  }
+
+  /// Resolve the track on JioSaavn and play its direct CDN URL (starting
+  /// playback unless [play] is false, or Theater owns the sound). Returns true
+  /// once playing/cued (or superseded by a newer track); false when JioSaavn has
+  /// no match, so the caller falls back to YouTube.
+  Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {
+    try {
+      final url = await _jiosaavn.audioUrl(track.title, artist: track.artist);
+      if (url == null) return false;
+      if (token != _loadToken) return true; // superseded — stop, don't skip
+      mlog('play', 'jiosaavn setUrl "${track.title}"');
+      await _player.setUrl(url); // plain CDN file — no headers, no deciphering
+      if (token != _loadToken) return true;
+      if (play && !videoMode) await _player.play();
+      mlog('play', 'jiosaavn ${play ? "playing" : "cued"} "${track.title}" '
+          'state=${_player.processingState.name}');
+      return true;
+    } catch (e) {
+      mlog('play', 'jiosaavn play failed "${track.title}": ${e.toString().split("\n").first}');
+      return false;
     }
   }
 
