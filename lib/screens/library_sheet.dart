@@ -10,6 +10,64 @@ import '../widgets/connectors.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/song_search.dart';
 
+/// Opens the library as a bottom sheet — every saved playlist plus the add
+/// options — so "Change playlist" from the player can pick another or add one
+/// without leaving. The website's Change-playlist button opens the same list.
+Future<void> showChangePlaylistSheet(BuildContext context, PlayerController c) {
+  return openOnce(
+    'change-playlist',
+    () => showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ChangeNotifierProvider.value(
+        value: c,
+        child: const _ChangePlaylistSheet(),
+      ),
+    ),
+  );
+}
+
+class _ChangePlaylistSheet extends StatelessWidget {
+  const _ChangePlaylistSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: FractionallySizedBox(
+        heightFactor: 0.88,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppInk.c800,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Change playlist',
+                      style: TextStyle(color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
+                ),
+              ),
+              // Opening a list closes the sheet, landing back on the player.
+              Expanded(child: LibraryBody(onOpen: () => Navigator.of(context).maybePop())),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The library, as a tab body: search your songs, bring a channel's playlists,
 /// and every saved playlist (auto-saved as you play), pinned-first. Scrolls on
 /// its own so it drops straight into a tab.

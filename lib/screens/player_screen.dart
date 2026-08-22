@@ -12,6 +12,7 @@ import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/seek_overlay.dart';
 import 'download_sheet.dart';
+import 'library_sheet.dart';
 import 'lyrics_sheet.dart';
 import 'queue_sheet.dart';
 import 'theater_screen.dart';
@@ -136,6 +137,11 @@ class _TopRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        IconButton(
+          tooltip: 'Change playlist',
+          onPressed: () => showChangePlaylistSheet(context, controller),
+          icon: const Icon(Icons.swap_horiz_rounded, color: Cream.c200),
         ),
         IconButton(
           tooltip: 'Up next',
