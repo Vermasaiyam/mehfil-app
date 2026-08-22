@@ -11,6 +11,7 @@ class Track {
     this.artist,
     this.artUrl,
     this.query,
+    this.sid,
     this.missing = false,
   });
 
@@ -25,6 +26,10 @@ class Track {
 
   /// What to search for when [videoId] is null (artist + title).
   final String? query;
+
+  /// The Spotify track id, when this came from a Spotify import — used to look
+  /// up the song's OWN cover (the embed only gives the playlist's).
+  final String? sid;
 
   /// Nothing playable was found for this track; the queue skips it.
   bool missing;
@@ -42,6 +47,7 @@ class Track {
         'artist': artist,
         'artUrl': artUrl,
         'query': query,
+        'sid': sid,
         'missing': missing,
       };
 
@@ -51,6 +57,7 @@ class Track {
         artist: j['artist'] as String?,
         artUrl: j['artUrl'] as String?,
         query: j['query'] as String?,
+        sid: j['sid'] as String?,
         missing: (j['missing'] as bool?) ?? false,
       );
 }

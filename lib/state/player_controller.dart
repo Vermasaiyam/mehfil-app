@@ -194,6 +194,9 @@ class PlayerController extends ChangeNotifier {
       await _remember(text, resolved.title, resolved.tracks);
       unawaited(songIndex.record(resolved.tracks,
           listTitle: resolved.title, listId: text));
+      // Fill in each Spotify song's OWN cover — the import gives one playlist
+      // picture for all, so without this every row wears the same image.
+      unawaited(_hydrateSpotifyArt());
     } finally {
       if (token == _openToken) {
         loading = false;
@@ -379,6 +382,7 @@ class PlayerController extends ChangeNotifier {
         startIndex: startIndex.clamp(0, fresh.length - 1));
     await _remember(entry.id, entry.title, fresh); // bump recency / play count
     unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
+    unawaited(_hydrateSpotifyArt()); // each song's own cover, not the list's
     notifyListeners();
   }
 
@@ -713,6 +717,33 @@ class PlayerController extends ChangeNotifier {
           : '';
 
   // ── downloads ──────────────────────────────────────────────────────────────
+
+  /// Fills in each Spotify-imported song's own cover, in the background — the
+  /// import carries one playlist picture for all of them, so without this every
+  /// row shows the same image. Looked up by Spotify track id in batches; the
+  /// track objects are mutated in place and the UI is nudged as covers land.
+  Future<void> _hydrateSpotifyArt() async {
+    final ids = handler.tracks
+        .where((t) => t.sid != null && t.sid!.isNotEmpty)
+        .map((t) => t.sid!)
+        .toSet()
+        .toList();
+    if (ids.isEmpty) return;
+    for (var i = 0; i < ids.length; i += 20) {
+      final batch = ids.sublist(i, i + 20 > ids.length ? ids.length : i + 20);
+      final art = await _api.spotifyArt(batch);
+      if (art.isEmpty) continue;
+      var changed = false;
+      for (final t in handler.tracks) {
+        final url = t.sid == null ? null : art[t.sid];
+        if (url != null && url.isNotEmpty && t.artUrl != url) {
+          t.artUrl = url;
+          changed = true;
+        }
+      }
+      if (changed) notifyListeners();
+    }
+  }
 
   /// The download in progress, so its sheet can be reopened from the banner and
   /// it survives the sheet being dismissed. Null when nothing is downloading.

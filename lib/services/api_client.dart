@@ -61,9 +61,32 @@ class ApiClient {
         title: (m['title'] as String?) ?? 'Unknown',
         artist: m['artist'] as String?,
         artUrl: (m['art'] as String?) ?? listArt,
+        // The Spotify track id, so each song's own cover can be fetched later —
+        // the embed only carries the playlist's, which is why they all looked
+        // the same until now.
+        sid: m['sid'] as String?,
         // No videoId yet — matched to YouTube on demand as the queue advances.
       );
     }).toList();
+  }
+
+  /// Each Spotify track's own cover, by track id, from the website's art route
+  /// (Spotify oEmbed under the hood). Returns {sid: url}; missing/failed ids are
+  /// simply absent, and the playlist cover stays as their fallback.
+  Future<Map<String, String>> spotifyArt(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    try {
+      final res = await http
+          .get(Uri.parse('${AppConfig.backendUrl}/api/spotify/art?ids=${ids.join(',')}'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return const {};
+      final data = jsonDecode(_plaintext(res.body));
+      final art = (data is Map ? data['art'] : null);
+      if (art is! Map) return const {};
+      return art.map((k, v) => MapEntry(k.toString(), v.toString()));
+    } catch (_) {
+      return const {};
+    }
   }
 
   /// The contents of a YouTube Mix (`list=RD…`). A mix has no playlist page — it
