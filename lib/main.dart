@@ -190,6 +190,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Going to background is the one moment a phone tab is guaranteed to run
     // code, and the website's one-write-per-session point — push then.
+    // Off screen, a pause the handler decides on is silence nobody can undo
+    // without unlocking the phone — so it keeps looking for a track that plays
+    // instead. See MehfilAudioHandler.keepLooking.
+    audioHandler.inForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       unawaited(_controller.pushToAccount());
     } else if (state == AppLifecycleState.resumed) {

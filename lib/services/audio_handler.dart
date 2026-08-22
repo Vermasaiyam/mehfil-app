@@ -104,6 +104,35 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Guards against a slow resolve for track A winning after the user has
   /// already skipped to track B.
   int _loadToken = 0;
+  /// Whether the app is on screen. Set from the lifecycle observer in main.dart.
+  ///
+  /// Every audio path here ends at just_audio, so anything that plays at all
+  /// plays with the screen off — the app has no foreground-only source the way
+  /// the website has the YouTube embed. The one place the music dies in the
+  /// background is the rate-limit pause below, and that is what this gates.
+  bool inForeground = true;
+
+  /// Tracks passed over in a row because YouTube is rate-limiting us. Reset the
+  /// moment anything actually plays (see _broadcastState).
+  int _rateLimitSkips = 0;
+
+  /// Whether to keep looking for a playable track instead of pausing.
+  ///
+  /// A YouTube rate limit says nothing about the REST of the queue: JioSaavn is
+  /// a different service and never touched by it, so the next track may well
+  /// play. In front of the listener, pausing is still right — they can see why
+  /// and press play. Behind a locked phone nobody can, so silence is the one
+  /// outcome with no way out of it.
+  ///
+  /// Bounded to a single sweep of the queue so a wholly rate-limited list comes
+  /// to rest instead of spinning through itself.
+  static bool keepLooking({
+    required bool inForeground,
+    required int queueLength,
+    required int skipsSoFar,
+  }) =>
+      !inForeground && skipsSoFar < queueLength - 1;
+
   /// True while playAt is still trying candidate streams for the current track,
   /// so the playbackEventStream's async source-errors don't skip the song out
   /// from under the retry loop (see the listener in the constructor).
@@ -339,6 +368,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
       if (videoId == null) {
         if (_resolver.rateLimited) {
+          if (_rateLimitedKeepGoing()) return;
           mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
           await _player.pause();
           onRateLimited?.call();
@@ -385,6 +415,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // request that keeps the limit alive, storming the whole queue in seconds.
       // Stop and pause instead — the user can retry once the limit clears.
       if (_resolver.rateLimited) {
+        if (_rateLimitedKeepGoing()) return;
         mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
         await _player.pause();
         onRateLimited?.call();
@@ -478,6 +509,27 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
     }
     return false;
+  }
+
+  /// Rate-limited: move to the next track instead of pausing, when pausing
+  /// would just be silence nobody is there to undo. Returns true when it took
+  /// over — the caller must then stop.
+  ///
+  /// The track is deliberately NOT marked `missing`: the limit clears, and a
+  /// song dropped from the queue for a passing 429 never comes back.
+  bool _rateLimitedKeepGoing() {
+    if (!keepLooking(
+      inForeground: inForeground,
+      queueLength: _queue.length,
+      skipsSoFar: _rateLimitSkips,
+    )) {
+      return false;
+    }
+    _rateLimitSkips++;
+    mlog('play',
+        'rate-limited in the background — trying the next track ($_rateLimitSkips/${_queue.length - 1})');
+    skipToNext();
+    return true;
   }
 
   /// Skip a track that can't play, unless the whole list is unplayable.
@@ -623,6 +675,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// notification and remote controls stay correct.
   void _broadcastState(PlaybackEvent event) {
     final playing = _player.playing;
+    // Sound is coming out, so the rate limit is behind us — a later one starts
+    // its own sweep rather than inheriting this one's count.
+    if (playing) _rateLimitSkips = 0;
     playbackState.add(playbackState.value.copyWith(
       controls: [
         MediaControl.skipToPrevious,
