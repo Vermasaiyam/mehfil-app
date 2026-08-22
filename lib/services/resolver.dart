@@ -76,11 +76,21 @@ class Resolver {
         return m;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
+        if (_isRateLimit(e)) {
+          mlog('resolve', 'rate-limited — stop trying other clients id=$videoId');
+          break;
+        }
       }
     }
     mlog('resolve', 'no client could load id=$videoId → skip');
     return null;
   }
+
+  /// YouTube throttling this IP for too many requests. It's per-IP, so once one
+  /// client hits it every other client will too — no point trying the rest.
+  static bool _isRateLimit(Object e) =>
+      e is RequestLimitExceededException ||
+      e.toString().contains('RequestLimitExceeded');
 
   /// Ranked, playable audio candidates for [videoId] — best-first — drawn from
   /// ONE client (the preferred one, falling through to the next only if a client
@@ -130,6 +140,12 @@ class Resolver {
         return out;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
+        // A rate-limit is per-IP, not per-client — every other client will hit
+        // the same wall. Stop hammering (which only deepens the limit) and bail.
+        if (_isRateLimit(e)) {
+          mlog('resolve', 'rate-limited — stop trying other clients id=$videoId');
+          break;
+        }
       }
     }
     mlog('resolve', 'no client produced audio id=$videoId');
