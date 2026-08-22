@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -339,10 +340,20 @@ class Resolver {
   /// Download a song's audio (.m4a) or muxed video (.mp4) to [file]. Uses
   /// youtube_explode's own downloader (handles ranges/throttling). [onProgress]
   /// reports 0..1 when the total size is known. Returns false on any failure.
+  /// Downloads one track to [file]. Returns false on any failure, cancel, or if
+  /// it takes too long — NEVER hangs. [cancelled] is polled so the user can stop
+  /// mid-download even while the network is stalled and no bytes are arriving.
   Future<bool> downloadTo(String videoId, File file,
-      {required bool video, void Function(double)? onProgress}) async {
+      {required bool video,
+      void Function(double)? onProgress,
+      bool Function()? cancelled}) async {
+    IOSink? sink;
+    StreamSubscription<List<int>>? sub;
+    Timer? poll;
     try {
-      final manifest = await _manifest(videoId);
+      // A manifest fetch can hang on a bad network — bound it.
+      final manifest =
+          await _manifest(videoId).timeout(const Duration(seconds: 25), onTimeout: () => null);
       if (manifest == null) return false;
       final StreamInfo? info = video
           ? (manifest.muxed.isEmpty ? null : manifest.muxed.sortByVideoQuality().first)
@@ -351,19 +362,49 @@ class Resolver {
 
       final total = info.size.totalBytes;
       var received = 0;
-      final sink = file.openWrite();
-      try {
-        await for (final chunk in _yt.videos.streamsClient.get(info)) {
-          sink.add(chunk);
+      sink = file.openWrite();
+      final done = Completer<bool>();
+      void finish(bool ok) {
+        if (!done.isCompleted) done.complete(ok);
+      }
+
+      sub = _yt.videos.streamsClient.get(info).listen(
+        (chunk) {
+          if (cancelled?.call() ?? false) return finish(false);
+          sink!.add(chunk);
           received += chunk.length;
           if (total > 0) onProgress?.call((received / total).clamp(0.0, 1.0));
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
-      return true;
+        },
+        onError: (_) => finish(false),
+        onDone: () => finish(true),
+        cancelOnError: true,
+      );
+
+      // Notice a cancel even when no chunk arrives (a stalled connection).
+      poll = Timer.periodic(const Duration(milliseconds: 400), (_) {
+        if (cancelled?.call() ?? false) finish(false);
+      });
+
+      // Hard ceiling: a stuck stream can NEVER hang the download forever.
+      final ok = await done.future
+          .timeout(Duration(seconds: video ? 300 : 120), onTimeout: () => false);
+
+      await sub.cancel();
+      poll.cancel();
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      if (!ok && await file.exists()) await file.delete();
+      return ok;
     } catch (_) {
+      try {
+        await sub?.cancel();
+      } catch (_) {}
+      poll?.cancel();
+      try {
+        await sink?.close();
+      } catch (_) {}
       // Clean up a half-written file so a failed download leaves nothing behind.
       try {
         if (await file.exists()) await file.delete();

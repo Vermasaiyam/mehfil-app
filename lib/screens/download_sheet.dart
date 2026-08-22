@@ -26,38 +26,51 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   if (video == null || !context.mounted) return;
 
   final progress = ValueNotifier<String>('Preparing…');
+  // Flipped by the dialog's Cancel button; downloadSongs polls it and stops.
+  final cancelled = ValueNotifier<bool>(false);
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _ProgressDialog(progress),
+    builder: (_) => _ProgressDialog(progress, cancelled),
   );
 
   final result = await c.downloadSongs(
     tracks,
     video: video,
-    progress: (done, total) => progress.value =
-        total <= 1 ? 'Downloading…' : 'Downloading $done of $total…',
+    cancelled: () => cancelled.value,
+    progress: (done, total) => progress.value = cancelled.value
+        ? 'Cancelling…'
+        : total <= 1
+            ? 'Downloading…'
+            : 'Downloading $done of $total…',
   );
 
   if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
   progress.dispose();
+  cancelled.dispose();
 
   if (result.offline) {
     messenger.showSnackBar(const SnackBar(
         content: Text("You're offline — connect to download.")));
     return;
   }
+  // Share whatever completed before a cancel, but do not badger with a failure
+  // message — the user asked to stop.
   if (result.paths.isNotEmpty) {
     await SharePlus.instance.share(
         ShareParams(files: result.paths.map((p) => XFile(p)).toList()));
   }
-  final msg = result.ok == 0
-      ? 'Could not download that. Try again.'
-      : result.failed == 0
-          ? (result.ok == 1
-              ? 'Ready — choose where to save it.'
-              : '${result.ok} songs ready — choose where to save them.')
-          : '${result.ok} ready, ${result.failed} could not be downloaded.';
+  final msg = result.cancelled
+      ? (result.ok == 0
+          ? 'Download cancelled.'
+          : 'Cancelled — ${result.ok} already saved.')
+      : result.ok == 0
+          ? 'Could not download that. Try again.'
+          : result.failed == 0
+              ? (result.ok == 1
+                  ? 'Ready — choose where to save it.'
+                  : '${result.ok} songs ready — choose where to save them.')
+              : '${result.ok} ready, ${result.failed} could not be downloaded.';
   messenger.showSnackBar(SnackBar(content: Text(msg)));
 }
 
@@ -160,8 +173,9 @@ class _FormatTile extends StatelessWidget {
 }
 
 class _ProgressDialog extends StatelessWidget {
-  const _ProgressDialog(this.label);
+  const _ProgressDialog(this.label, this.cancelled);
   final ValueListenable<String> label;
+  final ValueNotifier<bool> cancelled;
 
   @override
   Widget build(BuildContext context) {
@@ -169,20 +183,38 @@ class _ProgressDialog extends StatelessWidget {
       backgroundColor: AppInk.c800,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(24, 22, 16, 12),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
-            const SizedBox(width: 16),
-            Flexible(
-              child: ValueListenableBuilder<String>(
-                valueListenable: label,
-                builder: (_, text, __) => Text(text,
-                    style: const TextStyle(color: Cream.c200, fontSize: 14)),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+                const SizedBox(width: 16),
+                Flexible(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: label,
+                    builder: (_, text, __) => Text(text,
+                        style: const TextStyle(color: Cream.c200, fontSize: 14)),
+                  ),
+                ),
+              ],
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              // Stops the download — the loop and the current transfer both check
+              // this flag, so it takes effect within a moment even mid-transfer.
+              child: ValueListenableBuilder<bool>(
+                valueListenable: cancelled,
+                builder: (_, isCancelling, __) => TextButton(
+                  onPressed: isCancelling ? null : () => cancelled.value = true,
+                  child: Text(isCancelling ? 'Cancelling…' : 'Cancel',
+                      style: TextStyle(color: isCancelling ? Cream.c600 : Cream.c200)),
+                ),
               ),
             ),
           ],

@@ -714,7 +714,9 @@ class PlayerController extends ChangeNotifier {
   /// the listener saves them to Files / Downloads). [progress] reports
   /// (completed, total) as it goes.
   Future<DownloadResult> downloadSongs(List<Track> list,
-      {required bool video, void Function(int done, int total)? progress}) async {
+      {required bool video,
+      void Function(int done, int total)? progress,
+      bool Function()? cancelled}) async {
     if (list.isEmpty) return const DownloadResult([], 0);
     if (!online) return const DownloadResult([], 0, offline: true);
     final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
@@ -722,15 +724,23 @@ class PlayerController extends ChangeNotifier {
     final paths = <String>[];
     var failed = 0;
     for (var i = 0; i < list.length; i++) {
+      // Stop cleanly between songs the moment the user cancels.
+      if (cancelled?.call() ?? false) {
+        return DownloadResult(paths, failed, cancelled: true);
+      }
       progress?.call(i, list.length);
       final t = list[i];
-      final id = t.videoId ?? await _resolver.ensureVideoId(t);
+      // Matching a title to a video can also hang on a bad network — bound it.
+      final id = t.videoId ??
+          await _resolver
+              .ensureVideoId(t)
+              .timeout(const Duration(seconds: 20), onTimeout: () => null);
       if (id == null) {
         failed++;
         continue;
       }
       final file = File('${dir.path}/${_safeName(t.title)}.${video ? 'mp4' : 'm4a'}');
-      final ok = await _resolver.downloadTo(id, file, video: video);
+      final ok = await _resolver.downloadTo(id, file, video: video, cancelled: cancelled);
       ok ? paths.add(file.path) : failed++;
     }
     progress?.call(list.length, list.length);
@@ -820,9 +830,11 @@ class AddException implements Exception {
 
 /// The tally from a download batch — the saved file paths and how many failed.
 class DownloadResult {
-  const DownloadResult(this.paths, this.failed, {this.offline = false});
+  const DownloadResult(this.paths, this.failed,
+      {this.offline = false, this.cancelled = false});
   final List<String> paths;
   final int failed;
   final bool offline;
+  final bool cancelled;
   int get ok => paths.length;
 }
