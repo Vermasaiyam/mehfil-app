@@ -1,11 +1,17 @@
 name: Release APK
 
-# Builds a signed release APK and publishes it as a GitHub Release, which is
-# what the website links to for download (the app cannot ship on the Play
-# Store). Modelled on ecommerce_app's build-apk.yml, trimmed to one product.
+# Builds a signed release APK and publishes it to a SEPARATE PUBLIC repo,
+# `mehfil-releases`, which is what the website links to for download. This repo
+# (mehfil-app) can stay private: a private repo's release assets are not
+# publicly downloadable, so the download must live in a public repo. The public
+# repo is CREATED automatically the first time this runs, and each run REPLACES
+# the APK on its rolling `latest` release — so the website URL never changes:
+#   https://github.com/<owner>/mehfil-releases/releases/latest/download/mehfil.apk
+#
+# Modelled on ecommerce_app's build-apk.yml, trimmed to one product.
 #
 # Trigger it either way:
-#   • push a tag like v1.0.0      → release named after the tag
+#   • push a tag like v1.0.0      → builds and replaces the public APK
 #   • run it by hand (Actions tab) → optional version input
 #
 # One-time setup (Settings → Secrets and variables → Actions), see
@@ -14,6 +20,11 @@ name: Release APK
 #   ANDROID_KEYSTORE_PASSWORD store password
 #   ANDROID_KEY_PASSWORD      key password
 #   ANDROID_KEY_ALIAS         key alias
+#   RELEASES_TOKEN            a Personal Access Token (classic, `repo` scope)
+#                             that may create and push to the public
+#                             mehfil-releases repo — the built-in GITHUB_TOKEN
+#                             cannot reach another repo. Settings → Developer
+#                             settings → Personal access tokens.
 
 on:
   push:
@@ -86,15 +97,42 @@ jobs:
           # https://github.com/Vermasaiyam/mehfil-app/releases/latest/download/mehfil.apk
           cp build/app/outputs/flutter-apk/app-release.apk "mehfil.apk"
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
-          name: Mehfil ${{ github.ref_type == 'tag' && github.ref_name || github.run_number }}
-          files: |
-            mehfil-*.apk
-            mehfil.apk
-          generate_release_notes: true
+      - name: Publish to the public releases repo
+        # Push the APK to a SEPARATE PUBLIC repo so it is actually downloadable
+        # while this repo stays private. Creates the repo the first time, then
+        # keeps one rolling `latest` release and REPLACES its mehfil.apk each run
+        # (--clobber), so the website's fixed URL always serves the newest build.
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: ${{ github.repository_owner }}/mehfil-releases
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::RELEASES_TOKEN is not set — a classic PAT with 'repo' scope that can create/push $RELEASES_REPO. See the header of this file."
+            exit 1
+          fi
+
+          # Create the public download repo the first time it's needed.
+          if ! gh repo view "$RELEASES_REPO" >/dev/null 2>&1; then
+            echo "Creating public repo $RELEASES_REPO…"
+            gh repo create "$RELEASES_REPO" --public \
+              --description "Public download for the Mehfil Android app. Built automatically from the private mehfil-app repo."
+            # Seed a first commit so a release (which needs a tag) can be made.
+            gh api "repos/$RELEASES_REPO/contents/README.md" -X PUT \
+              -f message="Initialise downloads repo" \
+              -f content="$(printf '# Mehfil downloads\n\nPublic APK for the Mehfil Android app, built automatically from the private mehfil-app repo. Grab the latest release below.\n' | base64 -w0)" >/dev/null
+          fi
+
+          # One rolling release, tag `latest`. Re-upload with --clobber to replace
+          # the previous APK in place; create it if this is the first run.
+          if gh release view latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload latest mehfil.apk --repo "$RELEASES_REPO" --clobber
+          else
+            gh release create latest mehfil.apk --repo "$RELEASES_REPO" --latest \
+              --title "Mehfil (latest)" \
+              --notes "The latest Mehfil Android build. Download mehfil.apk below and install it."
+          fi
+          echo "Published → https://github.com/$RELEASES_REPO/releases/latest/download/mehfil.apk"
 
       - uses: actions/upload-artifact@v4
         with:
