@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -276,13 +277,38 @@ class Resolver {
 
   /// A single video's metadata → a Track (for a pasted single-video link).
   Future<Track?> videoTrack(String videoId) async {
+    // Full metadata via youtube_explode first — title AND author.
     try {
       final v = await _yt.videos.get(videoId);
+      return Track(videoId: v.id.value, title: v.title, artist: v.author);
+    } catch (_) {
+      // On-device YouTube extraction is often blocked (PO-token / IP limits) —
+      // and for a Short or a fresh upload it fails outright. Don't fail the
+      // whole open over METADATA: fetch the title from oEmbed (token-free and
+      // reliable) so JioSaavn can be searched, and let the play chain resolve
+      // the audio. A bare track is the last resort so the song can still open.
+      final meta = await _oembed(videoId);
       return Track(
-        videoId: v.id.value,
-        title: v.title,
-        artist: v.author,
+        videoId: videoId,
+        title: meta?.title ?? 'YouTube video',
+        artist: meta?.author,
       );
+    }
+  }
+
+  /// Title + author from YouTube's public oEmbed endpoint — no API key, no
+  /// player token, so it works where stream extraction is blocked. Null on any
+  /// failure.
+  Future<({String title, String? author})?> _oembed(String videoId) async {
+    try {
+      final res = await http.get(Uri.parse(
+          'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json'));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final title = (data['title'] as String?)?.trim();
+      if (title == null || title.isEmpty) return null;
+      final author = (data['author_name'] as String?)?.trim();
+      return (title: title, author: (author?.isEmpty ?? true) ? null : author);
     } catch (_) {
       return null;
     }

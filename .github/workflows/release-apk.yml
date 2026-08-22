@@ -78,24 +78,30 @@ jobs:
           EOF
 
       - name: Build APK
-        # --obfuscate scrambles the Dart identifiers in the release binary;
-        # --split-debug-info keeps the symbol maps out of the APK (needed to
-        # de-obfuscate a stack trace later). This is safe here (unlike R8/minify,
-        # which is off because the audio libs use reflection).
+        # --split-per-abi builds ONE APK PER CPU type instead of a single
+        # universal one that carries every architecture's native libraries
+        # (just_audio, video_player, pointycastle, firebase…). The universal APK
+        # is ~62MB; the per-abi arm64 one is ~25MB, which is what nearly every
+        # phone sold since ~2019 actually needs. A 32-bit (armeabi-v7a) APK is
+        # kept as a fallback for old low-end devices.
+        #
+        # --obfuscate scrambles the Dart identifiers; --split-debug-info keeps
+        # the symbol maps out of the APK (needed to de-obfuscate a stack trace
+        # later). R8/minify stays off — the audio libs use reflection.
         run: |
           if [ -n "${{ github.event.inputs.version }}" ]; then
-            flutter build apk --release --build-name=${{ github.event.inputs.version }} --obfuscate --split-debug-info=build/symbols
+            flutter build apk --release --split-per-abi --build-name=${{ github.event.inputs.version }} --obfuscate --split-debug-info=build/symbols
           else
-            flutter build apk --release --obfuscate --split-debug-info=build/symbols
+            flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
           fi
 
       - name: Name the artifacts
         run: |
-          VER=$(grep '^version:' pubspec.yaml | sed 's/version: //' | cut -d'+' -f1)
-          cp build/app/outputs/flutter-apk/app-release.apk "mehfil-$VER.apk"
-          # A stable-named copy too, so the website can link to a fixed URL:
-          # https://github.com/Vermasaiyam/mehfil-app/releases/latest/download/mehfil.apk
-          cp build/app/outputs/flutter-apk/app-release.apk "mehfil.apk"
+          OUT=build/app/outputs/flutter-apk
+          # arm64 is the main download (modern phones); the website links to this
+          # fixed name. armeabi-v7a covers old 32-bit low-end phones.
+          cp "$OUT/app-arm64-v8a-release.apk" "mehfil.apk"
+          cp "$OUT/app-armeabi-v7a-release.apk" "mehfil-arm32.apk"
 
       - name: Publish to the public releases repo
         # Push the APK to a SEPARATE PUBLIC repo so it is actually downloadable
@@ -126,15 +132,15 @@ jobs:
           # One rolling release, tag `latest`. Re-upload with --clobber to replace
           # the previous APK in place; create it if this is the first run.
           if gh release view latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            gh release upload latest mehfil.apk --repo "$RELEASES_REPO" --clobber
+            gh release upload latest mehfil.apk mehfil-arm32.apk --repo "$RELEASES_REPO" --clobber
           else
-            gh release create latest mehfil.apk --repo "$RELEASES_REPO" --latest \
+            gh release create latest mehfil.apk mehfil-arm32.apk --repo "$RELEASES_REPO" --latest \
               --title "Mehfil (latest)" \
-              --notes "The latest Mehfil Android build. Download mehfil.apk below and install it."
+              --notes "The latest Mehfil Android build. Most phones: download mehfil.apk. Very old (32-bit) phones: mehfil-arm32.apk."
           fi
           echo "Published → https://github.com/$RELEASES_REPO/releases/latest/download/mehfil.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: mehfil-apk
-          path: mehfil-*.apk
+          path: mehfil*.apk
