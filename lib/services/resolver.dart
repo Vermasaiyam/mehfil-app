@@ -82,55 +82,93 @@ class Resolver {
     return null;
   }
 
-  /// A direct, playable audio-only stream URL for a video id, from the first
-  /// client whose URL actually serves bytes to THIS device.
+  /// Ranked, playable audio candidates for [videoId] — best-first — drawn from
+  /// ONE client (the preferred one, falling through to the next only if a client
+  /// yields no audio). Each entry carries the headers the player must replay so
+  /// googlevideo serves the same stream we read.
   ///
-  /// Getting a manifest is not enough: on a throttled/blocked network YouTube
-  /// hands back a URL that then 403s when the player fetches it ("Source
-  /// error"), stalling the song. So for each client we pick the best audio
-  /// stream and probe its URL with a one-byte ranged GET; only a URL that
-  /// answers 200/206 is returned. The winning client is remembered.
-  Future<String?> audioUrl(String videoId) async {
-    // 0. Prefer the backend's server-side stream when it's available. It
-    // extracts on the server (via cobalt), so the audio comes from the server's
-    // IP — the only thing that works when YouTube blocks/degrades this device's
-    // own requests (403 "Source error" on every on-device URL). Off by default
-    // (backend returns 501 until STREAM_ENDPOINT is set); then we fall through
-    // to on-device extraction below, so nothing regresses.
-    final server = await _serverStreamUrl(videoId);
-    if (server != null) {
-      _playbackUa = null; // a cobalt tunnel needs no client UA
-      mlog('resolve', 'audio ok id=$videoId via backend /api/stream');
-      return server;
+  /// Why a LIST, not one URL: only the player can say whether a stream actually
+  /// plays. A URL that downloads bytes fine (a Dart probe passes) can still fail
+  /// in the player — googlevideo 403s it, or the device/emulator lacks the codec
+  /// (HE-AAC `mp4a.40.5` and opus have no decoder on many emulators → "Source
+  /// error"). So we hand the player several streams, most-decodable first, and
+  /// let it try them in order; [_rankAudio] puts AAC-LC ahead of opus/HE-AAC.
+  ///
+  /// Pass the client names already tried in [skip] so a retry moves to a fresh
+  /// client when every stream from the first one failed to play.
+  Future<List<({String url, Map<String, String> headers, String client})>>
+      audioCandidates(String videoId, {Set<String> skip = const {}}) async {
+    final out = <({String url, Map<String, String> headers, String client})>[];
+
+    // Backend server-side stream first, if configured. It extracts on the
+    // server (via cobalt), so audio comes from the server's IP — the fallback
+    // for when YouTube blocks this device. Off by default (501 → learned once).
+    // Trust its tunnel; no need to also extract on-device.
+    if (skip.isEmpty) {
+      final server = await _serverStreamUrl(videoId);
+      if (server != null) {
+        mlog('resolve', 'candidate id=$videoId via backend /api/stream');
+        return [(url: server, headers: const {}, client: 'backend')];
+      }
     }
+
     for (var i = 0; i < _clientChain.length; i++) {
       final idx = (_preferred + i) % _clientChain.length;
       final (name, clients, ua) = _clientChain[idx];
+      if (skip.contains(name)) continue;
       try {
         final m = await _yt.videos.streamsClient.getManifest(videoId, ytClients: clients);
-        final audio = m.audioOnly;
-        if (audio.isEmpty) continue;
-        final pick = _pickAudio(audio);
-        final url = pick.url.toString();
-        // Probe with the SAME UA the player will use — otherwise the probe
-        // passes on a URL the player then 403s.
-        if (!await _serves(url, ua)) {
-          mlog('resolve', 'client "$name" url not playable id=$videoId — next');
-          continue;
+        final ranked = _rankAudio(m.audioOnly);
+        if (ranked.isEmpty) continue;
+        _preferred = idx;
+        final headers = ua == null ? const <String, String>{} : {'User-Agent': ua};
+        for (final s in ranked) {
+          out.add((url: s.url.toString(), headers: headers, client: name));
         }
-        if (idx != _preferred) {
-          mlog('resolve', 'client → "$name" for $videoId');
-          _preferred = idx;
-        }
-        _playbackUa = ua;
-        mlog('resolve', 'audio ok id=$videoId via "$name" ${pick.container.name} ${pick.bitrate}');
-        return url;
+        mlog('resolve',
+            'candidates id=$videoId via "$name": ${ranked.map((s) => "${s.container.name}/${s.bitrate.kiloBitsPerSecond.round()}k/${s.audioCodec}").join(", ")}');
+        return out;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
       }
     }
-    mlog('resolve', 'no client produced a playable url id=$videoId → skip');
-    return null;
+    mlog('resolve', 'no client produced audio id=$videoId');
+    return out;
+  }
+
+  /// A single best audio URL (for the cold-start restore path, which only cues
+  /// one source). Sets [playbackHeaders] to match. Null if nothing resolved.
+  Future<String?> audioUrl(String videoId) async {
+    final c = await audioCandidates(videoId);
+    if (c.isEmpty) return null;
+    _playbackUa = c.first.headers['User-Agent'];
+    return c.first.url;
+  }
+
+  /// Audio streams ordered for maximum player compatibility, best-first:
+  /// AAC-LC (`mp4a.40.2`) — decodes on every device incl. emulators — then
+  /// opus/webm, then HE-AAC (`mp4a.40.5`) last (flaky on emulators). Ties break
+  /// on higher bitrate. On iOS, AVPlayer can't decode opus/webm, so mp4 only.
+  List<AudioOnlyStreamInfo> _rankAudio(List<AudioOnlyStreamInfo> audio) {
+    if (audio.isEmpty) return const [];
+    int rank(AudioOnlyStreamInfo s) {
+      final codec = s.audioCodec.toLowerCase();
+      if (codec.contains('mp4a.40.2')) return 0; // AAC-LC — plays everywhere
+      if (codec.contains('mp4a.40.5')) return 3; // HE-AAC — flaky on emulators
+      if (codec.startsWith('opus') || s.container == StreamContainer.webM) return 1;
+      return 2;
+    }
+
+    var list = audio.toList();
+    if (Platform.isIOS) {
+      final mp4 = list.where((s) => s.container == StreamContainer.mp4).toList();
+      if (mp4.isNotEmpty) list = mp4;
+    }
+    list.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      return r != 0 ? r : b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond);
+    });
+    return list;
   }
 
   /// The backend's server-side stream URL for [videoId], if that endpoint is
@@ -157,34 +195,6 @@ class Resolver {
     } catch (e) {
       mlog('resolve', 'backend stream probe failed id=$videoId: ${e.toString().split("\n").first}');
       return null;
-    }
-  }
-
-  /// Best audio stream for playback: on iOS prefer mp4/AAC (AVPlayer can't
-  /// decode opus/webm); elsewhere the highest bitrate.
-  AudioOnlyStreamInfo _pickAudio(List<AudioOnlyStreamInfo> audio) {
-    if (Platform.isIOS) {
-      final mp4 = audio.where((s) => s.container == StreamContainer.mp4).toList();
-      if (mp4.isNotEmpty) return mp4.sortByBitrate().last;
-    }
-    return audio.sortByBitrate().last;
-  }
-
-  /// True if [url] actually returns media bytes to this device — a 64 KB range
-  /// request sent with the client's [ua], mirroring the player's own request so
-  /// a pass here predicts the player will play it (not just a 1-byte peek).
-  Future<bool> _serves(String url, String? ua) async {
-    try {
-      final res = await http.get(
-        Uri.parse(url),
-        headers: {
-          'range': 'bytes=0-65535',
-          if (ua != null) 'user-agent': ua,
-        },
-      ).timeout(const Duration(seconds: 8));
-      return res.statusCode == 200 || res.statusCode == 206;
-    } catch (_) {
-      return false;
     }
   }
 

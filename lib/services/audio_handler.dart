@@ -31,9 +31,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // A source error means the stream URL died in the player (e.g. a mid-play
       // 403). Don't just stall on it — drop this track and move on, exactly as
       // if it were unplayable. The `missing` guard stops repeat errors for the
-      // same source from skipping again.
+      // same source from skipping again. While _loading, playAt is still trying
+      // candidate streams for this track (a codec/403 failure just moves to the
+      // next stream) — don't let this async error skip the whole song underneath
+      // it; playAt decides when a track is truly unplayable.
       final t = current;
-      if (t != null && !videoMode && !t.missing) _skipUnplayable(t);
+      if (t != null && !videoMode && !t.missing && !_loading) _skipUnplayable(t);
     });
 
     // Advance the queue ourselves when a track ends — we own the order, so
@@ -95,6 +98,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Guards against a slow resolve for track A winning after the user has
   /// already skipped to track B.
   int _loadToken = 0;
+  /// True while playAt is still trying candidate streams for the current track,
+  /// so the playbackEventStream's async source-errors don't skip the song out
+  /// from under the retry loop (see the listener in the constructor).
+  bool _loading = false;
 
   // Default off, so a finished list rolls on into the next saved playlist
   // (all → loop this one · one → repeat the song) — the home-tab flow.
@@ -257,33 +264,67 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // stalls behind the cleartext policy / ATS on release builds — the song sat
     // at 0:00 forever. A direct URL plays instantly and reliably (offline is
     // covered by the explicit Download action instead of auto-caching).
-    final url = await _resolver.audioUrl(videoId);
+    var candidates = await _resolver.audioCandidates(videoId);
     if (token != _loadToken) {
       mlog('play', 'stale token after url-resolve (now=$_loadToken) — abort $index');
       return;
     }
-    if (url == null) {
-      mlog('play', 'null url id=$videoId → skip "${track.title}"');
+    if (candidates.isEmpty) {
+      mlog('play', 'no candidates id=$videoId → skip "${track.title}"');
       return _skipUnplayable(track);
     }
 
     _setMediaItem(track, buffering: false);
+    // Hand the player streams best-first; the first one it actually plays wins.
+    // A stream can resolve fine yet fail in the player (codec missing on this
+    // device/emulator, or a mid-load 403) — so we try the rest, then a fresh
+    // client, and only skip the song when nothing plays. _loading tells the
+    // event-stream listener not to skip the track while we're still trying.
+    _loading = true;
     try {
-      mlog('play', 'setUrl id=$videoId len=${url.length} host=${Uri.tryParse(url)?.host}');
-      // Send the resolver's client User-Agent so googlevideo serves the same
-      // stream it handed us (default UA → 403 "Source error").
-      final dur = await _player.setUrl(url, headers: _resolver.playbackHeaders);
-      mlog('play', 'setUrl ok id=$videoId reportedDuration=${dur?.inMilliseconds}ms videoMode=$videoMode');
-      // In Theater the video plays the sound; the audio is only cued so leaving
-      // Theater can resume it instantly at the right spot.
-      if (!videoMode) {
-        await _player.play();
-        mlog('play', 'play() returned id=$videoId playing=${_player.playing} state=${_player.processingState.name}');
+      if (await _tryCandidates(videoId, candidates, token)) return;
+      // Every stream from that client failed in the player — try another client.
+      final tried = {candidates.first.client};
+      candidates = await _resolver.audioCandidates(videoId, skip: tried);
+      if (token != _loadToken) return;
+      if (candidates.isNotEmpty && await _tryCandidates(videoId, candidates, token)) return;
+      if (token == _loadToken) {
+        mlog('play', 'all candidates failed id=$videoId → skip "${track.title}"');
+        _skipUnplayable(track);
       }
-    } catch (e) {
-      mlog('play', 'setUrl/play FAILED id=$videoId error=$e → skip');
-      _skipUnplayable(track);
+    } finally {
+      if (token == _loadToken) _loading = false;
     }
+  }
+
+  /// Try each candidate stream in the player until one plays. Returns true once
+  /// a stream loads (and, off Theater, starts) — or if the load was superseded
+  /// by a newer track (stale token), so the caller stops without skipping.
+  /// False means every candidate failed and the caller should try another
+  /// client or skip the song.
+  Future<bool> _tryCandidates(String videoId,
+      List<({String url, Map<String, String> headers, String client})> candidates,
+      int token) async {
+    for (final c in candidates) {
+      if (token != _loadToken) return true; // superseded — stop, don't skip
+      try {
+        mlog('play', 'setUrl id=$videoId client=${c.client} host=${Uri.tryParse(c.url)?.host}');
+        // Send the client User-Agent so googlevideo serves the same stream it
+        // handed us (default UA → 403 "Source error").
+        await _player.setUrl(c.url, headers: c.headers);
+        if (token != _loadToken) return true;
+        // In Theater the video plays the sound; the audio is only cued so
+        // leaving Theater can resume it instantly at the right spot.
+        if (!videoMode) await _player.play();
+        mlog('play', 'playing id=$videoId via ${c.client} '
+            'playing=${_player.playing} state=${_player.processingState.name}');
+        return true;
+      } catch (e) {
+        mlog('play', 'candidate failed id=$videoId client=${c.client}: '
+            '${e.toString().split("\n").first} — next');
+      }
+    }
+    return false;
   }
 
   /// Skip a track that can't play, unless the whole list is unplayable.
