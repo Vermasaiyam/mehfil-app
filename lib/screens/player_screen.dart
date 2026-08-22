@@ -453,8 +453,6 @@ class _SpeedAction extends StatelessWidget {
   const _SpeedAction({required this.controller});
   final PlayerController controller;
 
-  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-
   @override
   Widget build(BuildContext context) {
     return Expanded(
@@ -463,7 +461,7 @@ class _SpeedAction extends StatelessWidget {
         onTap: () => openOnce('speed', () => showModalBottomSheet(
               context: context,
               backgroundColor: Colors.transparent,
-              builder: (_) => _SpeedSheet(controller: controller, speeds: _speeds),
+              builder: (_) => SpeedSheet(controller: controller),
             )),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -482,10 +480,14 @@ class _SpeedAction extends StatelessWidget {
   }
 }
 
-class _SpeedSheet extends StatelessWidget {
-  const _SpeedSheet({required this.controller, required this.speeds});
+/// The playback-speed picker. Public because the theater opens the same sheet —
+/// speed is one setting, so it gets one control and one list of choices, not a
+/// second copy that drifts.
+class SpeedSheet extends StatelessWidget {
+  const SpeedSheet({super.key, required this.controller});
   final PlayerController controller;
-  final List<double> speeds;
+
+  static const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
   @override
   Widget build(BuildContext context) {

@@ -11,6 +11,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/seek_overlay.dart';
+import 'player_screen.dart' show SpeedSheet;
 
 /// Theater — the website's "Watch video". The same song, as video, playing in
 /// the app. Audio-only background is untouched: entering here pauses the audio
@@ -394,6 +395,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
                   : null,
             ),
           ),
+          // Elapsed and total, the same pair the audio player and the website
+          // show. Without them the bar said only "somewhere in the middle",
+          // which is not enough to know how much song is left.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(_fmt(pos),
+                    style: const TextStyle(color: Cream.c600, fontSize: 11)),
+                Text(max <= 0 ? '--:--' : _fmt(dur),
+                    style: const TextStyle(color: Cream.c600, fontSize: 11)),
+              ],
+            ),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
@@ -420,13 +436,45 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 34),
               ),
               IconButton(
+                onPressed: _openSpeed,
+                tooltip: 'Playback speed',
+                icon: Icon(Icons.speed_rounded,
+                    color: c.speed == 1.0 ? Cream.c200 : Gold.c400, size: 26),
+              ),
+              IconButton(
                 onPressed: _toggleFullscreen,
-                icon: const Icon(Icons.fullscreen_rounded, color: Cream.c200, size: 26),
+                tooltip: _fullscreen ? 'Exit full screen' : 'Full screen',
+                icon: Icon(
+                    _fullscreen
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                    color: Cream.c200,
+                    size: 26),
               ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  /// The player's own speed picker, reused. Whatever it sets has to be pushed
+  /// at the video too: in theater the audio engine is paused, so the controller
+  /// alone changes nothing you can hear.
+  Future<void> _openSpeed() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => SpeedSheet(controller: _c),
+    );
+    if (!mounted) return;
+    await _video?.setPlaybackSpeed(_c.speed);
+    if (mounted) setState(() {});
+  }
+
+  static String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 }
