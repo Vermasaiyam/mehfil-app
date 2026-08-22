@@ -50,4 +50,70 @@ void main() {
     final results = [song('Interlude', 'Some Artist', 50)];
     expect(saavn.pickBest(results, 'Interlude', 'Some Artist')?['title'], 'Interlude');
   });
+
+  // The rest come from the website's `npm run accuracy`, which runs the same
+  // scoring against live JioSaavn over an 89-song corpus. Each is a real result
+  // set that was picked wrongly, reduced to the hits that mattered. Kept
+  // identical to lib/saavn.test.mts — the two scorers must not drift.
+
+  test('a cover does not stand in for an artist the catalogue lacks', () {
+    // Adele is not on JioSaavn. Every hit is a filler cover with her exact
+    // title, and several are truncated files.
+    final results = [
+      song('Someone Like You', 'Nicola Farina', 280),
+      song('Someone Like You', 'Danielle Sanders', 285),
+      song('Someone Like You', 'Flor Soto', 284),
+    ];
+    expect(saavn.pickBest(results, 'Someone Like You', 'Adele'), isNull);
+  });
+
+  test('a pasted YouTube title still finds the song', () {
+    final results = [
+      song('Kesariya', 'Arijit Singh', 268),
+      song('Kesariya Rangu', 'Someone', 278),
+      song('Kesariya (Dance Mix)', 'Someone', 197),
+      song('Kesariya Audio Teaser (From &quot;Brahmastra&quot;)', 'Arijit Singh', 44),
+      song('Kesariya (From &quot;Brahmastra&quot;)', 'Arijit Singh', 268),
+    ];
+    final best = saavn.pickBest(results, 'Kesariya - Brahmastra', null);
+    expect(best?['title'], contains('From'));
+  });
+
+  test('the same song spelled without the space is the same song', () {
+    // JioSaavn writes "Buttabomma"; Spotify writes "Butta Bomma".
+    final results = [song('Buttabomma', 'Armaan Malik', 198)];
+    expect(saavn.pickBest(results, 'Butta Bomma', 'Armaan Malik')?['title'], 'Buttabomma');
+  });
+
+  test('the right artist alone is not a match', () {
+    // "Neene Modalu Sonu Nigam" returned "Falak Dekhun" — a different song that
+    // happens to be his.
+    final results = [song('Falak Dekhun (Sonu Nigam)', 'Sonu Nigam', 313)];
+    expect(saavn.pickBest(results, 'Neene Modalu', 'Sonu Nigam'), isNull);
+  });
+
+  test('a variant word inside an ordinary word is not a variant', () {
+    // 'live' sits inside "Alive", 'mix' inside "Mixtape".
+    final results = [song('Alive', 'Some Artist', 210)];
+    expect(saavn.pickBest(results, 'Alive', 'Some Artist')?['title'], 'Alive');
+  });
+
+  test('asking for a variant gets you the variant', () {
+    final results = [
+      song('Tere Vaaste (From &quot;Zara Hatke Zara Bachke&quot;)', 'Varun Jain', 189),
+      song('Tere Vaaste - Unplugged', 'Varun Jain', 55),
+    ];
+    final best = saavn.pickBest(results, 'Tere Vaaste Unplugged', 'Varun Jain');
+    expect(best?['title'], contains('Unplugged'));
+  });
+
+  test('when every hit is a variant, none of them is the song', () {
+    // The original is simply not in the catalogue; a LoFi cut is not a
+    // substitute for it. YouTube has the real one.
+    final results = [
+      song('Amake Amar Moto Thakte Dao - LoFi', 'Anupam Roy', 141),
+      song('Amake Amar Moto Thakte Dao - Cover', 'Anupam Roy', 204),
+    ];
+    expect(saavn.pickBest(results, 'Amake Amar Moto Thakte Dao', 'Anupam Roy'), isNull);
+  });
 }

@@ -81,6 +81,25 @@ class JioSaavnService {
     'recreated', 'revisited', 'version', 'jhankar', 'snippet', 'teaser', 'duet',
   ];
 
+  /// Whole words only. As bare substrings these were landing inside ordinary
+  /// titles — 'live' inside "Alive", 'mix' inside "Mixtape" — and quietly
+  /// penalising the very song that was asked for.
+  static final _variantRe = RegExp(r'\b(' + _variants.join('|') + r')\b');
+
+  /// Big enough to REJECT, not merely to demote: a variant of the right song
+  /// outscores nothing at all, so a small penalty still played the LoFi cut
+  /// when the original was missing from the catalogue. 9 and not 8 because it
+  /// has to outweigh the containment bonus plus an artist match (7 + 5) and
+  /// still land under the threshold.
+  static const _variantPenalty = 9;
+
+  /// A wrong-artist hit is a cover. Over an 89-song corpus, 54 of 55 correct
+  /// picks agreed with the requested artist and the one disagreement was the
+  /// bug this stops: "Someone Like You" resolving to a filler cover because
+  /// Adele is not in JioSaavn's catalogue at all. Weighted to overcome an exact
+  /// title, since an exact title is exactly what a cover has.
+  static const _artistMismatchPenalty = 7;
+
   /// Below this, a hit is a teaser or an interlude rather than the track.
   static const _snippetSeconds = 90;
 
@@ -89,7 +108,7 @@ class JioSaavnService {
   @visibleForTesting
   Map<String, dynamic>? pickBest(List results, String wantTitle, String? artist) {
     final wt = _norm(wantTitle);
-    final wtTokens = wt.split(' ').where((s) => s.isNotEmpty).toSet();
+    final wtTokens = wt.split(' ').where((s) => s.isNotEmpty).toList();
     final wa = artist != null ? _norm(artist) : '';
 
     Map<String, dynamic>? best;
@@ -100,7 +119,6 @@ class JioSaavnService {
       final info = r['more_info'];
       if (info is! Map || info['encrypted_media_url'] == null) continue; // unplayable
       final rt = _norm((r['title'] ?? '').toString());
-      var score = -i * 0.5;
 
       // The shorter of the two as a fraction of the longer — so a one-word hit
       // like "War" being a substring of a long Short title does NOT count as a
@@ -109,20 +127,56 @@ class JioSaavnService {
           ? 0.0
           : (rt.length < wt.length ? rt.length : wt.length) /
               (rt.length > wt.length ? rt.length : wt.length);
-      if (rt == wt) {
-        score += 10;
+      final rtTokens = rt.split(' ').where((s) => s.isNotEmpty).toList();
+      final rtSet = rtTokens.toSet();
+      // Every word of the wanted title present in the hit's. This is what makes
+      // a pasted YouTube title work: "Kesariya - Brahmastra" against JioSaavn's
+      // "Kesariya (From \"Brahmastra\")" is far too long a hit to clear the
+      // ratio below, and used to score 2.5 on word overlap alone — under the
+      // bar, so a perfectly good match resolved to nothing. Two words minimum:
+      // on one word it fires for any hit containing it, which is how "War"
+      // became a song from the film War.
+      final covers = wtTokens.length >= 2 && wtTokens.every(rtSet.contains);
+      // Word breaks are not reliable across transliterations: JioSaavn spells
+      // the Telugu hit "Buttabomma" and Spotify spells it "Butta Bomma". Word
+      // by word those share nothing, which below is not a match at all.
+      final squashed = rt.replaceAll(' ', '') == wt.replaceAll(' ', '');
+
+      final double titleScore;
+      if (rt == wt || squashed) {
+        titleScore = 10;
+      } else if (covers) {
+        titleScore = 7;
       } else if ((rt.contains(wt) || wt.contains(rt)) && ratio >= 0.5) {
-        score += 6;
+        titleScore = 6;
       } else {
-        final rtTokens = rt.split(' ').where((s) => s.isNotEmpty);
         final shared = rtTokens.where(wtTokens.contains).length;
-        score += (shared / (wtTokens.isEmpty ? 1 : wtTokens.length)) * 5;
+        titleScore = (shared / (wtTokens.isEmpty ? 1 : wtTokens.length)) * 5;
       }
 
+      // No agreement on the title at all is not a match, whatever else lines
+      // up. The artist bonus alone cleared the threshold, so "Neene Modalu Sonu
+      // Nigam" returned "Falak Dekhun" — a different song that happens to be
+      // his. A hit must share at least one word of the title to be in it.
+      if (titleScore <= 0) continue;
+
+      var score = titleScore - i * 0.5;
+
       if (wa.isNotEmpty) {
+        // primary_artists and the subtitle only — deliberately NOT
+        // more_info['music'], which is the composer credit and still names the
+        // original artist on a cover, so it matches everything and
+        // distinguishes nothing.
         final primary = (info['artistMap']?['primary_artists'] as List?) ?? const [];
-        final ra = _norm(primary.map((a) => (a is Map ? a['name'] : '') ?? '').join(' '));
-        if (wa.split(' ').any((t) => t.length > 2 && ra.contains(t))) score += 5;
+        final names = _norm(primary.map((a) => (a is Map ? a['name'] : '') ?? '').join(' '));
+        final ra = names.isNotEmpty ? names : _norm((r['subtitle'] ?? '').toString());
+        // Only when the hit carries artist data — with nothing to compare,
+        // silence is not evidence.
+        if (ra.isNotEmpty) {
+          score += wa.split(' ').any((t) => t.length > 2 && ra.contains(t))
+              ? 5
+              : -_artistMismatchPenalty;
+        }
       }
 
       // Load-bearing, not decoration: a variant's title is SHORTER than the
@@ -131,9 +185,7 @@ class JioSaavnService {
       // official title is too long to qualify for. Without a penalty here the
       // variant beats the song, and an import plays a 55-second unplugged cut
       // of a three-minute track.
-      for (final j in _variants) {
-        if (rt.contains(j) && !wt.contains(j)) score -= 4;
-      }
+      if (_variantRe.hasMatch(rt) && !_variantRe.hasMatch(wt)) score -= _variantPenalty;
 
       // A snippet is not the song. JioSaavn carries genuine sub-minute cuts and
       // reports their length truthfully, which catches the ones whose titles do
@@ -157,6 +209,9 @@ class JioSaavnService {
 
   /// Lowercase, strip punctuation/diacritics to bare words for comparison.
   String _norm(String s) => s
+      // JioSaavn ships titles HTML-escaped: `Tere Vaaste (From &quot;Zara…`.
+      // Left alone, `&quot;` becomes a stray 'quot' token in every comparison.
+      .replaceAll(RegExp(r'&(?:quot|apos|amp|lt|gt|nbsp|#0?39);'), ' ')
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
       .trim();
