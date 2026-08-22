@@ -301,7 +301,14 @@ class PlayerController extends ChangeNotifier {
   Future<void> exitVideoMode(Duration position, {required bool play}) async {
     handler.videoMode = false;
     try {
-      await handler.seek(position);
+      // The audio (JioSaavn) can be SHORTER than the video we came from. Seeking
+      // to or past its end completes the track and the queue advances — so audio
+      // resumes on the WRONG song. Clamp the resume inside the audio's length.
+      final dur = handler.player.duration;
+      final at = (dur != null && position >= dur - const Duration(seconds: 1))
+          ? dur - const Duration(seconds: 1)
+          : position;
+      await handler.seek(at < Duration.zero ? Duration.zero : at);
       if (play) await handler.play();
     } catch (_) {/* leaving Theater matters more than resuming exactly */}
     notifyListeners();
