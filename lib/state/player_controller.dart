@@ -46,9 +46,7 @@ class PlayerController extends ChangeNotifier {
     // When a list plays to its end (repeat off), roll on through the saved
     // library — next playlist, then the one after, wrapping to the first.
     handler.onQueueEnd = _onQueueEnd;
-    _loadLibrary();
-    _loadLikedCache();
-    _restoreSession();
+    _bootstrap();
     // Count listening on your own device (the website's stats). One tick a few
     // seconds in counts the song, and the seconds add up while it plays.
     _statsTimer = Timer.periodic(const Duration(seconds: 15), (_) => _countListening());
@@ -455,6 +453,28 @@ class PlayerController extends ChangeNotifier {
   // ── resume where you left off ──────────────────────────────────────────────
 
   bool _restoring = false;
+
+  /// Cold-start sequence: load the library and liked cache, resume the last
+  /// session, and — with nothing to resume and exactly ONE saved playlist —
+  /// open it by default, the way the website's home does. Cued, not played:
+  /// nothing is forced to make sound on launch; the first tap starts it.
+  Future<void> _bootstrap() async {
+    await _loadLibrary();
+    await _loadLikedCache();
+    await _restoreSession();
+    if (handler.tracks.isNotEmpty) return; // a session was restored
+    if (savedLists.length != 1) return; // none, or a choice to make
+    final only = savedLists.first;
+    if (only.tracks.isEmpty) return; // account stub; needs a network re-import
+    _sourceInput = only.id;
+    _listTitle = only.label;
+    final fresh = only.tracks.map((t) => Track.fromJson(t.toJson())).toList();
+    _restoring = true;
+    await handler.restore(fresh, 0, Duration.zero);
+    _restoring = false;
+    unawaited(songIndex.record(fresh, listTitle: only.label, listId: only.id));
+    notifyListeners();
+  }
 
   Future<void> _restoreSession() async {
     final s = await _session.load();
