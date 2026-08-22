@@ -30,13 +30,21 @@ class Resolver {
   // replay to the media player. (These mirror youtube_explode's own clients;
   // androidVr/mediaConnect send no special UA.)
   static const _uaAndroid = 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip';
+  static const _uaAndroidMusic = 'com.google.android.youtube/19.29.1  (Linux; U; Android 11) gzip';
   static const _uaIos = 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
   static const _uaTv = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version,gzip(gfe)';
 
+  // Lead with the two clients the library builds to NOT need a PO Token
+  // (androidSdkless, androidMusic) — the missing 'android'/'androidVr' clients
+  // above them demand a token we can't mint on-device, which is what 403'd the
+  // byte download ("Source error") even on a residential IP. The token-free
+  // clients come first; the rest stay as fallback.
   static final _clientChain = <(String, List<YoutubeApiClient>, String?)>[
+    ('androidSdkless', [YoutubeApiClient.androidSdkless], _uaAndroid),
+    ('androidMusic', [YoutubeApiClient.androidMusic], _uaAndroidMusic),
+    ('ios', [YoutubeApiClient.ios], _uaIos),
     ('android', [YoutubeApiClient.android], _uaAndroid),
     ('androidVr', [YoutubeApiClient.androidVr], null),
-    ('ios', [YoutubeApiClient.ios], _uaIos),
     ('mediaConnect', [YoutubeApiClient.mediaConnect], null),
     ('tv', [YoutubeApiClient.tv], _uaTv),
   ];
