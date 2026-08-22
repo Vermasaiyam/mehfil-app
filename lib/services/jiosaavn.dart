@@ -17,7 +17,7 @@ import 'debug_log.dart';
 /// on-device YouTube extraction when JioSaavn has no match.
 class JioSaavnService {
   static const _search =
-      'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=4&p=1&q=';
+      'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=6&p=1&q=';
 
   // JioSaavn encrypts each song's media URL with single DES-ECB under this fixed
   // key (public — the same key every JioSaavn client uses). pointycastle ships
@@ -33,7 +33,9 @@ class JioSaavnService {
   /// YouTube-style title; it is cleaned before searching.
   Future<String?> audioUrl(String title, {String? artist}) async {
     try {
-      final q = _query(title, artist);
+      final wantTitle = _clean(title);
+      if (wantTitle.isEmpty) return null;
+      final q = (artist != null && artist.isNotEmpty) ? '$wantTitle $artist' : wantTitle;
       final res = await http
           .get(Uri.parse('$_search${Uri.encodeQueryComponent(q)}'))
           .timeout(const Duration(seconds: 8));
@@ -47,11 +49,14 @@ class JioSaavnService {
         mlog('jiosaavn', 'no results q="$q"');
         return null;
       }
-      final song = results.first as Map<String, dynamic>;
-      final info = song['more_info'];
+      // Score candidates so a cover/remix/same-titled different song doesn't win
+      // just for ranking first — the wrong-song bug. Falls back to the first
+      // playable hit only when nothing scores.
+      final song = _pickBest(results, wantTitle, artist);
+      final info = song?['more_info'];
       final enc = info is Map ? info['encrypted_media_url'] as String? : null;
-      if (enc == null) {
-        mlog('jiosaavn', 'match "${song['title']}" but no media url q="$q"');
+      if (song == null || enc == null) {
+        mlog('jiosaavn', 'no playable match q="$q"');
         return null;
       }
       var url = _decrypt(enc);
@@ -66,6 +71,67 @@ class JioSaavnService {
     }
   }
 
+  /// Choose the result best matching [wantTitle] (+ [artist]); null-safe. Mirrors
+  /// the website's scorer (lib/saavnMatch.ts).
+  Map<String, dynamic>? _pickBest(List results, String wantTitle, String? artist) {
+    final wt = _norm(wantTitle);
+    final wtTokens = wt.split(' ').where((s) => s.isNotEmpty).toSet();
+    final wa = artist != null ? _norm(artist) : '';
+    const junk = ['remix', 'lofi', 'lo fi', 'cover', 'karaoke', 'instrumental',
+      'live', 'reverb', 'slowed', 'sped up', 'mashup', '8d', 'chipmunk'];
+
+    Map<String, dynamic>? best;
+    var bestScore = double.negativeInfinity;
+    for (var i = 0; i < results.length; i++) {
+      final r = results[i];
+      if (r is! Map) continue;
+      final info = r['more_info'];
+      if (info is! Map || info['encrypted_media_url'] == null) continue; // unplayable
+      final rt = _norm((r['title'] ?? '').toString());
+      var score = -i * 0.5;
+
+      if (rt == wt) {
+        score += 10;
+      } else if (rt.contains(wt) || wt.contains(rt)) {
+        score += 6;
+      } else {
+        final rtTokens = rt.split(' ').where((s) => s.isNotEmpty);
+        final shared = rtTokens.where(wtTokens.contains).length;
+        score += (shared / (wtTokens.isEmpty ? 1 : wtTokens.length)) * 5;
+      }
+
+      if (wa.isNotEmpty) {
+        final primary = (info['artistMap']?['primary_artists'] as List?) ?? const [];
+        final ra = _norm(primary.map((a) => (a is Map ? a['name'] : '') ?? '').join(' '));
+        if (wa.split(' ').any((t) => t.length > 2 && ra.contains(t))) score += 5;
+      }
+
+      for (final j in junk) {
+        if (rt.contains(j) && !wt.contains(j)) score -= 4;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = r.cast<String, dynamic>();
+      }
+    }
+    // Nothing scored — first playable hit.
+    if (best == null) {
+      for (final r in results) {
+        if (r is Map && r['more_info'] is Map && r['more_info']['encrypted_media_url'] != null) {
+          return r.cast<String, dynamic>();
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Lowercase, strip punctuation/diacritics to bare words for comparison.
+  String _norm(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+
   /// DES-ECB (PKCS7) decrypt of JioSaavn's `encrypted_media_url` → the real
   /// CDN URL.
   String _decrypt(String encB64) {
@@ -74,10 +140,9 @@ class JioSaavnService {
     return utf8.decode(cipher.process(base64.decode(encB64)));
   }
 
-  /// Turn a messy YouTube-style title into a clean search query: drop
-  /// "(Official Video)", "Lyrical", everything after a | / [ separator, then
-  /// append the artist when we have one (helps disambiguate covers/remixes).
-  String _query(String title, String? artist) {
+  /// Trim a messy YouTube-style title into a clean search term: drop
+  /// "(Official Video)", "Lyrical", everything after a | / [ separator.
+  String _clean(String title) {
     var t = title;
     final cut = t.indexOf(RegExp(r'[|(\[]'));
     if (cut > 3) t = t.substring(0, cut);
@@ -87,7 +152,6 @@ class JioSaavnService {
             caseSensitive: false),
         ' ');
     t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (t.isEmpty) t = title;
-    return (artist != null && artist.isNotEmpty) ? '$t $artist' : t;
+    return t.isEmpty ? title.trim() : t;
   }
 }
