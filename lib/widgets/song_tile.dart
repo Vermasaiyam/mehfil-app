@@ -33,12 +33,19 @@ class SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
     final liked = c.isSongLiked(song.videoId);
+    // The song playing right now: highlighted, with a Pause over its art, and a
+    // tap toggles play/pause instead of restarting it.
+    final active = !selecting && c.current?.videoId == song.videoId;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: selecting ? onSelectToggle : () => c.playSong(song),
+      onTap: selecting
+          ? onSelectToggle
+          : active
+              ? c.toggle
+              : () => c.playSong(song),
       onLongPress: onLongPress,
       child: Container(
-        color: selected ? Colors.white.withValues(alpha: 0.05) : Colors.transparent,
+        color: (selected || active) ? Colors.white.withValues(alpha: 0.06) : Colors.transparent,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
         child: Row(
           children: [
@@ -51,7 +58,7 @@ class SongTile extends StatelessWidget {
                   size: 22),
               const SizedBox(width: 12),
             ],
-            _Art(url: song.artUrl ?? _thumb(song.videoId)),
+            _Art(url: song.artUrl ?? _thumb(song.videoId), active: active, playing: c.playing),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -60,7 +67,8 @@ class SongTile extends StatelessWidget {
                   Text(song.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
+                      style: TextStyle(
+                          color: active ? Gold.c400 : Cream.c50, fontSize: 13.5)),
                   if ((song.artist ?? '').isNotEmpty)
                     Text(song.artist!,
                         maxLines: 1,
@@ -87,8 +95,10 @@ class SongTile extends StatelessWidget {
 }
 
 class _Art extends StatelessWidget {
-  const _Art({required this.url});
+  const _Art({required this.url, this.active = false, this.playing = false});
   final String url;
+  final bool active;
+  final bool playing;
 
   @override
   Widget build(BuildContext context) {
@@ -97,16 +107,27 @@ class _Art extends StatelessWidget {
       child: SizedBox(
         width: 44,
         height: 44,
-        child: CachedNetworkImage(
-            imageUrl: url,
-            fit: BoxFit.cover,
-            memCacheWidth: 132, // decode ~slot size; disk-cached, no re-download
-            fadeInDuration: Duration.zero, // appear instantly, as before
-            placeholder: (_, __) => Container(color: AppInk.c600),
-            errorWidget: (_, __, ___) => Container(
-                color: AppInk.c600,
-                child: const Icon(Icons.music_note_rounded,
-                    color: Cream.c600, size: 18))),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                memCacheWidth: 132, // decode ~slot size; disk-cached, no re-download
+                fadeInDuration: Duration.zero, // appear instantly, as before
+                placeholder: (_, __) => Container(color: AppInk.c600),
+                errorWidget: (_, __, ___) => Container(
+                    color: AppInk.c600,
+                    child: const Icon(Icons.music_note_rounded,
+                        color: Cream.c600, size: 18))),
+            if (active)
+              Container(
+                color: Colors.black.withValues(alpha: 0.45),
+                child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: Gold.c400, size: 22),
+              ),
+          ],
+        ),
       ),
     );
   }

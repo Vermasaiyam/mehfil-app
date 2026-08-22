@@ -50,9 +50,25 @@ class LibraryBody extends StatelessWidget {
   }
 
   Widget _tile(BuildContext context, PlayerController c, SavedList l) {
+    // The running playlist: gold title, a Pause over its art, and a tap toggles
+    // play/pause rather than reopening it.
+    final active = c.currentListId == l.id;
+    final cover = (l.artUrl == null || l.artUrl!.isEmpty)
+        ? Container(width: 48, height: 48, color: AppInk.c600, child: Icon(Icons.music_note, color: Gold.c400.withValues(alpha: 0.5), size: 20))
+        : CachedNetworkImage(
+            imageUrl: l.artUrl!,
+            width: 48,
+            height: 48,
+            fit: BoxFit.cover,
+            errorWidget: (_, __, ___) => Container(width: 48, height: 48, color: AppInk.c600),
+          );
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       onTap: () {
+        if (active) {
+          c.toggle();
+          return;
+        }
         // A synced list with no local tracks needs the network to load.
         if (l.tracks.isEmpty &&
             blockedOffline(context,
@@ -64,15 +80,22 @@ class LibraryBody extends StatelessWidget {
       },
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: (l.artUrl == null || l.artUrl!.isEmpty)
-            ? Container(width: 48, height: 48, color: AppInk.c600, child: Icon(Icons.music_note, color: Gold.c400.withValues(alpha: 0.5), size: 20))
-            : CachedNetworkImage(
-                imageUrl: l.artUrl!,
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => Container(width: 48, height: 48, color: AppInk.c600),
-              ),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              cover,
+              if (active)
+                Container(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  child: Icon(c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Gold.c400, size: 24),
+                ),
+            ],
+          ),
+        ),
       ),
       title: Row(
         children: [
@@ -84,7 +107,7 @@ class LibraryBody extends StatelessWidget {
             child: Text(l.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Cream.c50, fontSize: 14.5)),
+                style: TextStyle(color: active ? Gold.c400 : Cream.c50, fontSize: 14.5)),
           ),
         ],
       ),

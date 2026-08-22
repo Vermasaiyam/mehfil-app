@@ -104,6 +104,9 @@ class PlayerController extends ChangeNotifier {
   List<Track> get tracks => handler.tracks;
   int get currentIndex => handler.currentIndex;
   Track? get current => handler.current;
+  /// What the current queue was opened from — the saved-list id / source, used
+  /// to mark the running playlist as active in the home and library lists.
+  String? get currentListId => _sourceInput;
   bool get playing => handler.player.playing;
   RepeatMode get repeat => handler.repeat;
   bool get shuffle => handler.shuffle;

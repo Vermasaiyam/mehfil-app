@@ -248,8 +248,26 @@ class PlaylistCarousel extends StatelessWidget {
                 final l = lists[i];
                 final url = l.artUrl ??
                     (l.tracks.isNotEmpty ? l.tracks.first.thumbnail : '');
+                // The running playlist: gold ring + title, a Pause over its art,
+                // and a tap toggles play/pause rather than reopening it.
+                final active = c.currentListId == l.id;
+                final cover = url.isEmpty
+                    ? Container(
+                        color: AppInk.c600,
+                        child: const Icon(Icons.queue_music_rounded,
+                            color: Cream.c600, size: 24))
+                    : CachedNetworkImage(
+                        imageUrl: url,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 320, // ~118px slot, disk-cached
+                        fadeInDuration: Duration.zero,
+                        placeholder: (_, __) => Container(color: AppInk.c600),
+                        errorWidget: (_, __, ___) => Container(
+                            color: AppInk.c600,
+                            child: const Icon(Icons.queue_music_rounded,
+                                color: Cream.c600, size: 24)));
                 return GestureDetector(
-                  onTap: () => c.openSaved(l),
+                  onTap: () => active ? c.toggle() : c.openSaved(l),
                   child: SizedBox(
                     width: 118,
                     child: Column(
@@ -260,29 +278,35 @@ class PlaylistCarousel extends StatelessWidget {
                           child: SizedBox(
                             width: 118,
                             height: 118,
-                            child: url.isEmpty
-                                ? Container(
-                                    color: AppInk.c600,
-                                    child: const Icon(Icons.queue_music_rounded,
-                                        color: Cream.c600, size: 24))
-                                : CachedNetworkImage(
-                                    imageUrl: url,
-                                    fit: BoxFit.cover,
-                                    memCacheWidth: 320, // ~118px slot, disk-cached
-                                    fadeInDuration: Duration.zero,
-                                    placeholder: (_, __) => Container(color: AppInk.c600),
-                                    errorWidget: (_, __, ___) => Container(
-                                        color: AppInk.c600,
-                                        child: const Icon(Icons.queue_music_rounded,
-                                            color: Cream.c600, size: 24))),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                cover,
+                                if (active)
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.4),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: Gold.c400, width: 2),
+                                    ),
+                                    child: Icon(
+                                        c.playing
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        color: Gold.c400, size: 30),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(l.label,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: Cream.c200, fontSize: 12, height: 1.25)),
+                            style: TextStyle(
+                                color: active ? Gold.c400 : Cream.c200,
+                                fontSize: 12,
+                                height: 1.25)),
                       ],
                     ),
                   ),
@@ -378,10 +402,13 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.read<PlayerController>();
+    final c = context.watch<PlayerController>();
     final url = song.artUrl ?? 'https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg';
+    // The song playing now: gold ring + title, a Pause over the art, and a tap
+    // toggles rather than restarting.
+    final active = c.current?.videoId == song.videoId;
     return GestureDetector(
-      onTap: () => c.playSong(song),
+      onTap: () => active ? c.toggle() : c.playSong(song),
       child: SizedBox(
         width: 116,
         child: Column(
@@ -392,23 +419,40 @@ class _Card extends StatelessWidget {
               child: SizedBox(
                 width: 116,
                 height: 116,
-                child: CachedNetworkImage(
-                    imageUrl: url,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 320, // ~116px slot, disk-cached
-                    fadeInDuration: Duration.zero,
-                    placeholder: (_, __) => Container(color: AppInk.c600),
-                    errorWidget: (_, __, ___) => Container(
-                        color: AppInk.c600,
-                        child: const Icon(Icons.music_note_rounded,
-                            color: Cream.c600, size: 22))),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                        imageUrl: url,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 320, // ~116px slot, disk-cached
+                        fadeInDuration: Duration.zero,
+                        placeholder: (_, __) => Container(color: AppInk.c600),
+                        errorWidget: (_, __, ___) => Container(
+                            color: AppInk.c600,
+                            child: const Icon(Icons.music_note_rounded,
+                                color: Cream.c600, size: 22))),
+                    if (active)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Gold.c400, width: 2),
+                        ),
+                        child: Icon(
+                            c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: Gold.c400, size: 30),
+                      ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 8),
             Text(song.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Cream.c200, fontSize: 12, height: 1.25)),
+                style: TextStyle(
+                    color: active ? Gold.c400 : Cream.c200, fontSize: 12, height: 1.25)),
           ],
         ),
       ),
