@@ -90,9 +90,16 @@ class JioSaavnService {
       final rt = _norm((r['title'] ?? '').toString());
       var score = -i * 0.5;
 
+      // The shorter of the two as a fraction of the longer — so a one-word hit
+      // like "War" being a substring of a long Short title does NOT count as a
+      // match (it used to score +6 and play a wrong song).
+      final ratio = rt.isEmpty || wt.isEmpty
+          ? 0.0
+          : (rt.length < wt.length ? rt.length : wt.length) /
+              (rt.length > wt.length ? rt.length : wt.length);
       if (rt == wt) {
         score += 10;
-      } else if (rt.contains(wt) || wt.contains(rt)) {
+      } else if ((rt.contains(wt) || wt.contains(rt)) && ratio >= 0.5) {
         score += 6;
       } else {
         final rtTokens = rt.split(' ').where((s) => s.isNotEmpty);
@@ -115,15 +122,12 @@ class JioSaavnService {
         best = r.cast<String, dynamic>();
       }
     }
-    // Nothing scored — first playable hit.
-    if (best == null) {
-      for (final r in results) {
-        if (r is Map && r['more_info'] is Map && r['more_info']['encrypted_media_url'] != null) {
-          return r.cast<String, dynamic>();
-        }
-      }
-    }
-    return best;
+    // Only a CONFIDENT match. Below the threshold the title barely relates to
+    // any result (a Short, a non-song video), and returning the top hit anyway
+    // played a completely wrong song — so return nothing and let the caller
+    // fall back to YouTube, which plays the real audio. Exact (+10) or a real
+    // substring (+6) clears 4 easily; a weak word overlap does not.
+    return bestScore >= 4 ? best : null;
   }
 
   /// Lowercase, strip punctuation/diacritics to bare words for comparison.
