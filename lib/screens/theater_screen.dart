@@ -36,6 +36,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool _fullscreen = false;
   bool _exiting = false;
   bool _resumePlaying = true;
+  /// Whether the floating chrome (title + transport) shows over a fullscreen
+  /// video. A tap toggles it — the way every full-screen player, and the
+  /// website's own immersive mode, work. A tap must NOT collapse fullscreen;
+  /// that reads as the video exiting on you. Exit is the explicit button.
+  bool _chrome = true;
 
   PlayerController get _c => context.read<PlayerController>();
 
@@ -151,6 +156,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _toggleFullscreen() async {
     _fullscreen = !_fullscreen;
+    _chrome = true; // controls always visible when the screen state changes
     if (_fullscreen) {
       await SystemChrome.setPreferredOrientations(
           [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
@@ -268,7 +274,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Widget _fullscreenView(VideoPlayerController? v) {
     if (v == null) {
       return GestureDetector(
-        onTap: _toggleFullscreen,
+        onTap: () => setState(() => _chrome = !_chrome),
         child: Container(
           color: Colors.black,
           alignment: Alignment.center,
@@ -276,14 +282,78 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       );
     }
+    final track = _c.current;
     return Container(
       color: Colors.black,
-      alignment: Alignment.center,
-      // Double-tap left/right to seek (10s); a single tap toggles fullscreen.
-      child: DoubleTapSeek(
-        onSeek: _seekVideoBy,
-        onTap: _toggleFullscreen,
-        child: AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v)),
+      child: Stack(
+        children: [
+          // The picture fills the screen. Double-tap left/right seeks; a single
+          // tap toggles the chrome — it does NOT leave fullscreen.
+          Positioned.fill(
+            child: DoubleTapSeek(
+              onSeek: _seekVideoBy,
+              onTap: () => setState(() => _chrome = !_chrome),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio,
+                  child: VideoPlayer(v),
+                ),
+              ),
+            ),
+          ),
+          // Floating chrome, over the film, toggled by the tap above. The only
+          // way out of fullscreen is the button here — matching the website's
+          // immersive mode, where tapping never collapses the video.
+          if (_chrome) ...[
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 24),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.black87, Colors.transparent],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: _toggleFullscreen,
+                        icon: const Icon(Icons.fullscreen_exit_rounded,
+                            color: Cream.c200, size: 28),
+                      ),
+                      Expanded(
+                        child: Text(
+                          track?.title ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Cream.c50, fontSize: 15, fontFamily: 'Georgia'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (track != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: _controls(_c, track),
+                  ),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
