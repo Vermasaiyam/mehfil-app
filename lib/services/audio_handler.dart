@@ -254,6 +254,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           if (videoId == null) {
             videoId = await _resolver.ensureVideoId(track);
             if (token != _loadToken) return;
+            // An import arrives with no videoId, and the thumbnail is derived
+            // from it — so until now this song had no picture to show and the
+            // notification kept the previous one.
+            if (videoId != null) _setMediaItem(track, buffering: true);
           }
           if (videoId != null && _directStreamOk != false) {
             final url = await _resolver.audioUrl(videoId);
@@ -365,6 +369,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         mlog('play', 'no JioSaavn match — searching YouTube by name "${track.searchQuery}"');
         videoId = await _resolver.ensureVideoId(track);
         if (token != _loadToken) return;
+        // See above: the art is derived from the videoId, so an imported track
+        // has none to show until this point.
+        if (videoId != null) _setMediaItem(track, buffering: true);
       }
       if (videoId == null) {
         if (_resolver.rateLimited) {
@@ -664,7 +671,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       title: track.title,
       artist: track.artist ?? 'Mehfil',
       artUri: track.thumbnail.isNotEmpty ? Uri.parse(track.thumbnail) : null,
-      duration: _player.duration,
+      // The player still holds the PREVIOUS track's duration at the moment a
+      // new one is announced, so the queue's own figure goes first — otherwise
+      // the notification shows the last song's length until this one loads.
+      duration: track.seconds != null
+          ? Duration(seconds: track.seconds!)
+          : _player.duration,
     ));
   }
 
@@ -699,7 +711,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       },
       androidCompactActionIndices: const [0, 1, 2],
       processingState: switch (_player.processingState) {
-        ProcessingState.idle => AudioProcessingState.idle,
+        // just_audio drops to idle for an instant between one setUrl and the
+        // next. Reported as idle, Android tears the media notification down and
+        // builds it again — which is the controls vanishing for a beat every
+        // time you skip from the notification itself. While we are knowingly
+        // loading the next track, say loading; idle is for when there is
+        // genuinely nothing to control.
+        ProcessingState.idle =>
+          _loading ? AudioProcessingState.loading : AudioProcessingState.idle,
         ProcessingState.loading => AudioProcessingState.loading,
         ProcessingState.buffering => AudioProcessingState.buffering,
         ProcessingState.ready => AudioProcessingState.ready,
