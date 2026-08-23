@@ -98,7 +98,7 @@ class _MainShellState extends State<MainShell> {
       const TourStep(
         title: 'Welcome to Mehfil',
         body:
-            'A quiet place to play the playlists you already have — and, unlike a website, it keeps playing with your screen off. A quick tour; leave any time.',
+            'A quiet place to play the playlists you already have — and it keeps every song playing with your screen off. A quick tour; leave any time.',
       ),
       TourStep(
         target: _pasteKey,
