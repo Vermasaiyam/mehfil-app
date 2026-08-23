@@ -1,5 +1,9 @@
 name: Release APK
 
+# Shown in the Actions list instead of "Release APK" over and over, so a run
+# can be found by what it produced.
+run-name: "APK · ${{ inputs.version || 'from pubspec' }} · build ${{ github.run_number }}"
+
 # Builds a signed release APK and publishes it to a SEPARATE PUBLIC repo,
 # `mehfil-releases`, which is what the website links to for download. This repo
 # (mehfil-app) can stay private: a private repo's release assets are not
@@ -9,6 +13,18 @@ name: Release APK
 #   https://github.com/<owner>/mehfil-releases/releases/latest/download/mehfil.apk
 #
 # Modelled on ecommerce_app's build-apk.yml, trimmed to one product.
+#
+# Every build is TAGGED, both here and there:
+#   • this repo gets an annotated git tag at the exact commit that was built,
+#     so what shipped can always be checked out again
+#   • the releases repo gets a versioned release ALONGSIDE the rolling `latest`,
+#     so an individual build can be downloaded and pointed at, while the
+#     website's fixed `latest` URL keeps working
+#
+# The tag is the pubspec version string with a `v`: v1.0.0+42, where 42 is the
+# CI run number. The run number is also the Android versionCode, which has to
+# rise for a new APK to install over an older one — without it every build
+# shipped as versionCode 1 and the phone treated a fresh build as the same app.
 #
 # Trigger it either way:
 #   • push a tag like v1.0.0      → builds and replaces the public APK
@@ -55,6 +71,36 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Work out the version
+        id: v
+        # One place decides what this build is called, and everything after —
+        # the APK, the git tag, the release — uses it. Precedence: the version
+        # typed into the dispatch form, else the tag that triggered the run,
+        # else whatever pubspec says.
+        run: |
+          set -euo pipefail
+          INPUT="${{ github.event.inputs.version }}"
+          REF="${{ github.ref_name }}"
+          PUBSPEC=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//' | cut -d+ -f1)
+          if [ -n "$INPUT" ]; then
+            NAME="${INPUT#v}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            NAME="${REF#v}"; NAME="${NAME%%+*}"
+          else
+            NAME="$PUBSPEC"
+          fi
+          # versionCode is ALWAYS the run number: it has to rise every time, and
+          # a tag's own build metadata could easily go backwards.
+          BUILD="${{ github.run_number }}"
+          # The release is named after the tag that started the run, when one
+          # did — publishing a tag push as some other name would leave the tag
+          # you pushed pointing at a release that is not called that.
+          if [ "${{ github.ref_type }}" = "tag" ]; then TAG="$REF"; else TAG="v$NAME+$BUILD"; fi
+          echo "name=$NAME"   >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG"     >> "$GITHUB_OUTPUT"
+          echo "Building $NAME+$BUILD as $TAG"
+
       - name: Resolve dependencies
         run: flutter pub get
 
@@ -88,12 +134,16 @@ jobs:
         # --obfuscate scrambles the Dart identifiers; --split-debug-info keeps
         # the symbol maps out of the APK (needed to de-obfuscate a stack trace
         # later). R8/minify stays off — the audio libs use reflection.
+        #
+        # --build-number is the Android versionCode and MUST rise for a new APK
+        # to install over an older one. It was never passed, so every build
+        # shipped as versionCode 1 and a phone saw a fresh build as the same
+        # app. The CI run number is monotonic, which is exactly what it needs.
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            flutter build apk --release --split-per-abi --build-name=${{ github.event.inputs.version }} --obfuscate --split-debug-info=build/symbols
-          else
-            flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
-          fi
+          flutter build apk --release --split-per-abi \
+            --build-name=${{ steps.v.outputs.name }} \
+            --build-number=${{ steps.v.outputs.build }} \
+            --obfuscate --split-debug-info=build/symbols
 
       - name: Name the artifacts
         run: |
@@ -139,6 +189,46 @@ jobs:
               --notes "The latest Mehfil Android build. Most phones: download mehfil.apk. Very old (32-bit) phones: mehfil-arm32.apk."
           fi
           echo "Published → https://github.com/$RELEASES_REPO/releases/latest/download/mehfil.apk"
+
+          # AND a release of its own, so this particular build can be found,
+          # linked to and rolled back to. `latest` above is a moving target by
+          # design — it is what the website points at — so on its own there was
+          # no way to say "the APK from build 42" at all.
+          TAG="${{ steps.v.outputs.tag }}"
+          if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" mehfil.apk mehfil-arm32.apk --repo "$RELEASES_REPO" --clobber
+          else
+            # --latest=false so this never displaces the rolling `latest`
+            # release the website's download URL depends on.
+            gh release create "$TAG" mehfil.apk mehfil-arm32.apk --repo "$RELEASES_REPO" \
+              --latest=false \
+              --title "Mehfil $TAG" \
+              --notes "Mehfil ${{ steps.v.outputs.name }} (build ${{ steps.v.outputs.build }}), from mehfil-app@${{ github.sha }}. Most phones: mehfil.apk — very old 32-bit phones: mehfil-arm32.apk."
+          fi
+          echo "Versioned → https://github.com/$RELEASES_REPO/releases/tag/$TAG"
+
+      - name: Tag this commit
+        # So the source of any APK can be checked out again. Annotated, not
+        # lightweight, so it carries who built it and when.
+        #
+        # Skipped when a tag is what STARTED the run — that tag already points
+        # here. Never fatal: an APK that built is worth publishing even if the
+        # tag cannot be written, so this reports and carries on.
+        if: github.ref_type != 'tag'
+        continue-on-error: true
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::notice::$TAG already exists — leaving it where it is."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Mehfil $TAG — built by run ${{ github.run_number }}"
+          git push origin "$TAG"
+          echo "::notice::Tagged $TAG"
 
       - uses: actions/upload-artifact@v4
         with:
