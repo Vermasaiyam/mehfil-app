@@ -113,4 +113,21 @@ void main() {
     final merged = SyncService.mergeLibraries([a], [b]).single;
     expect(merged.tracks.map((x) => x.videoId), ['x']);
   });
+  _mergeDedupeTests();
+}
+
+void _mergeDedupeTests() {
+  test('a merge dedupes by song, not by whichever key each side happens to have', () {
+    // The case a merge is FOR. The same song met in a YouTube list knows its
+    // video id; arriving from a Spotify import it knows only a title and an
+    // artist until the queue reaches it. Compared by id alone those are two
+    // different songs, and every overlapping song came through twice.
+    final fromYouTube = Track(videoId: 'abc', title: 'Tum Se Hi', artist: 'Mohit Chauhan');
+    final fromSpotify = Track(title: 'Tum Se Hi', artist: 'Mohit Chauhan');
+    expect(sameSong(fromYouTube, fromSpotify), isTrue);
+
+    // And still never the title alone: a cover shares it, and swallowing a
+    // cover as a duplicate of the song it covers is its own bug.
+    expect(sameSong(fromSpotify, Track(title: 'Tum Se Hi', artist: 'Someone Else')), isFalse);
+  });
 }

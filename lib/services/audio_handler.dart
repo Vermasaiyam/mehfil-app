@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/track.dart';
+import 'own_lists.dart';
 import 'audio_cache.dart';
 import 'debug_log.dart';
 import 'jiosaavn.dart';
@@ -186,9 +187,29 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   /// Add to the end without disturbing what is playing.
-  void addAll(List<Track> tracks) {
-    _queue.addAll(tracks);
+  /// Merge tracks into the queue, skipping songs already in it. Returns how
+  /// many were actually added.
+  ///
+  /// [sameSong] rather than a plain id compare, and the difference is the whole
+  /// reason anyone merges. A song met in a YouTube list knows its video id; the
+  /// same song arriving from a Spotify import knows only a title and an artist
+  /// until the queue reaches it. Comparing ids alone, those are two different
+  /// songs — so every overlapping song came through twice, in exactly the
+  /// situation two lists overlap in.
+  ///
+  /// Never the title alone: a cover shares it, and swallowing a cover as a
+  /// duplicate of the song it covers is its own bug.
+  int addAll(List<Track> tracks) {
+    final added = <Track>[];
+    for (final t in tracks) {
+      if (_queue.any((have) => sameSong(have, t))) continue;
+      if (added.any((have) => sameSong(have, t))) continue;
+      added.add(t);
+    }
+    if (added.isEmpty) return 0;
+    _queue.addAll(added);
     _publishQueue();
+    return added.length;
   }
 
   /// Reorder the queue, keeping the currently-playing track current.
