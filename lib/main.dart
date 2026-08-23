@@ -15,6 +15,9 @@ import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/deep_link_service.dart';
+import 'services/jam.dart';
+import 'services/jam_service.dart';
+import 'screens/jam_sheet.dart';
 import 'services/firebase_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/library_service.dart';
@@ -146,6 +149,7 @@ class MehfilApp extends StatefulWidget {
 
 class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   late final PlayerController _controller;
+  late final JamService _jam;
   final DeepLinkService _deepLinks = DeepLinkService();
 
   @override
@@ -153,6 +157,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     super.initState();
     _controller = PlayerController(audioHandler,
         stats: statsService, songs: songsService, sync: syncService);
+    _jam = JamService(authService, _controller);
+    // The jam publishes off the player's own notifications rather than the
+    // player knowing anything about jams — `publish` is a no-op outside a room,
+    // and `jamChanged` decides whether a change is worth a write.
+    _controller.addListener(_jam.publish);
     // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
     unawaited(_deepLinks.init(_onDeepLink));
     // The library follows a listener between devices: pull the account down and
@@ -206,6 +215,18 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   /// Open a link that launched or was sent to the app, then show the player.
   Future<void> _onDeepLink(String url) async {
     if (url.trim().isEmpty) return;
+    /// A JAM LINK IS NOT A REQUEST TO PLAY SOMETHING — it is a request to join a
+    /// room that is already playing. Whatever this phone was listening to is
+    /// left where it was; the room's timeline arrives in a moment and takes
+    /// over. The sheet is opened rather than the room joined outright: joining
+    /// is audible on every other device in it.
+    final jam = jamFromUrl(url);
+    if (jam != null) {
+      _jam.invite = jam;
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null) unawaited(showJamSheet(ctx));
+      return;
+    }
     await _controller.open(url);
     if (!mounted) return;
     if (_controller.tracks.isNotEmpty && _controller.error == null) {
@@ -231,6 +252,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ChangeNotifierProvider.value(value: statsService),
         ChangeNotifierProvider.value(value: authService),
         ChangeNotifierProvider.value(value: connectivity),
+        ChangeNotifierProvider.value(value: _jam),
       ],
       child: MaterialApp(
         navigatorKey: navigatorKey,

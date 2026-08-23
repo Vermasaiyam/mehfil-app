@@ -9,8 +9,10 @@ import '../main.dart';
 import '../nav.dart';
 import '../services/auth_service.dart';
 import '../services/security_service.dart';
+import '../services/jam_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/offline_banner.dart';
@@ -607,6 +609,7 @@ class _LibraryTab extends StatelessWidget {
                   const Text('Library',
                       style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
                   const Spacer(),
+                  const _JamButton(),
                   const _SyncButton(),
                 ],
               ),
@@ -648,6 +651,31 @@ class _LibraryTab extends StatelessWidget {
 
 /// "Sync all to your profile" — a manual, forced two-way reconcile. Only shown
 /// when signed in; otherwise a nudge to sign in.
+/// Start or join a jam — the room several devices play from together.
+///
+/// Shows the CODE once there is one, not the word: it is the thing being read
+/// out across the room, and hunting for it inside a sheet is the moment
+/// somebody gives up on the feature.
+class _JamButton extends StatelessWidget {
+  const _JamButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final jam = context.watch<JamService>();
+    final room = jam.room;
+    return TextButton.icon(
+      onPressed: () => showJamSheet(context),
+      icon: Icon(Icons.groups_rounded,
+          color: room != null ? Gold.c400 : Cream.c600, size: 18),
+      label: Text(room?.code ?? 'Jam',
+          style: TextStyle(
+              color: room != null ? Gold.c400 : Cream.c400,
+              fontSize: 12.5,
+              letterSpacing: room != null ? 2 : 0)),
+    );
+  }
+}
+
 class _SyncButton extends StatefulWidget {
   const _SyncButton();
   @override

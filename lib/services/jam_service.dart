@@ -1,0 +1,353 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+
+import '../state/player_controller.dart';
+import 'auth_service.dart';
+import 'firebase_service.dart';
+import 'jam.dart';
+
+/// The room a jam lives in, and keeping this device in step with it.
+///
+/// All the thinking is in `jam.dart` — this carries it over the wire, drives
+/// the player from it, and does the one thing that cannot be pure: agreeing on
+/// what time it is.
+///
+/// THE CLOCK IS THE WHOLE PROBLEM. A phone's clock is routinely a minute out,
+/// and a minute here is a minute of the song. So no device trusts its own: each
+/// measures its offset from the server once when it joins, and every timestamp
+/// written or read is on that shared clock.
+///
+/// Two jobs, and they must not chase each other. FOLLOW applies the room's
+/// timeline, on every change and on a slow tick (drift accumulates quietly:
+/// nothing changes, no snapshot arrives, and a phone that decodes a fraction
+/// slow is seconds out by the end of a song). PUBLISH tells the room what the
+/// person at THIS device did. The echo between them is stopped twice over: a
+/// device ignores the snapshot of its own write, and stops publishing for a
+/// moment after following one.
+class JamRoom {
+  const JamRoom({
+    required this.code,
+    required this.host,
+    required this.hostName,
+    required this.open,
+  });
+
+  final String code;
+  final String host;
+  final String hostName;
+
+  /// Anyone in the room may change what plays, not just whoever started it.
+  final bool open;
+
+  JamRoom copyWith({bool? open}) => JamRoom(
+        code: code,
+        host: host,
+        hostName: hostName,
+        open: open ?? this.open,
+      );
+}
+
+class JamService extends ChangeNotifier {
+  JamService(this.auth, this.player);
+
+  final AuthService auth;
+  final PlayerController player;
+
+  static const String _rooms = 'jams';
+  static const Duration _tick = Duration(seconds: 3);
+
+  JamRoom? _room;
+  JamRoom? get room => _room;
+  bool get inJam => _room != null;
+
+  /// A code from a `?jam=` link, waiting for the person to accept it. Offered
+  /// rather than joined outright: joining is audible on every other device in
+  /// the room, and doing that to somebody who tapped a link out of curiosity is
+  /// not ours to decide.
+  String? invite;
+
+  bool get canDrive =>
+      _room != null && canControl(host: _room!.host, open: _room!.open, uid: auth.user?.uid);
+
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _watch;
+  Timer? _timer;
+  JamTimeline? _remote;
+  JamTimeline? _published;
+  int _followedAt = 0;
+  int _correctedAt = 0;
+
+  // ── the shared clock ───────────────────────────────────────────────────────
+
+  int _offset = 0;
+  bool _measured = false;
+
+  /// Now, on the server's clock. The only time anything here should ask for.
+  int get serverNow => DateTime.now().millisecondsSinceEpoch + _offset;
+
+  /// One round trip, once per session: write a server timestamp, read it back,
+  /// and put the answer in the middle of the two local readings — so the error
+  /// is half the round trip rather than all of it, and never the device's clock
+  /// being wrong. Failing is not fatal; a zero offset is exactly the behaviour
+  /// of trusting the device, and a room a second apart is still a room.
+  Future<void> _measureClock() async {
+    if (_measured) return;
+    final uid = auth.user?.uid;
+    if (uid == null) return;
+    try {
+      final ref = FirebaseFirestore.instance.collection(_rooms).doc('_clock').collection('pings').doc(uid);
+      final before = DateTime.now().millisecondsSinceEpoch;
+      await ref.set({'at': FieldValue.serverTimestamp()});
+      final snap = await ref.get(const GetOptions(source: Source.server));
+      final after = DateTime.now().millisecondsSinceEpoch;
+      final at = snap.data()?['at'];
+      if (at is Timestamp) {
+        _offset = at.millisecondsSinceEpoch - ((before + after) ~/ 2);
+        _measured = true;
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: jam clock not measured: $e');
+    }
+  }
+
+  // ── starting, joining, leaving ─────────────────────────────────────────────
+
+  /// Start one. Returns the code to read out, or null if it could not be made.
+  Future<String?> create({required bool open}) async {
+    final user = auth.user;
+    if (!FirebaseService.enabled || user == null) return null;
+    await _measureClock();
+    try {
+      // Three attempts at a free code. Six characters from a 29-letter alphabet
+      // is ~600 million rooms, so a collision means the first pick was unlucky
+      // rather than that the space is full.
+      for (var i = 0; i < 3; i++) {
+        final code = jamCode();
+        final ref = FirebaseFirestore.instance.collection(_rooms).doc(code);
+        if ((await ref.get()).exists) continue;
+        await ref.set({
+          'host': user.uid,
+          'hostName': user.name,
+          'open': open,
+          'videoId': null,
+          'position': 0,
+          'since': serverNow,
+          'playing': false,
+          'rate': 1,
+          'updatedBy': user.uid,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        _enter(JamRoom(code: code, host: user.uid, hostName: user.name, open: open));
+        return code;
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not start a jam: $e');
+    }
+    return null;
+  }
+
+  /// Is there a room with this code? Joins it if so.
+  Future<JamRoom?> join(String code) async {
+    if (!FirebaseService.enabled || auth.user == null) return null;
+    await _measureClock();
+    try {
+      final snap = await FirebaseFirestore.instance.collection(_rooms).doc(code).get();
+      final data = snap.data();
+      if (!snap.exists || data == null || data['host'] is! String) return null;
+      final room = JamRoom(
+        code: code,
+        host: data['host'] as String,
+        hostName: (data['hostName'] as String?) ?? 'Someone',
+        open: data['open'] == true,
+      );
+      _enter(room);
+      return room;
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not join a jam: $e');
+      return null;
+    }
+  }
+
+  /// A guest leaves; the host ending it takes the room with them, because every
+  /// other device is watching that document and nothing else.
+  Future<void> leave() async {
+    final room = _room;
+    if (room == null) return;
+    final mine = room.host == auth.user?.uid;
+    _exit();
+    if (mine) {
+      try {
+        await FirebaseFirestore.instance.collection(_rooms).doc(room.code).delete();
+      } catch (_) {
+        /* not ours to end, or offline */
+      }
+    }
+  }
+
+  /// The host's switch: everyone can drive, or only the host.
+  Future<void> setOpen(bool open) async {
+    final room = _room;
+    if (room == null || room.host != auth.user?.uid) return;
+    _room = room.copyWith(open: open);
+    notifyListeners();
+    try {
+      await FirebaseFirestore.instance.collection(_rooms).doc(room.code).update({'open': open});
+    } catch (_) {
+      /* the rules refuse anyone but the host, and only the host is offered it */
+    }
+  }
+
+  // ── following ──────────────────────────────────────────────────────────────
+
+  void _enter(JamRoom room) {
+    _exit();
+    _room = room;
+    notifyListeners();
+    final uid = auth.user?.uid;
+    _watch = FirebaseFirestore.instance
+        .collection(_rooms)
+        .doc(room.code)
+        .snapshots()
+        .listen((snap) {
+      if (!snap.exists) {
+        // The host ended it. A guest whose music simply stopped changing has no
+        // way to tell that from a bad connection, so the room is closed here.
+        _exit();
+        return;
+      }
+      final data = snap.data();
+      if (data == null) return;
+      _room = JamRoom(
+        code: room.code,
+        host: (data['host'] as String?) ?? room.host,
+        hostName: (data['hostName'] as String?) ?? room.hostName,
+        open: data['open'] == true,
+      );
+      notifyListeners();
+      // Our own write coming back. Following it would mean seeking to a
+      // position we published a round trip ago — a stutter for nothing, on the
+      // one device that was already right.
+      if (data['updatedBy'] == uid) return;
+      _remote = JamTimeline(
+        videoId: data['videoId'] as String?,
+        title: data['title'] as String?,
+        artist: data['artist'] as String?,
+        art: data['art'] as String?,
+        position: (data['position'] as num?)?.toDouble() ?? 0,
+        since: (data['since'] as num?)?.toInt() ?? 0,
+        playing: data['playing'] == true,
+        rate: (data['rate'] as num?)?.toDouble() ?? 1,
+      );
+      unawaited(_follow());
+    }, onError: (_) {
+      /* a dropped listener is not an ended jam — Firestore reconnects itself */
+    });
+
+    _timer = Timer.periodic(_tick, (_) => unawaited(_follow()));
+  }
+
+  void _exit() {
+    _watch?.cancel();
+    _watch = null;
+    _timer?.cancel();
+    _timer = null;
+    _room = null;
+    _remote = null;
+    _published = null;
+    notifyListeners();
+  }
+
+  Future<void> _follow() async {
+    final remote = _remote;
+    if (remote == null || _room == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final plan = jamFollow(
+      localVideoId: player.current?.videoId,
+      localPosition: player.handler.player.position.inMilliseconds / 1000,
+      localPlaying: player.playing,
+      localRate: player.speed,
+      localBuffering: player.buffering,
+      remote: remote,
+      serverNowMs: serverNow,
+      correctedAgoMs: now - _correctedAt,
+    );
+
+    if (plan.load != null) {
+      _followedAt = now;
+      _correctedAt = now;
+      // A guest plays the room's song and nothing else — a jam broadcasts what
+      // is playing, not a queue — so their own queue is left exactly as it was
+      // for when they leave.
+      await player.open(plan.load!);
+      await player.seek(Duration(milliseconds: ((plan.seekTo ?? 0) * 1000).round()));
+      if (plan.setPlaying == false) await player.toggle();
+      return;
+    }
+
+    if (plan.setRate != null) await player.setSpeed(plan.setRate!);
+    if (plan.seekTo != null) {
+      _correctedAt = now;
+      _followedAt = now;
+      await player.seek(Duration(milliseconds: (plan.seekTo! * 1000).round()));
+    }
+    if (plan.setPlaying != null && plan.setPlaying != player.playing) {
+      _followedAt = now;
+      await player.toggle();
+    }
+  }
+
+  // ── publishing ─────────────────────────────────────────────────────────────
+
+  /// Called by the player whenever something the room would care about changed.
+  /// Cheap and safe to call often: `jamChanged` decides whether it is a write.
+  void publish() {
+    final room = _room;
+    if (room == null || !canDrive) return;
+    // Just followed: whatever changed here was the room's doing, and telling
+    // the room about its own change is the echo.
+    if (DateTime.now().millisecondsSinceEpoch - _followedAt < jamSettleMs) return;
+
+    final track = player.current;
+    final line = JamTimeline(
+      videoId: track?.videoId,
+      title: track?.title,
+      artist: track?.artist,
+      art: track?.artUrl,
+      position: player.handler.player.position.inMilliseconds / 1000,
+      since: serverNow,
+      playing: player.playing,
+      rate: player.speed,
+    );
+    if (!jamChanged(_published, line)) return;
+    _published = line;
+    unawaited(_write(room.code, line));
+  }
+
+  Future<void> _write(String code, JamTimeline line) async {
+    final uid = auth.user?.uid;
+    if (uid == null) return;
+    try {
+      await FirebaseFirestore.instance.collection(_rooms).doc(code).update({
+        'videoId': line.videoId,
+        'title': line.title,
+        'artist': line.artist,
+        'art': line.art,
+        'position': line.position,
+        'since': line.since,
+        'playing': line.playing,
+        'rate': line.rate,
+        'updatedBy': uid,
+      });
+    } catch (_) {
+      /* refused (a guest in a closed room) or offline — the room keeps its state */
+    }
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    _timer?.cancel();
+    super.dispose();
+  }
+}

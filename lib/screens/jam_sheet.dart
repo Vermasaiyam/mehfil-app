@@ -1,0 +1,275 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../config.dart';
+import '../services/auth_service.dart';
+import '../services/jam.dart';
+import '../services/jam_service.dart';
+import '../theme.dart';
+
+/// Starting a jam, or joining one.
+///
+/// A jam is a room every device plays from: the same song at the same second,
+/// on as many phones as are in it. Mirrors the website's components/JamSheet.
+///
+/// What it is NOT is a search for devices nearby. Finding them would mean
+/// Bluetooth and a permission prompt, and the website could not do it at all —
+/// so the room has a short code, read out or sent. Devices in the same room is
+/// what the feature is FOR; being in the same room is not how they find it.
+///
+/// The code alphabet has no I, O, 0, 1, 8 or B in it (see services/jam.dart).
+/// This is the screen where that earns its keep, because the code gets read
+/// aloud over music.
+Future<void> showJamSheet(BuildContext context) {
+  final jam = context.read<JamService>();
+  final auth = context.read<AuthService>();
+  return showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (_) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: jam),
+        ChangeNotifierProvider.value(value: auth),
+      ],
+      child: const _JamSheet(),
+    ),
+  );
+}
+
+class _JamSheet extends StatefulWidget {
+  const _JamSheet();
+
+  @override
+  State<_JamSheet> createState() => _JamSheetState();
+}
+
+class _JamSheetState extends State<_JamSheet> {
+  final TextEditingController _code = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A code that arrived by link is filled in, so accepting it is one tap and
+    // nobody retypes something they were sent.
+    final invite = context.read<JamService>().invite;
+    if (invite != null) _code.text = invite;
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _say(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _start(JamService jam, {required bool open}) async {
+    setState(() => _busy = true);
+    final code = await jam.create(open: open);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (code == null) _say('Could not start a jam — check your connection.');
+  }
+
+  Future<void> _join(JamService jam) async {
+    final wanted = readJamCode(_code.text);
+    // Checked here rather than after a round trip: a mistyped code is the
+    // common case, and "that is not a code" is a better answer than "no such
+    // room" for something with an O in it.
+    if (wanted == null) {
+      _say('That is not a jam code — six letters and numbers.');
+      return;
+    }
+    setState(() => _busy = true);
+    final room = await jam.join(wanted);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    jam.invite = null;
+    _say(room == null ? 'No jam with that code. It may have ended.' : "Joined ${room.hostName}'s jam.");
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final jam = context.watch<JamService>();
+    final signedIn = context.watch<AuthService>().user != null;
+
+    return SafeArea(
+      child: Container(
+        decoration: const BoxDecoration(
+          color: AppInk.c800,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Jam',
+                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+            const SizedBox(height: 2),
+            const Text('One song, every device, at the same moment',
+                style: TextStyle(color: Cream.c600, fontSize: 12)),
+            const SizedBox(height: 16),
+            if (!signedIn)
+              const Text(
+                'Sign in first. A jam needs to know who is who — both to keep the room yours '
+                'and to say who changed the song.',
+                style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.5),
+              )
+            else if (jam.room != null)
+              _InRoom(jam: jam, say: _say)
+            else
+              ..._startOrJoin(jam),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _startOrJoin(JamService jam) => [
+        const Text(
+          'Start a room and read out the code. Everyone who joins hears the same song at the '
+          'same second — several phones in one room is the point of it.',
+          style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.5),
+        ),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _start(jam, open: true),
+            icon: const Icon(Icons.groups_rounded, size: 17),
+            label: const Text('Start — anyone can change it'),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _start(jam, open: false),
+            child: const Text('Start — only me'),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        // Said here rather than in a tooltip, because it is the decision being
+        // made and it can be changed afterwards.
+        const Text('You can switch this later.',
+            style: TextStyle(color: Cream.c600, fontSize: 11)),
+        const Divider(height: 32, color: Colors.white12),
+        const Text('Or join one', style: TextStyle(color: Cream.c400, fontSize: 12)),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _code,
+              textCapitalization: TextCapitalization.characters,
+              autocorrect: false,
+              maxLength: 9,
+              style: const TextStyle(color: Cream.c50, fontSize: 14, letterSpacing: 4),
+              decoration: const InputDecoration(
+                counterText: '',
+                // Only characters the alphabet actually has, so the hint is
+                // never an example of a code that would be refused.
+                hintText: 'KQ4M7X',
+                hintStyle: TextStyle(color: Cream.c600, letterSpacing: 1),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _busy ? null : () => _join(jam), child: const Text('Join')),
+        ]),
+      ];
+}
+
+class _InRoom extends StatelessWidget {
+  const _InRoom({required this.jam, required this.say});
+
+  final JamService jam;
+  final void Function(String) say;
+
+  @override
+  Widget build(BuildContext context) {
+    final room = jam.room!;
+    final host = room.host == context.watch<AuthService>().user?.uid;
+    final link = '${AppConfig.backendUrl}/?jam=${room.code}';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Room code', style: TextStyle(color: Cream.c400, fontSize: 12)),
+        const SizedBox(height: 4),
+        SelectableText(
+          room.code,
+          style: const TextStyle(
+              color: Gold.c400, fontSize: 28, letterSpacing: 8, fontFeatures: []),
+        ),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(
+            onPressed: () => SharePlus.instance.share(ShareParams(
+                text: "Join my Mehfil jam — same song, same second. Code ${room.code}\n$link")),
+            icon: const Icon(Icons.ios_share_rounded, size: 16),
+            label: const Text('Share the link'),
+          ),
+          OutlinedButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: room.code));
+              say('Code copied');
+            },
+            child: const Text('Copy the code'),
+          ),
+          OutlinedButton(
+            onPressed: () async {
+              await jam.leave();
+              say(host ? 'Jam ended.' : 'Left the jam.');
+            },
+            child: Text(host ? 'End the jam' : 'Leave'),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        if (host)
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => jam.setOpen(!room.open),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(room.open ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                    size: 20, color: Gold.c400),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Anyone can change the music',
+                        style: TextStyle(color: Cream.c200, fontSize: 13)),
+                    const SizedBox(height: 2),
+                    Text(
+                      room.open
+                          ? 'Everyone in the room can skip, pause and pick songs.'
+                          : 'Only you can. Everyone else listens along.',
+                      style: const TextStyle(color: Cream.c600, fontSize: 11.5, height: 1.4),
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
+          )
+        else
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.sync_alt_rounded, size: 16, color: Gold.c400),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                jam.canDrive
+                    ? 'Everyone here can skip, pause and pick songs — including you.'
+                    : 'Only ${room.hostName} can change the music. '
+                        'Your own queue comes back when you leave.',
+                style: const TextStyle(color: Cream.c400, fontSize: 11.5, height: 1.4),
+              ),
+            ),
+          ]),
+      ],
+    );
+  }
+}
