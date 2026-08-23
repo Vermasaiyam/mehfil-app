@@ -30,6 +30,11 @@ class ApiClient {
   String? _wrappedHeader;
   RSAPublicKey? _publicKey;
 
+  /// Proves the call came from the real app when the backend's origin lock is
+  /// on. Absent when no key was compiled in, so nothing changes by default.
+  Map<String, String> get _appHeader =>
+      AppConfig.apiKey.isEmpty ? const {} : {'X-Mehfil-Key': AppConfig.apiKey};
+
   /// Imports a playlist/album/song from a non-YouTube service into a track
   /// list. Throws [ImportException] with a listener-facing message on failure.
   Future<List<Track>> import(String url) async {
@@ -37,6 +42,7 @@ class ApiClient {
     final res = await http.get(
       Uri.parse('${AppConfig.backendUrl}/api/import?url=${Uri.encodeQueryComponent(url)}'),
       headers: {
+        ..._appHeader,
         if (header != null) 'X-Enc-Key': header,
         'Accept': 'application/json',
       },
@@ -80,7 +86,8 @@ class ApiClient {
     if (ids.isEmpty) return const {};
     try {
       final res = await http
-          .get(Uri.parse('${AppConfig.backendUrl}/api/spotify/art?ids=${ids.join(',')}'))
+          .get(Uri.parse('${AppConfig.backendUrl}/api/spotify/art?ids=${ids.join(',')}'),
+              headers: _appHeader)
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return const {};
       final data = jsonDecode(_plaintext(res.body));
@@ -101,6 +108,7 @@ class ApiClient {
       Uri.parse('${AppConfig.backendUrl}/api/ytmix?list='
           '${Uri.encodeQueryComponent(list)}&v=${Uri.encodeQueryComponent(seed)}'),
       headers: {
+        ..._appHeader,
         if (header != null) 'X-Enc-Key': header,
         'Accept': 'application/json',
       },
@@ -140,6 +148,7 @@ class ApiClient {
       Uri.parse(
           '${AppConfig.backendUrl}/api/ytchannel?channel=${Uri.encodeQueryComponent(channel)}'),
       headers: {
+        ..._appHeader,
         if (header != null) 'X-Enc-Key': header,
         'Accept': 'application/json',
       },
@@ -186,7 +195,7 @@ class ApiClient {
   Future<RSAPublicKey> _serverKey() async {
     if (_publicKey != null) return _publicKey!;
     final res = await http
-        .get(Uri.parse('${AppConfig.backendUrl}/api/enc/public-key'))
+        .get(Uri.parse('${AppConfig.backendUrl}/api/enc/public-key'), headers: _appHeader)
         .timeout(const Duration(seconds: 8));
     final b64 = (jsonDecode(res.body) as Map<String, dynamic>)['publicKey'] as String;
     return _publicKey = _parseSpki(b64);
