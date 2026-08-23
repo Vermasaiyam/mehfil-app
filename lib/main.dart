@@ -244,10 +244,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
           final mq = MediaQuery.of(context);
           final set = context.watch<SettingsService>();
 
-          // Cap the text scale: a huge OS font size (or Display-size setting)
-          // otherwise overflows rows and buttons. Device scale is clamped, then
-          // the listener's own Normal/Large/Larger step applies on top, bounded
-          // again — mirrors ecommerce_app's clamped scaling.
+          // Cap the OS "Font size": a huge one otherwise overflows rows and
+          // buttons. Device scale is clamped, then the listener's own
+          // Normal/Large/Larger step applies on top, bounded again. The OS
+          // "Display size" is capped separately in MainActivity (densityDpi) —
+          // both mirror ecommerce_app's clamped scaling.
           final deviceScale = mq.textScaler.scale(1.0);
           final finalScale = set.effectiveScale(deviceScale);
 

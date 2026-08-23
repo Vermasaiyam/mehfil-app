@@ -1,7 +1,10 @@
 package ai.mehfil.mehfil_app
 
-import android.os.Bundle
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -12,6 +15,44 @@ import java.io.File
 // buttons and the lock-screen controls are routed into the audio service.
 class MainActivity : AudioServiceActivity() {
     private val channel = "ai.mehfil/security"
+
+    companion object {
+        // The OS "Font size" slider is capped in Dart (SettingsService, 1.3x via
+        // MediaQuery.textScaler). "Display size" is a different setting — it
+        // changes densityDpi, which Flutter sees as a larger devicePixelRatio and
+        // bypasses the textScaler cap. Cap it here so the UI can't be zoomed past
+        // 1.12x of the device's default density, keeping rows/buttons usable at
+        // max OS font + display-size settings. Mirrors ecommerce_app.
+        private const val MAX_DISPLAY_SCALE = 1.12f
+    }
+
+    // Cap the "Display size" accessibility setting before the activity (and the
+    // Flutter engine) read the configuration. At or below the cap is passed
+    // through untouched, so normal devices are unaffected.
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(capDisplaySize(newBase))
+    }
+
+    private fun capDisplaySize(context: Context): Context {
+        // DENSITY_DEVICE_STABLE (the device's default density, independent of the
+        // user's Display-size slider) is API 24+. Older devices pass through.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return context
+        return try {
+            val stableDensity = DisplayMetrics.DENSITY_DEVICE_STABLE
+            if (stableDensity <= 0) return context
+            val maxDensity = (stableDensity * MAX_DISPLAY_SCALE).toInt()
+            val config = Configuration(context.resources.configuration)
+            if (config.densityDpi > maxDensity) {
+                config.densityDpi = maxDensity
+                context.createConfigurationContext(config)
+            } else {
+                context
+            }
+        } catch (e: Exception) {
+            // Never block startup over a display-size tweak.
+            context
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
