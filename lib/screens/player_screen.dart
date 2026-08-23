@@ -10,6 +10,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
+import '../widgets/shimmer.dart';
 import '../widgets/seek_overlay.dart';
 import 'download_sheet.dart';
 import 'library_sheet.dart';
@@ -77,7 +78,13 @@ class PlayerScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(20),
                             child: DoubleTapSeek(
                               onSeek: (delta) => _seekBy(c, delta),
-                              child: Artwork(track: track, size: side),
+                              // A sweep across the cover rather than a
+                              // spinner over it: the picture is still the
+                              // right one, and hiding it to say "loading"
+                              // loses more than it explains.
+                              child: c.buffering
+                                  ? Shimmer.over(child: Artwork(track: track, size: side))
+                                  : Artwork(track: track, size: side),
                             ),
                           );
                         },

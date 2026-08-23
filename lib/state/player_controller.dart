@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -108,6 +109,13 @@ class PlayerController extends ChangeNotifier {
   /// to mark the running playlist as active in the home and library lists.
   String? get currentListId => _sourceInput;
   bool get playing => handler.player.playing;
+
+  /// The song is still arriving — resolving, opening, or filling its buffer.
+  /// What the UI shimmers on, so the shape of what is coming is visible while
+  /// it comes.
+  bool get buffering =>
+      handler.player.processingState == ProcessingState.loading ||
+      handler.player.processingState == ProcessingState.buffering;
   RepeatMode get repeat => handler.repeat;
   bool get shuffle => handler.shuffle;
   double get speed => handler.speed;

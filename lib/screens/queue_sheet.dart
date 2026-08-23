@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/shimmer.dart';
 
 /// "Up next" — the whole queue, reorderable, with a box at the top to add a
 /// song or merge another playlist without interrupting what's playing. The
@@ -74,8 +75,13 @@ class QueueSheet extends StatelessWidget {
                             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                             leading: ClipRRect(
                               borderRadius: BorderRadius.circular(6),
+                              // An imported song has no cover until it is
+                              // matched to a video, which happens only as the
+                              // queue reaches it — a flat grey square for all
+                              // that time reads as "there is no picture", not
+                              // as "one is coming".
                               child: t.thumbnail.isEmpty
-                                  ? Container(width: 46, height: 46, color: AppInk.c600)
+                                  ? const Shimmer(width: 46, height: 46, radius: 6)
                                   : CachedNetworkImage(
                                       imageUrl: t.thumbnail,
                                       width: 46,
