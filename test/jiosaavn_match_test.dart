@@ -145,4 +145,29 @@ void main() {
     final results = [song('Some Song', 'Real Singer', 240, 'Bollywood Party Mix')];
     expect(saavn.pickBest(results, 'Some Song', 'Real Singer')?['title'], 'Some Song');
   });
+
+  test('length tells a song from a cover of it, which a title cannot', () {
+    final results = [
+      song('Dil Ka Jo Haal Hai', 'Kamran Alam', 204, '8d Fever Of Love'),
+      song('Dil Kaa Jo Haal Hai', 'Abhijeet, Shreya Ghoshal', 302, 'Besharam'),
+    ];
+    final best = saavn.pickBest(results, 'Dil Ka Jo Haal Hai', null, 322);
+    expect(best?['more_info']['duration'], '302');
+  });
+
+  test('a length that matches nothing does not veto the only recording', () {
+    // A signal, not a filter: no audio is worse than imperfect audio.
+    final results = [song('Some Song', 'Real Singer', 240)];
+    expect(saavn.pickBest(results, 'Some Song', 'Real Singer', 600)?['title'], 'Some Song');
+  });
+
+  test('a hit whose every word is in the query is a match', () {
+    // "Tera Hone Laga Hoon Lyrical - Ajab Prem Ki Ghazab Kahani" against
+    // JioSaavn's bare "Tera Hone Laga Hoon": four of nine words, which scored
+    // 2.2 and lost, so the song was called missing and the queue skipped it.
+    final results = [song('Tera Hone Laga Hoon', 'Atif Aslam', 265)];
+    final best = saavn.pickBest(
+        results, 'Tera Hone Laga Hoon - Ajab Prem Ki Ghazab Kahani', null);
+    expect(best?['title'], 'Tera Hone Laga Hoon');
+  });
 }

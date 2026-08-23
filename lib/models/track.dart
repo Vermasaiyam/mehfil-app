@@ -14,6 +14,7 @@ class Track {
     this.sid,
     this.missing = false,
     this.artistIsUploader = false,
+    this.seconds,
   });
 
   /// The YouTube video id, once known. Null for an unresolved import entry.
@@ -34,6 +35,12 @@ class Track {
 
   /// Nothing playable was found for this track; the queue skips it.
   bool missing;
+
+  /// How long this song runs, where the source said so — YouTube's own listing
+  /// or the import's metadata. The only signal that can tell the song from a
+  /// COVER of it, since a cover shares the title; used to check that the audio
+  /// resolved for a track is the same recording as the video.
+  final int? seconds;
 
   /// True when [artist] is the YouTube UPLOADER'S CHANNEL rather than a credit.
   ///
@@ -61,6 +68,7 @@ class Track {
         'sid': sid,
         'missing': missing,
         'artistIsUploader': artistIsUploader,
+        if (seconds != null) 'seconds': seconds,
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -73,6 +81,7 @@ class Track {
         // Absent on queues saved before this existed; those self-heal when the
         // list is reopened and the resolver rebuilds its tracks.
         artistIsUploader: (j['artistIsUploader'] as bool?) ?? false,
+        seconds: (j['seconds'] as num?)?.round(),
         missing: (j['missing'] as bool?) ?? false,
       );
 }

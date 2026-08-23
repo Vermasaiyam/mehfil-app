@@ -32,9 +32,9 @@ class JioSaavnService {
   /// Best direct audio URL for a song, or null if JioSaavn has no match / the
   /// request failed (caller then falls back to YouTube). [title] may be a messy
   /// YouTube-style title; it is cleaned before searching.
-  Future<String?> audioUrl(String title, {String? artist}) async {
+  Future<String?> audioUrl(String title, {String? artist, int? seconds}) async {
     try {
-      final wantTitle = _clean(title);
+      final wantTitle = cleanTitle(title);
       if (wantTitle.isEmpty) return null;
       final q = (artist != null && artist.isNotEmpty) ? '$wantTitle $artist' : wantTitle;
       final res = await http
@@ -53,7 +53,13 @@ class JioSaavnService {
       // Score candidates so a cover/remix/same-titled different song doesn't win
       // just for ranking first — the wrong-song bug. Falls back to the first
       // playable hit only when nothing scores.
-      final song = pickBest(results, wantTitle, artist);
+      // Length first, then without it. Weighing the video's length is what
+      // stops a cover of the right name playing over the song — but it can
+      // also push the ONLY recording there is below the bar, and no audio is
+      // worse than imperfect audio. So the strict pass runs first and a
+      // lenient one catches what it dropped.
+      final song = pickBest(results, wantTitle, artist, seconds?.toDouble()) ??
+          (seconds != null ? pickBest(results, wantTitle, artist) : null);
       final info = song?['more_info'];
       final enc = info is Map ? info['encrypted_media_url'] as String? : null;
       if (song == null || enc == null) {
@@ -103,10 +109,23 @@ class JioSaavnService {
   /// Below this, a hit is a teaser or an interlude rather than the track.
   static const _snippetSeconds = 90;
 
+  /// How far a hit may sit from the video's length and still be the same
+  /// recording. Generous: an upload often carries a label sting or a dialogue
+  /// lead-in the audio release does not.
+  static double _lengthTolerance(double s) => s * 0.08 < 12 ? 12 : s * 0.08;
+
+  /// What a matching length is worth, and what a wrong one costs. The only
+  /// signal that can tell a song from a COVER of it — a cover shares the
+  /// title, which is what makes it one. Weaker than the variant penalty, so a
+  /// live cut closer in length to the video still loses.
+  static const _lengthMatch = 4;
+  static const _lengthMiss = 5;
+
   /// Choose the result best matching [wantTitle] (+ [artist]); null-safe. Mirrors
   /// the website's scorer (lib/saavnMatch.ts).
   @visibleForTesting
-  Map<String, dynamic>? pickBest(List results, String wantTitle, String? artist) {
+  Map<String, dynamic>? pickBest(List results, String wantTitle, String? artist,
+      [double? wantSeconds]) {
     final wt = _norm(wantTitle);
     final wtTokens = wt.split(' ').where((s) => s.isNotEmpty).toList();
     final wa = artist != null ? _norm(artist) : '';
@@ -137,6 +156,12 @@ class JioSaavnService {
       // on one word it fires for any hit containing it, which is how "War"
       // became a song from the film War.
       final covers = wtTokens.length >= 2 && wtTokens.every(rtSet.contains);
+      // The other direction: every word of the HIT appears in the wanted
+      // title. YouTube titles carry the film and the cast — "Tera Hone Laga
+      // Hoon Lyrical - Ajab Prem Ki Ghazab Kahani" — and JioSaavn holds the
+      // song under its bare name. Four of nine words scored 2.2 and lost, so
+      // the song was called missing and the queue skipped it.
+      final explained = rtSet.length >= 2 && rtTokens.every(wtTokens.contains);
       // The same song, transliterated twice. Neither word breaks nor doubled
       // letters survive the trip from Devanagari: JioSaavn writes "Buttabomma"
       // where Spotify writes "Butta Bomma", and "Dil Kaa Jo Haal Hai" where
@@ -149,6 +174,8 @@ class JioSaavnService {
         titleScore = 10;
       } else if (covers) {
         titleScore = 7;
+      } else if (explained) {
+        titleScore = 6;
       } else if ((rt.contains(wt) || wt.contains(rt)) && ratio >= 0.5) {
         titleScore = 6;
       } else {
@@ -207,6 +234,13 @@ class JioSaavnService {
       final seconds = double.tryParse('${info['duration'] ?? 0}') ?? 0;
       if (seconds > 0 && seconds < _snippetSeconds) score -= 5;
 
+      // Same song, or a cover of it? Only the length can say.
+      if (wantSeconds != null && wantSeconds > 0 && seconds > 0) {
+        score += (seconds - wantSeconds).abs() <= _lengthTolerance(wantSeconds)
+            ? _lengthMatch
+            : -_lengthMiss;
+      }
+
       if (score > bestScore) {
         bestScore = score;
         best = r.cast<String, dynamic>();
@@ -251,16 +285,29 @@ class JioSaavnService {
 
   /// Trim a messy YouTube-style title into a clean search term: drop
   /// "(Official Video)", "Lyrical", everything after a | / [ separator.
-  String _clean(String title) {
-    var t = title;
-    final cut = t.indexOf(RegExp(r'[|(\[]'));
-    if (cut > 3) t = t.substring(0, cut);
-    t = t.replaceAll(
-        RegExp(
-            r'\b(full video song|full video|video song|official video|official audio|official music video|lyrical video|lyric video|lyrical|official|video|audio|song|hd|4k)\b',
-            caseSensitive: false),
-        ' ');
-    t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return t.isEmpty ? title.trim() : t;
+  static final _junk = RegExp(
+      r'\b(full video song|full video|video song|official video|official audio|official music video|lyrical video|lyric video|lyrical|official|video|audio|song|hd|4k)\b',
+      caseSensitive: false);
+
+  String _strip(String s) =>
+      s.replaceAll(_junk, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  /// A messy, YouTube-style title reduced to something worth searching for.
+  ///
+  /// The first segment is NOT always the song. "Lyrical | Tum Ho Toh Song | …"
+  /// cleaned to the EMPTY STRING under the old rule — "Lyrical" is a junk word
+  /// and nothing else was tried — and "KK | Zara Sa …" refused to cut at all,
+  /// because a two-letter first segment tripped a guard meant to protect short
+  /// titles. So every segment is tried and the first with something left in it
+  /// wins. Four characters is the bar: it clears an artist's initials without
+  /// touching a real short title.
+  @visibleForTesting
+  String cleanTitle(String title) {
+    for (final segment in title.split(RegExp(r'[|(\[]'))) {
+      final s = _strip(segment);
+      if (s.length >= 4) return s;
+    }
+    final whole = _strip(title);
+    return whole.isEmpty ? title.trim() : whole;
   }
 }

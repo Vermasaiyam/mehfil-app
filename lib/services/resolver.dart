@@ -260,7 +260,7 @@ class Resolver {
       final results = await _yt.search.search(query);
       return results
           .take(limit)
-          .map((v) => Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true))
+          .map((v) => Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true, seconds: v.duration?.inSeconds))
           .toList();
     } catch (_) {
       return const [];
@@ -281,7 +281,12 @@ class Resolver {
     // Full metadata via youtube_explode first — title AND author.
     try {
       final v = await _yt.videos.get(videoId);
-      return Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true);
+      return Track(
+          videoId: v.id.value,
+          title: v.title,
+          artist: v.author,
+          artistIsUploader: true,
+          seconds: v.duration?.inSeconds);
     } catch (_) {
       // On-device YouTube extraction is often blocked (PO-token / IP limits) —
       // and for a Short or a fresh upload it fails outright. Don't fail the
@@ -321,7 +326,7 @@ class Resolver {
     final out = <Track>[];
     try {
       await for (final v in _yt.playlists.getVideos(playlistId)) {
-        out.add(Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true));
+        out.add(Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true, seconds: v.duration?.inSeconds));
       }
     } catch (_) {
       // Partial list is still better than none.

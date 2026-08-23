@@ -65,6 +65,9 @@ class ApiClient {
         // the embed only carries the playlist's, which is why they all looked
         // the same until now.
         sid: m['sid'] as String?,
+        seconds: (m['durationMs'] as num?) != null
+            ? ((m['durationMs'] as num) / 1000).round()
+            : null,
         // No videoId yet — matched to YouTube on demand as the queue advances.
       );
     }).toList();
@@ -114,7 +117,15 @@ class ApiClient {
     final tracks = ((map['tracks'] as List?) ?? const [])
         .map((t) {
           final m = t as Map<String, dynamic>;
-          return Track(videoId: m['id'] as String?, title: (m['title'] as String?) ?? 'Unknown');
+          return Track(
+            videoId: m['id'] as String?,
+            title: (m['title'] as String?) ?? 'Unknown',
+            // YouTube's own listed length, so a cover of the right name does
+            // not get played over the video.
+            seconds: (m['seconds'] as num?)?.round(),
+            // Built from a YouTube video, so any artist here is the channel.
+            artistIsUploader: true,
+          );
         })
         .toList();
     return (title: (map['title'] as String?) ?? 'YouTube Mix', tracks: tracks);

@@ -441,6 +441,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       final url = await _jiosaavn.audioUrl(
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
+        seconds: track.seconds,
       );
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
