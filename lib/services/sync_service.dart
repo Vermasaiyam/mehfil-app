@@ -8,6 +8,7 @@ import '../models/track.dart';
 import 'auth_service.dart';
 import 'firebase_service.dart';
 import 'library_service.dart';
+import 'own_lists.dart';
 import 'songs_service.dart';
 import 'stats_service.dart';
 
@@ -99,6 +100,10 @@ class SyncService {
         e.pinned ? 1 : 0,
         e.source ?? '',
         '', // seed — unused in the app
+        // Only a list the listener BUILT carries its songs to the account, and
+        // only for those do the songs have to be part of what decides whether
+        // to upload — otherwise an added song would never reach it.
+        e.isOwn ? hashTracks(e.tracks) : '',
       ].join();
 
   static String _fingerprintTotals(Stats t) =>
@@ -114,12 +119,25 @@ class SyncService {
         if (e.plays != null) 'plays': e.plays,
         if (e.pinned) 'pinned': true,
         if (e.source != null) 'source': e.source,
+        /**
+         * Only a playlist the listener built sends its songs.
+         *
+         * Every other kind is a reference to something that lives elsewhere and
+         * is re-read from its id when it opens, so uploading a thousand of its
+         * titles would be a large document rewritten on every play for nothing.
+         * This kind has no source to re-read — the songs ARE the list.
+         */
+        if (e.isOwn) 'tracks': e.tracks.map((t) => t.toJson()).toList(),
       };
 
   SavedList _fromDoc(String id, Map<String, dynamic> d) => SavedList(
         id: _fromDocId(id),
         title: d['title'] as String? ?? 'Playlist',
-        tracks: const <Track>[], // metadata only; re-imported on open
+        // Metadata only for every kind that can be re-imported from its id.
+        // A playlist the listener built cannot be, so its songs come back too.
+        tracks: ((d['tracks'] as List?) ?? const [])
+            .map((t) => Track.fromJson(Map<String, dynamic>.from(t as Map)))
+            .toList(),
         savedAt: (d['savedAt'] as num?)?.toInt() ?? 0,
         name: d['name'] as String?,
         playedAt: (d['playedAt'] as num?)?.toInt(),
@@ -493,12 +511,23 @@ class SyncService {
           ? entry
           : before;
       final older = identical(newer, entry) ? before : entry;
+      final own = newer.isOwn || older.isOwn;
+      /// A playlist the listener BUILT keeps both sides' songs.
+      ///
+      /// Every other kind can be re-read from its source, so taking whichever
+      /// copy happens to have tracks costs nothing. This kind cannot, and the
+      /// rule above — most recently PLAYED wins — throws away their work:
+      /// adding a song does not touch playedAt, so a phone that merely played
+      /// the list counts as newer than one that added to it. The addition would
+      /// vanish with nothing to show it existed. See unionTracks.
+      final tracks = own
+          ? unionTracks(newer.tracks, older.tracks)
+          : (newer.tracks.isNotEmpty ? newer.tracks : older.tracks);
       byKey[key] = SavedList(
         id: _preferOpenableId(newer.id, older.id),
         title: newer.title,
         artUrl: newer.artUrl ?? older.artUrl,
-        // Keep whichever copy actually has tracks (the local one, usually).
-        tracks: newer.tracks.isNotEmpty ? newer.tracks : older.tracks,
+        tracks: tracks,
         savedAt: [newer.savedAt, older.savedAt].where((v) => v > 0).fold<int>(
             newer.savedAt, (a, b) => a < b ? a : b),
         name: newer.name ?? older.name, // a typed name is never dropped
@@ -506,7 +535,8 @@ class SyncService {
         plays: [newer.plays ?? 0, older.plays ?? 0].reduce((a, b) => a > b ? a : b),
         source: newer.source ?? older.source,
         pinned: newer.pinned || older.pinned,
-        count: newer.count > 0 ? newer.count : older.count,
+        // The union decides the size of a list of their own.
+        count: own ? tracks.length : (newer.count > 0 ? newer.count : older.count),
       );
     }
     return byKey.values.toList();

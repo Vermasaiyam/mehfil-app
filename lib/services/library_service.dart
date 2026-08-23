@@ -51,6 +51,11 @@ class SavedList {
 
   String get label => name ?? title;
 
+  /// A playlist the listener built rather than one opened from somewhere.
+  /// Its songs ARE the list — there is no source to re-read them from — so it
+  /// is the one kind whose contents travel into storage and into the account.
+  bool get isOwn => source == 'own';
+
   SavedList copyWith({
     String? name,
     int? playedAt,
