@@ -162,6 +162,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // player knowing anything about jams — `publish` is a no-op outside a room,
     // and `jamChanged` decides whether a change is worth a write.
     _controller.addListener(_jam.publish);
+    // Declined by the host, or removed later. Said out loud, because a guest
+    // whose music never started has no way to tell that from a bad connection.
+    _jam.onDeclined = () => scaffoldMessengerKey.currentState?.showSnackBar(
+        const SnackBar(content: Text('The host did not let you into that jam.')));
     // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
     unawaited(_deepLinks.init(_onDeepLink));
     // The library follows a listener between devices: pull the account down and

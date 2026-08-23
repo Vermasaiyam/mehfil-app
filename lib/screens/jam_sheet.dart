@@ -198,6 +198,21 @@ class _InRoom extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (!jam.approved) ...[
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SizedBox(
+                width: 14, height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Waiting for ${room.hostName} to let you in. Nothing plays until they do.',
+                style: const TextStyle(color: Cream.c200, fontSize: 12, height: 1.4),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 16),
+        ],
         const Text('Room code', style: TextStyle(color: Cream.c400, fontSize: 12)),
         const SizedBox(height: 4),
         SelectableText(
@@ -228,6 +243,8 @@ class _InRoom extends StatelessWidget {
             child: Text(host ? 'End the jam' : 'Leave'),
           ),
         ]),
+        const SizedBox(height: 18),
+        _Members(jam: jam, host: host),
         const SizedBox(height: 18),
         if (host)
           InkWell(
@@ -269,6 +286,82 @@ class _InRoom extends StatelessWidget {
               ),
             ),
           ]),
+      ],
+    );
+  }
+}
+
+/// Who is in the room, and who is asking.
+///
+/// THE HOST DECIDES, and this is where — see [JamMember] for why a person and
+/// not a distance. Mirrors the website's Members section.
+class _Members extends StatelessWidget {
+  const _Members({required this.jam, required this.host});
+
+  final JamService jam;
+  final bool host;
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = jam.members.where((m) => !m.approved).toList();
+    final inside = jam.members.where((m) => m.approved).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (host && waiting.isNotEmpty) ...[
+          Text(waiting.length == 1 ? 'Someone wants in' : '${waiting.length} want in',
+              style: const TextStyle(color: Cream.c400, fontSize: 12)),
+          const SizedBox(height: 6),
+          for (final m in waiting)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(children: [
+                Expanded(
+                  child: Text(m.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Cream.c50, fontSize: 13)),
+                ),
+                FilledButton(
+                  onPressed: () => jam.decide(m.uid, true),
+                  style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                  child: const Text('Let in'),
+                ),
+                const SizedBox(width: 6),
+                TextButton(onPressed: () => jam.decide(m.uid, false), child: const Text('No')),
+              ]),
+            ),
+          const SizedBox(height: 10),
+        ],
+        const Text('In the room', style: TextStyle(color: Cream.c400, fontSize: 12)),
+        const SizedBox(height: 4),
+        Text(host ? 'You · started it' : 'The host · started it',
+            style: const TextStyle(color: Cream.c200, fontSize: 13)),
+        for (final m in inside)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(children: [
+              Expanded(
+                child: Text(m.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Cream.c200, fontSize: 13)),
+              ),
+              if (host)
+                TextButton(
+                  onPressed: () => jam.decide(m.uid, false),
+                  child: const Text('Remove', style: TextStyle(fontSize: 11.5)),
+                ),
+            ]),
+          ),
+        if (inside.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Text('Nobody else yet — read the code out.',
+                style: TextStyle(color: Cream.c600, fontSize: 12)),
+          ),
       ],
     );
   }

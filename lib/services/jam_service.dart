@@ -49,6 +49,29 @@ class JamRoom {
       );
 }
 
+/// Somebody asking to be let in, or already in.
+///
+/// THIS IS THE ANSWER TO "WHAT IF THEY ARE NOT IN THE ROOM?".
+///
+/// There is no way to prove somebody is nearby. Bluetooth would only ever work
+/// phone-to-phone — the website cannot advertise or scan at all, so a laptop in
+/// the same room could never be let in by it — and every other stand-in is
+/// worse than the problem: location is a permission nobody would grant for
+/// this, and it still refuses the friend through a thick wall.
+///
+/// The host can see the room. So they decide: a join is a request with a name
+/// on it, and it plays nothing until they accept. Someone who found the link is
+/// a line on the host's screen, not a device suddenly in the music.
+class JamMember {
+  const JamMember({required this.uid, required this.name, required this.approved});
+
+  final String uid;
+  final String name;
+
+  /// The host has let them in. Until then they are only asking.
+  final bool approved;
+}
+
 class JamService extends ChangeNotifier {
   JamService(this.auth, this.player);
 
@@ -71,7 +94,15 @@ class JamService extends ChangeNotifier {
   bool get canDrive =>
       _room != null && canControl(host: _room!.host, open: _room!.open, uid: auth.user?.uid);
 
+  /// Everyone in the room, and everyone asking. The host's view.
+  List<JamMember> members = const [];
+
+  /// The host has let this device in. Until then it is in the room's list and
+  /// hearing nothing — see [JamMember].
+  bool approved = false;
+
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _watch;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _watchMembers;
   Timer? _timer;
   JamTimeline? _remote;
   JamTimeline? _published;
@@ -175,7 +206,22 @@ class JamService extends ChangeNotifier {
     final room = _room;
     if (room == null) return;
     final mine = room.host == auth.user?.uid;
+    final uid = auth.user?.uid;
     _exit();
+    // Take our row out on the way, so a host is not left looking at somebody
+    // who has gone.
+    if (!mine && uid != null) {
+      try {
+        await FirebaseFirestore.instance
+            .collection(_rooms)
+            .doc(room.code)
+            .collection('members')
+            .doc(uid)
+            .delete();
+      } catch (_) {
+        /* already gone, or offline */
+      }
+    }
     if (mine) {
       try {
         await FirebaseFirestore.instance.collection(_rooms).doc(room.code).delete();
@@ -203,8 +249,47 @@ class JamService extends ChangeNotifier {
   void _enter(JamRoom room) {
     _exit();
     _room = room;
-    notifyListeners();
     final uid = auth.user?.uid;
+    final host = room.host == uid;
+    // The host is in their own room already. Everybody else ASKS.
+    approved = host;
+    members = const [];
+    notifyListeners();
+    if (!host && uid != null) unawaited(_askToJoin(room.code, uid));
+    _watchMembers = FirebaseFirestore.instance
+        .collection(_rooms)
+        .doc(room.code)
+        .collection('members')
+        .snapshots()
+        .listen((snap) {
+      final list = snap.docs
+          .map((d) => JamMember(
+                uid: d.id,
+                name: (d.data()['name'] as String?) ?? 'Someone',
+                approved: d.data()['approved'] == true,
+              ))
+          .toList();
+      members = list;
+      JamMember? mine;
+      for (final m in list) {
+        if (m.uid == uid) mine = m;
+      }
+      final now = host || (mine?.approved ?? false);
+      final letIn = now && !approved;
+      approved = now;
+      notifyListeners();
+      // Being let in is the moment the music should start, so catch up now
+      // rather than on the next tick.
+      if (letIn) unawaited(_follow());
+      // The host declined, or removed them later: the row is gone. Leave,
+      // rather than sitting in a room that is not listening.
+      if (!host && mine == null && _room != null) {
+        onDeclined?.call();
+        _exit();
+      }
+    }, onError: (_) {
+      /* a dropped listener is not an emptied room */
+    });
     _watch = FirebaseFirestore.instance
         .collection(_rooms)
         .doc(room.code)
@@ -249,7 +334,11 @@ class JamService extends ChangeNotifier {
 
   void _exit() {
     _watch?.cancel();
+    _watchMembers?.cancel();
     _watch = null;
+    _watchMembers = null;
+    members = const [];
+    approved = false;
     _timer?.cancel();
     _timer = null;
     _room = null;
@@ -261,6 +350,9 @@ class JamService extends ChangeNotifier {
   Future<void> _follow() async {
     final remote = _remote;
     if (remote == null || _room == null) return;
+    // Not let in yet. The room's timeline is readable — the code is the secret
+    // — but hearing it before the host has said yes is what approval is for.
+    if (!approved) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final plan = jamFollow(
       localVideoId: player.current?.videoId,
@@ -344,9 +436,48 @@ class JamService extends ChangeNotifier {
     }
   }
 
+  /// Told when the host would not let this device in, so the UI can say so.
+  void Function()? onDeclined;
+
+  /// Ask to be let in. Writes only a name and `approved: false` — the rules
+  /// refuse anything else, so nobody can approve themselves on the way in.
+  Future<void> _askToJoin(String code, String uid) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection(_rooms)
+          .doc(code)
+          .collection('members')
+          .doc(uid)
+          .set({'name': auth.user?.name ?? 'Someone', 'approved': false, 'at': FieldValue.serverTimestamp()});
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not ask to join: $e');
+    }
+  }
+
+  /// The host's decision. Declining removes the row, which is the whole answer.
+  Future<void> decide(String uid, bool letIn) async {
+    final room = _room;
+    if (room == null || room.host != auth.user?.uid) return;
+    try {
+      final ref = FirebaseFirestore.instance
+          .collection(_rooms)
+          .doc(room.code)
+          .collection('members')
+          .doc(uid);
+      if (letIn) {
+        await ref.update({'approved': true});
+      } else {
+        await ref.delete();
+      }
+    } catch (_) {
+      /* only the host may, and only the host is offered it */
+    }
+  }
+
   @override
   void dispose() {
     _watch?.cancel();
+    _watchMembers?.cancel();
     _timer?.cancel();
     super.dispose();
   }
