@@ -165,11 +165,19 @@ class SyncService {
       next.lists[e.id] = print;
       if (pushed.lists[e.id] != print) changed.add(e);
     }
+    // Lists the listener explicitly deleted (tombstones) get removed from the
+    // account too. Without this the server keeps the doc and the next pull
+    // merges it straight back — the delete-then-resync-then-relogin bug. Only
+    // tombstoned ids are deleted, and only while they are genuinely gone from
+    // the library: a cap-trim never tombstones (so another device's list is
+    // never erased), and re-saving the same id cancels its pending delete.
+    final tombstones = await library.deletedIds();
+    final removed = tombstones.where((id) => !next.lists.containsKey(id)).toList();
     final totalsPrint = _fingerprintTotals(totals);
     final totalsChanged = totalsPrint != pushed.totals;
     next.totals = totalsPrint;
 
-    final nothingChanged = changed.isEmpty && !totalsChanged;
+    final nothingChanged = changed.isEmpty && removed.isEmpty && !totalsChanged;
     final tooSoon = !force && now - pushed.at < _minIntervalMs;
     if (nothingChanged || tooSoon) return 0;
 
@@ -194,11 +202,15 @@ class SyncService {
         batch.set(_playlists(uid).doc(_toDocId(e.id)), _toDoc(e),
             SetOptions(merge: true));
       }
+      for (final id in removed) {
+        batch.delete(_playlists(uid).doc(_toDocId(id)));
+      }
       await batch.commit();
       // Only after it landed — recording first would leave a failed write
       // un-retried and the account silently behind.
       await _writePushed(uid, next.copyAt(now));
-      return changed.length + (totalsChanged ? 1 : 0);
+      if (removed.isNotEmpty) await library.clearDeleted(removed);
+      return changed.length + removed.length + (totalsChanged ? 1 : 0);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not send library to account: $e');
       return 0;

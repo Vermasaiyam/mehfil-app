@@ -114,6 +114,7 @@ class SavedList {
 /// website's "saved on this device, nothing to sign in to" model.
 class LibraryService {
   static const _key = 'mehfil.library.v1';
+  static const _deletedKey = 'mehfil.library.deleted.v1';
   static const _max = 60; // beyond this the oldest saved goes
 
   Future<List<SavedList>> load() async {
@@ -159,12 +160,40 @@ class LibraryService {
       all.removeLast();
     }
     await _write(all);
+    // Re-adding a list cancels any pending delete for it.
+    await clearDeleted([entry.id]);
   }
 
   Future<void> remove(String id) async {
     final all = await load()
       ..removeWhere((e) => e.id == id);
     await _write(all);
+    // Tombstone the listener's explicit delete so sync propagates it to the
+    // account. A cap-trim (in save/replaceAll) deliberately does NOT do this —
+    // it isn't a delete, and erasing a trimmed list from the account could wipe
+    // a copy another device still holds.
+    await _markDeleted(id);
+  }
+
+  /// Ids the listener explicitly deleted, awaiting removal from the account.
+  Future<Set<String>> deletedIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_deletedKey) ?? const <String>[]).toSet();
+  }
+
+  /// Forget tombstones once sync has removed them from the account.
+  Future<void> clearDeleted(Iterable<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    final set = (prefs.getStringList(_deletedKey) ?? const <String>[]).toSet()
+      ..removeAll(ids);
+    await prefs.setStringList(_deletedKey, set.toList());
+  }
+
+  Future<void> _markDeleted(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    final set = (prefs.getStringList(_deletedKey) ?? const <String>[]).toSet()
+      ..add(id);
+    await prefs.setStringList(_deletedKey, set.toList());
   }
 
   Future<bool> contains(String id) async =>
