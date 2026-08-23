@@ -1,11 +1,11 @@
 {
-    "name": "mehfil_app",
-    "short_name": "mehfil_app",
+    "name": "Mehfil — playlists, uninterrupted",
+    "short_name": "Mehfil",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#07070A",
     "theme_color": "#07070A",
-    "description": "A new Flutter project.",
+    "description": "Play any YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer playlist start to finish — no feed, no suggestions, and it keeps playing with your screen off.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
