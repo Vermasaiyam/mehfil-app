@@ -69,6 +69,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // current media item so the notification/lock screen show the right length
     // (and don't keep the previous song's).
     _player.durationStream.listen((d) {
+      // A null means "not known yet", which arrives on EVERY new source before
+      // the real figure does. Written through, it wiped the length the queue
+      // already knew and the lock screen lost its timeline until the file had
+      // loaded — or for good, when the file never reported one.
+      if (d == null) return;
       final item = mediaItem.value;
       if (item != null && item.duration != d) mediaItem.add(item.copyWith(duration: d));
     });
