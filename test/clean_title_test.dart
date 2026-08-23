@@ -44,4 +44,30 @@ void main() {
     expect(JioSaavnService.isShort('Kesariya (Lyrical) | Brahmastra'), isFalse);
     expect(JioSaavnService.isShort('Shortsighted'), isFalse);
   });
+  _titleSidesTests();
+}
+
+void _titleSidesTests() {
+  test('a title that names its artist is offered as both of its halves', () {
+    // Three of these put the artist first and three put it last, and no rule
+    // tells them apart — "Saiyyan" and "Kailash Kher" are both plausible song
+    // titles. So both sides come back and the caller tries each.
+    expect(JioSaavnService.titleSides('Anuv Jain - HUSN'), ['Anuv Jain', 'HUSN']);
+    expect(JioSaavnService.titleSides('Zaroor – Aparshakti Khurana'),
+        ['Zaroor', 'Aparshakti Khurana']);
+    expect(JioSaavnService.titleSides('Saiyyan - Kailash Kher'), ['Saiyyan', 'Kailash Kher']);
+  });
+
+  test('a hyphen inside a word is not a credit', () {
+    // The space around the dash is the whole signal.
+    expect(JioSaavnService.titleSides('Spider-Man Theme'), isEmpty);
+    expect(JioSaavnService.titleSides('Lo-fi Beats'), isEmpty);
+  });
+
+  test('nothing worth splitting comes back empty', () {
+    expect(JioSaavnService.titleSides('Tum Se Hi'), isEmpty);
+    expect(JioSaavnService.titleSides('A - B'), isEmpty, reason: 'both sides too short');
+    expect(JioSaavnService.titleSides('Artist - Song - Remixer - Label'), isEmpty,
+        reason: 'a string of credits is a guess not worth the round trips');
+  });
 }

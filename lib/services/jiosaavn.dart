@@ -48,11 +48,29 @@ class JioSaavnService {
   /// request failed (caller then falls back to YouTube). [title] may be a messy
   /// YouTube-style title; it is cleaned before searching.
   Future<String?> audioUrl(String title, {String? artist, int? seconds}) async {
+    // See isShort: a Short is never in the catalogue, so skip the trip.
+    if (isShort(title)) return null;
+    final wantTitle = cleanTitle(title);
+    if (wantTitle.isEmpty) return null;
+
+    final found = await _lookup(wantTitle, artist: artist, seconds: seconds);
+    if (found != null) return found;
+
+    /// NOTHING UNDER THE WHOLE TITLE — so try it as "artist - song".
+    ///
+    /// See [titleSides]. Only on a miss, so the common case still costs one
+    /// search, and a miss is otherwise a song that loses background playback.
+    /// Sequential rather than in parallel: the first side is right about half
+    /// the time, and the second search is then never made.
+    for (final side in titleSides(wantTitle)) {
+      final hit = await _lookup(side, artist: artist, seconds: seconds);
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+
+  Future<String?> _lookup(String wantTitle, {String? artist, int? seconds}) async {
     try {
-      // See isShort: a Short is never in the catalogue, so skip the trip.
-      if (isShort(title)) return null;
-      final wantTitle = cleanTitle(title);
-      if (wantTitle.isEmpty) return null;
       final q = (artist != null && artist.isNotEmpty) ? '$wantTitle $artist' : wantTitle;
       final res = await http
           .get(Uri.parse('$_search${Uri.encodeQueryComponent(q)}'))
@@ -90,9 +108,42 @@ class JioSaavnService {
       mlog('jiosaavn', 'match "${song['title']}" ${has320 ? "320" : "96"}k q="$q"');
       return url;
     } catch (e) {
-      mlog('jiosaavn', 'failed title="$title": ${e.toString().split("\n").first}');
+      mlog('jiosaavn', 'failed title="$wantTitle": ${e.toString().split("\n").first}');
       return null;
     }
+  }
+
+  /// A TITLE THAT NAMES ITS ARTIST, SPLIT BACK INTO PARTS.
+  ///
+  /// Six of twenty-five songs in one real mix were missed for this alone —
+  /// "Anuv Jain - HUSN", "Zaroor – Aparshakti Khurana", "Saiyyan - Kailash
+  /// Kher". Searched whole, JioSaavn finds nothing; searched as "Husn" or
+  /// "Zaroor", every one of them is there. The catalogue indexes song titles,
+  /// and a title with a credit welded onto it is not one.
+  ///
+  /// WHICH SIDE IS THE SONG CANNOT BE KNOWN. Three of those six put the artist
+  /// first and three put it last, and no rule tells them apart — "Saiyyan" and
+  /// "Kailash Kher" are both perfectly plausible song titles. So both are
+  /// returned, in order, and the caller tries each.
+  ///
+  /// Trying a side that turns out to be the artist is safe rather than merely
+  /// cheap: [pickBest] scores every candidate against the title it was given,
+  /// so a search for "Kailash Kher" that returns songs BY Kailash Kher matches
+  /// none of them and comes back empty. A wrong side finds nothing; it does not
+  /// find the wrong thing.
+  ///
+  /// Only a dash with space around it. "Spider-Man" and "Lo-fi" are one word.
+  /// Kept in step with the website's titleSides (lib/saavnMatch.ts).
+  @visibleForTesting
+  static List<String> titleSides(String cleaned) {
+    final parts = cleaned
+        .split(RegExp(r'\s+[-–—]\s+'))
+        .map((p) => p.trim())
+        .where((p) => p.length >= 4)
+        .toList();
+    // One part means there was no split worth making. More than two means a
+    // string of credits, where the guess is no longer worth the round trips.
+    return parts.length == 2 ? parts : const [];
   }
 
   /// Titles that mean "a different recording of this song". Matched as plain
