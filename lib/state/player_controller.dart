@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:path_provider/path_provider.dart';
@@ -21,6 +22,7 @@ import '../services/song_index.dart';
 import '../services/songs_service.dart';
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
+import '../services/voice.dart';
 
 /// The bridge between the UI and the audio service.
 ///
@@ -49,6 +51,7 @@ class PlayerController extends ChangeNotifier {
     // When a list plays to its end (repeat off), roll on through the saved
     // library — next playlist, then the one after, wrapping to the first.
     handler.onQueueEnd = _onQueueEnd;
+    _connectVoice();
     _bootstrap();
     // Count listening on your own device (the website's stats). One tick a few
     // seconds in counts the song, and the seconds add up while it plays.
@@ -466,6 +469,114 @@ class PlayerController extends ChangeNotifier {
   /// Called by the handler the moment a list ends with repeat off. Moves to the
   /// next saved playlist, wrapping the last back to the first — so listening
   /// never just stops while there's a library to play.
+  // ── Voice assistants & car head units ──────────────────────────────────────
+  // Google Assistant, Samsung Bixby, Android Auto and Wear all speak to the app
+  // through the MediaSession the handler already runs — so play/pause/next/seek
+  // work today. What they could not do was START something ("play Tum Se Hi on
+  // Mehfil") or browse the library, because nothing was listening for those.
+  // These four hooks close that: the handler owns the session, the controller
+  // owns the knowledge of what a phrase means, so it registers itself here.
+
+  void _connectVoice() {
+    handler.onVoicePlay = voicePlay;
+    handler.onVoicePlayId = voicePlayId;
+    handler.onBrowse = _voiceBrowse;
+    handler.onVoiceSearch = _voiceSearch;
+    handler.onRemoteModeChange = notifyListeners;
+  }
+
+  /// A spoken phrase, or a link an assistant handed over. A saved playlist by
+  /// name comes first — "play my road trip playlist" should open the listener's
+  /// own list, not search YouTube for the words "road trip playlist". Anything
+  /// else falls through to [open], which already handles links, playlists,
+  /// mixes and plain song names.
+  Future<void> voicePlay(String phrase) async {
+    // A link is never a playlist name — open it straight, so a URL that happens
+    // to contain a saved list's words can't hijack it.
+    if (looksLikeLink(phrase)) return open(phrase);
+    final i = matchListName(phrase, savedLists.map((l) => l.label).toList());
+    mlog('voice', 'voicePlay "$phrase" → ${i == null ? 'search' : 'saved list $i'}');
+    if (i != null) {
+      await openSaved(savedLists[i]);
+      return;
+    }
+    await open(phrase);
+  }
+
+  /// A media id we handed out through the browse tree or a search result.
+  Future<void> voicePlayId(String mediaId) async {
+    final item = readVoiceItemId(mediaId);
+    if (item != null) {
+      final entry = _savedById(item.listId);
+      if (entry != null) return playFromSaved(entry, item.index);
+      return;
+    }
+    if (mediaId.startsWith(voiceListPrefix)) {
+      final entry = _savedById(mediaId.substring(voiceListPrefix.length));
+      if (entry != null) return openSaved(entry);
+      return;
+    }
+    if (mediaId.startsWith(voiceSongPrefix)) {
+      return open(mediaId.substring(voiceSongPrefix.length));
+    }
+    await open(mediaId); // a bare video id or URL
+  }
+
+  SavedList? _savedById(String id) {
+    for (final l in savedLists) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  /// The tree Android Auto and assistants walk: the library at the root, that
+  /// list's songs one level down.
+  Future<List<MediaItem>> _voiceBrowse(String parentId) async {
+    if (parentId == voiceRoot || parentId.isEmpty) {
+      return savedLists
+          .map((l) => MediaItem(
+                id: '$voiceListPrefix${l.id}',
+                title: l.label,
+                artist: '${l.count} song${l.count == 1 ? '' : 's'}',
+                artUri: (l.artUrl ?? '').isNotEmpty ? Uri.tryParse(l.artUrl!) : null,
+                playable: false,
+              ))
+          .toList();
+    }
+    if (!parentId.startsWith(voiceListPrefix)) return const [];
+    final entry = _savedById(parentId.substring(voiceListPrefix.length));
+    if (entry == null) return const [];
+    return [
+      for (var i = 0; i < entry.tracks.length; i++)
+        MediaItem(
+          id: voiceItemId(entry.id, i),
+          title: entry.tracks[i].title,
+          artist: entry.tracks[i].artist ?? 'Mehfil',
+          artUri: entry.tracks[i].thumbnail.isNotEmpty
+              ? Uri.tryParse(entry.tracks[i].thumbnail)
+              : null,
+          playable: true,
+        ),
+    ];
+  }
+
+  /// Search results for an assistant that shows a picker instead of playing the
+  /// first hit. Saved lists match first, for the same reason as [voicePlay].
+  Future<List<MediaItem>> _voiceSearch(String query) async {
+    final i = matchListName(query, savedLists.map((l) => l.label).toList());
+    if (i != null) return _voiceBrowse('$voiceListPrefix${savedLists[i].id}');
+    final hits = await searchYouTube(query);
+    return hits
+        .map((t) => MediaItem(
+              id: '$voiceSongPrefix${t.videoId ?? t.searchQuery}',
+              title: t.title,
+              artist: t.artist ?? 'Mehfil',
+              artUri: t.thumbnail.isNotEmpty ? Uri.tryParse(t.thumbnail) : null,
+              playable: true,
+            ))
+        .toList();
+  }
+
   Future<void> _onQueueEnd() async {
     if (savedLists.isEmpty) {
       await handler.pause();

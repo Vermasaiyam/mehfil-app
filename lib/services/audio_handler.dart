@@ -101,6 +101,26 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
 
+  // ── Voice assistants ───────────────────────────────────────────────────────
+  // Google Assistant, Bixby, Android Auto and any car/watch head unit never
+  // touch our UI — they talk to this MediaSession. Play/pause/next/seek already
+  // arrive as the transport calls below; these three hooks are what turns
+  // "play <something> on Mehfil" and browsing the library into real playback.
+  // The controller registers them (see PlayerController.connectVoice) because
+  // it is the piece that knows how to turn words into a queue.
+
+  /// A spoken phrase or a link: "tum se hi", "my road trip playlist", a URL.
+  Future<void> Function(String query)? onVoicePlay;
+
+  /// A media id we handed out earlier through [onBrowse] / [search].
+  Future<void> Function(String mediaId)? onVoicePlayId;
+
+  /// The browse tree an assistant or Android Auto walks. `root` → the library.
+  Future<List<MediaItem>> Function(String parentMediaId)? onBrowse;
+
+  /// Search results as media items, for an assistant that shows a picker.
+  Future<List<MediaItem>> Function(String query)? onVoiceSearch;
+
   /// The position last pushed to the MediaSession, to throttle position-only
   /// broadcasts to ~1/s (see the positionStream listener).
   Duration _lastPosBroadcast = Duration.zero;
@@ -672,6 +692,93 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   @override
   Future<void> skipToQueueItem(int index) => playAt(index);
 
+  // ── MediaSession voice / browse surface ────────────────────────────────────
+
+  /// "Hey Google, play Tum Se Hi on Mehfil" lands here. An empty phrase means
+  /// a bare "play music on Mehfil" — resume what's loaded rather than search
+  /// for nothing.
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async {
+    final q = query.trim();
+    mlog('voice', 'playFromSearch "$q"');
+    if (q.isEmpty) {
+      if (_queue.isEmpty) return;
+      await play();
+      return;
+    }
+    await onVoicePlay?.call(q);
+  }
+
+  /// Assistants that stage a request before committing to it. We have nothing
+  /// cheaper than loading it, so preparing IS playing.
+  @override
+  Future<void> prepareFromSearch(String query, [Map<String, dynamic>? extras]) =>
+      playFromSearch(query, extras);
+
+  @override
+  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
+    mlog('voice', 'playFromMediaId "$mediaId"');
+    await onVoicePlayId?.call(mediaId);
+  }
+
+  @override
+  Future<void> prepareFromMediaId(String mediaId, [Map<String, dynamic>? extras]) =>
+      playFromMediaId(mediaId, extras);
+
+  /// A link handed straight to the session (Assistant sometimes does this with
+  /// a YouTube/share URL). `open()` already parses every form we support.
+  @override
+  Future<void> playFromUri(Uri uri, [Map<String, dynamic>? extras]) async {
+    mlog('voice', 'playFromUri "$uri"');
+    await onVoicePlay?.call(uri.toString());
+  }
+
+  @override
+  Future<void> prepareFromUri(Uri uri, [Map<String, dynamic>? extras]) =>
+      playFromUri(uri, extras);
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId,
+          [Map<String, dynamic>? options]) async =>
+      await onBrowse?.call(parentMediaId) ?? const [];
+
+  @override
+  Future<List<MediaItem>> search(String query,
+          [Map<String, dynamic>? extras]) async =>
+      await onVoiceSearch?.call(query) ?? const [];
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) async {
+    for (final t in _queue) {
+      if ((t.videoId ?? t.searchQuery) == mediaId) return _itemFor(t);
+    }
+    return mediaItem.value?.id == mediaId ? mediaItem.value : null;
+  }
+
+  /// "Shuffle my songs" / "repeat this" over voice — the same two switches the
+  /// UI buttons flip, so the UI and the assistant can never disagree.
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode mode) async {
+    setShuffle(mode != AudioServiceShuffleMode.none);
+    onRemoteModeChange?.call();
+    _broadcastState(_player.playbackEvent);
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    setRepeat(switch (repeatMode) {
+      AudioServiceRepeatMode.one => RepeatMode.one,
+      AudioServiceRepeatMode.none => RepeatMode.off,
+      _ => RepeatMode.all,
+    });
+    onRemoteModeChange?.call();
+    _broadcastState(_player.playbackEvent);
+  }
+
+  /// Raised when shuffle/repeat were changed from outside the app, so the UI
+  /// buttons repaint.
+  void Function()? onRemoteModeChange;
+
   int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;
     for (var i = _index + step; i >= 0 && i < _queue.length; i += step) {
@@ -700,6 +807,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return choices[_rng.nextInt(choices.length)];
   }
 
+  /// One track as a MediaItem — what the lock screen, Android Auto and an
+  /// assistant's browse tree all read.
+  MediaItem _itemFor(Track t) => MediaItem(
+        id: t.videoId ?? t.searchQuery,
+        title: t.title,
+        artist: t.artist ?? 'Mehfil',
+        artUri: t.thumbnail.isNotEmpty ? Uri.parse(t.thumbnail) : null,
+        duration: t.seconds != null ? Duration(seconds: t.seconds!) : null,
+        playable: true,
+      );
+
   void _setMediaItem(Track track, {required bool buffering}) {
     mediaItem.add(MediaItem(
       id: track.videoId ?? track.searchQuery,
@@ -716,14 +834,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   void _publishQueue() {
-    queue.add(_queue
-        .map((t) => MediaItem(
-              id: t.videoId ?? t.searchQuery,
-              title: t.title,
-              artist: t.artist ?? 'Mehfil',
-              artUri: t.thumbnail.isNotEmpty ? Uri.parse(t.thumbnail) : null,
-            ))
-        .toList());
+    queue.add(_queue.map(_itemFor).toList());
   }
 
   /// Mirror just_audio's state into the MediaSession so the lock screen,
