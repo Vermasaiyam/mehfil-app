@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  App Actions: what "Hey Google, play <song> on Mehfil" binds to.
+
+  Assistant already reaches a RUNNING app through the MediaSession that
+  audio_service exposes (see MehfilAudioHandler.playFromSearch). This is the
+  other half — the built-in intent Google matches a spoken request to, which
+  works from cold and shows Mehfil as an option in the Assistant/Bixby app
+  picker. It deep-links to the URL scheme the app already handles, so there is
+  no extra native code: DeepLinkService turns ?q= into PlayerController.open().
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <capability android:name="actions.intent.PLAY_MEDIA">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ai.mehfil.mehfil_app"
+            android:targetClass="ai.mehfil.mehfil_app.MainActivity">
+            <url-template android:value="mehfil://open{?q}" />
+            <!-- "play tum se hi on mehfil" → q=tum se hi -->
+            <parameter
+                android:name="media.name"
+                android:key="q"
+                android:required="false" />
+            <!-- "play my road trip playlist on mehfil" — same slot; the app
+                 matches a saved playlist by name before it searches. -->
+            <parameter
+                android:name="media.album.name"
+                android:key="q"
+                android:required="false" />
+            <parameter
+                android:name="media.artist.name"
+                android:key="q"
+                android:required="false" />
+        </intent>
+    </capability>
+</shortcuts>

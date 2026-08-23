@@ -237,7 +237,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       if (ctx != null) unawaited(showJamSheet(ctx));
       return;
     }
-    await _controller.open(url);
+    // voicePlay, not open: an assistant's App Action arrives here as the words
+    // that were spoken (DeepLinkService unwraps ?q=), and "my road trip
+    // playlist" should open the saved list rather than search for those words.
+    // A real link goes straight through to open() inside voicePlay.
+    await _controller.voicePlay(url);
     if (!mounted) return;
     if (_controller.tracks.isNotEmpty && _controller.error == null) {
       final nav = navigatorKey.currentState;

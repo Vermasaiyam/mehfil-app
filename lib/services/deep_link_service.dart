@@ -32,6 +32,11 @@ class DeepLinkService {
   /// is already in the shape `open()` expects. Pass the string through, letting
   /// the existing parser find `list=` / `v=` / a bare id.
   String _normalize(Uri uri) {
+    // A voice assistant's App Action arrives as mehfil://open?q=<what was said>
+    // (see res/xml/shortcuts.xml). The words themselves are what open() wants —
+    // it already searches for a plain phrase — so hand them over unwrapped.
+    final spoken = uri.queryParameters['q'];
+    if (spoken != null && spoken.trim().isNotEmpty) return spoken.trim();
     if (uri.scheme == 'mehfil') {
       // mehfil://open?list=…  /  mehfil://open?v=…  → hand over just the query.
       if (uri.query.isNotEmpty) return 'https://x/?${uri.query}';
