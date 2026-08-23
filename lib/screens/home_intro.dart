@@ -11,6 +11,7 @@ import '../widgets/foreground_ticker.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/now_playing_shelf.dart';
 import '../widgets/offline_dialog.dart';
 import 'download_sheet.dart';
 import 'songs_sections.dart';
@@ -32,6 +33,9 @@ class HomeIntro extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _QuoteLine(),
+          // What is running, already open. Renders nothing with an empty
+          // queue, which is every visit that is not a browse.
+          const NowPlayingShelf(),
           const SongCarousel(title: 'Jump back in', liked: false),
           const SongCarousel(title: 'Songs you love', liked: true),
           if (hasLists) const _SavedPlaylists(),
