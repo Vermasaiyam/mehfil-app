@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import '../services/api_client.dart';
 import '../services/audio_handler.dart';
 import '../services/debug_log.dart';
 import '../services/library_service.dart';
+import '../services/own_lists.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 import '../services/session_service.dart';
@@ -60,6 +62,7 @@ class PlayerController extends ChangeNotifier {
   final ApiClient _api = ApiClient();
   final LyricsService lyrics = LyricsService();
   final LibraryService _library = LibraryService();
+  final Random _rand = Random();
   final SessionService _session = SessionService();
   final SongIndexService songIndex = SongIndexService();
   final SongsService songs;
@@ -376,8 +379,15 @@ class PlayerController extends ChangeNotifier {
   /// starting at [startIndex] (a song tapped inside the list on the home tab).
   Future<void> openSaved(SavedList entry, {int startIndex = 0}) async {
     // A list pulled from the account carries no tracks — re-import it from its
-    // source the moment it is opened.
+    // source the moment it is opened. Except a list the listener BUILT: its id
+    // is not a source, so there is nothing to re-import and an empty one simply
+    // has nothing to play yet.
     if (entry.tracks.isEmpty) {
+      if (entry.isOwn) {
+        error = 'That playlist is empty — add a song to it first.';
+        notifyListeners();
+        return;
+      }
       await open(entry.id);
       return;
     }
@@ -676,6 +686,59 @@ class PlayerController extends ChangeNotifier {
         pinned: true,
       ));
     }
+    await _loadLibrary();
+    unawaited(sync?.pushEverything());
+  }
+
+  // ── playlists the listener builds ─────────────────────────────────────────
+
+  /// The saved list with this id, or null. A loop rather than
+  /// `firstWhereOrNull`, which lives in package:collection and is not worth a
+  /// dependency for three lines.
+  SavedList? _saved(String id) {
+    for (final e in savedLists) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
+  /// A new, empty playlist of their own. Returns its id so the caller can put
+  /// a song straight into it.
+  Future<String> createOwnList(String name) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = newOwnId(now, _rand.nextDouble());
+    await _library.save(SavedList(
+      id: id,
+      title: name.trim().isEmpty ? 'New playlist' : name.trim(),
+      tracks: const [],
+      savedAt: now,
+      source: 'own',
+    ));
+    await _loadLibrary();
+    unawaited(sync?.pushEverything());
+    return id;
+  }
+
+  /// Put a song on one, refusing one that is already there. See own_lists for
+  /// what counts as the same song — it is not the title alone.
+  Future<AddOutcome> addToOwnList(String id, Track track) async {
+    final entry = _saved(id);
+    if (entry == null) return AddOutcome.full;
+    if (ownHas(entry.tracks, track)) return AddOutcome.duplicate;
+    if (entry.tracks.length >= ownTrackMax) return AddOutcome.full;
+    // A copy, so nothing that plays this song later mutates the stored list.
+    final next = [...entry.tracks, Track.fromJson(track.toJson())];
+    await _library.save(entry.copyWith(tracks: next));
+    await _loadLibrary();
+    unawaited(sync?.pushEverything());
+    return AddOutcome.added;
+  }
+
+  Future<void> removeFromOwnList(String id, Track track) async {
+    final entry = _saved(id);
+    if (entry == null) return;
+    final next = entry.tracks.where((t) => !sameSong(t, track)).toList();
+    await _library.save(entry.copyWith(tracks: next));
     await _loadLibrary();
     unawaited(sync?.pushEverything());
   }

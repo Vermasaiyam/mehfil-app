@@ -12,6 +12,7 @@ import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/seek_overlay.dart';
+import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 import 'library_sheet.dart';
 import 'lyrics_sheet.dart';
@@ -393,6 +394,17 @@ class _Actions extends StatelessWidget {
             color: controller.isCurrentLiked ? Gold.c400 : Cream.c200,
             label: 'Like',
             onTap: controller.canLike ? controller.toggleLikeCurrent : null,
+          ),
+          // Beside the heart, because liking a song and filing it are the
+          // same impulse a moment apart. A short label: this row divides the
+          // width evenly and there are seven of them now.
+          _act(
+            icon: Icons.playlist_add_rounded,
+            label: 'Add',
+            onTap: controller.current == null
+                ? null
+                : () => openOnce('addToPlaylist',
+                    () => showAddToPlaylist(context, controller.current!)),
           ),
           _act(
             icon: Icons.article_outlined,

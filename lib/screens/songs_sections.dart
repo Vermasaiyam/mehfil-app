@@ -6,6 +6,7 @@ import '../services/songs_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/song_tile.dart';
+import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 
 /// The Liked-songs tab: every song the listener hearted, newest first. Long-press
@@ -443,6 +444,26 @@ class _Card extends StatelessWidget {
                             c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                             color: Gold.c400, size: 30),
                       ),
+                    // Filing a song you have just spotted, without playing it
+                    // first. Always drawn, never on hover: a phone has none.
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: GestureDetector(
+                        onTap: () => showAddToPlaylist(context, song.toTrack()),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: AppInk.c900.withValues(alpha: 0.7),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.playlist_add_rounded,
+                              color: Cream.c200, size: 15),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
