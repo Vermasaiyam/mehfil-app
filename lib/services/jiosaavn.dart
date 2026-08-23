@@ -137,13 +137,15 @@ class JioSaavnService {
       // on one word it fires for any hit containing it, which is how "War"
       // became a song from the film War.
       final covers = wtTokens.length >= 2 && wtTokens.every(rtSet.contains);
-      // Word breaks are not reliable across transliterations: JioSaavn spells
-      // the Telugu hit "Buttabomma" and Spotify spells it "Butta Bomma". Word
-      // by word those share nothing, which below is not a match at all.
-      final squashed = rt.replaceAll(' ', '') == wt.replaceAll(' ', '');
+      // The same song, transliterated twice. Neither word breaks nor doubled
+      // letters survive the trip from Devanagari: JioSaavn writes "Buttabomma"
+      // where Spotify writes "Butta Bomma", and "Dil Kaa Jo Haal Hai" where
+      // YouTube writes "Dil Ka Jo Haal Hai" — the second cost the worst kind of
+      // miss, the real Besharam track losing to an 8D cover spelled exactly.
+      final looseEqual = _loosen(rt) == _loosen(wt);
 
       final double titleScore;
-      if (rt == wt || squashed) {
+      if (rt == wt || looseEqual) {
         titleScore = 10;
       } else if (covers) {
         titleScore = 7;
@@ -185,7 +187,18 @@ class JioSaavnService {
       // official title is too long to qualify for. Without a penalty here the
       // variant beats the song, and an import plays a 55-second unplugged cut
       // of a three-minute track.
-      if (_variantRe.hasMatch(rt) && !_variantRe.hasMatch(wt)) score -= _variantPenalty;
+      final askedForVariant = _variantRe.hasMatch(wt);
+      if (_variantRe.hasMatch(rt) && !askedForVariant) score -= _variantPenalty;
+
+      // The album often admits what the title hides: nothing in "Dil Ka Jo Haal
+      // Hai" says 8D, but its album "8d Fever Of Love" does. Half weight — an
+      // album name is weaker evidence than a title, and a real song can sit on
+      // a compilation called "Party Mix" — so it breaks ties away from covers
+      // without rejecting anything on its own.
+      final album = _norm((info['album'] ?? '').toString());
+      if (album.isNotEmpty && _variantRe.hasMatch(album) && !askedForVariant) {
+        score -= _variantPenalty / 2;
+      }
 
       // A snippet is not the song. JioSaavn carries genuine sub-minute cuts and
       // reports their length truthfully, which catches the ones whose titles do
@@ -206,6 +219,18 @@ class JioSaavnService {
     // substring (+6) clears 4 easily; a weak word overlap does not.
     return bestScore >= 4 ? best : null;
   }
+
+  /// A title reduced to its bones: word breaks removed and runs of the same
+  /// letter collapsed, so aa/a, ee/e, oo/o and ll/l all read alike.
+  ///
+  /// Only for the title-equality test, never inside [_norm]: collapsing runs
+  /// everywhere would turn 'unplugged' into 'unpluged' and the variant list
+  /// would stop matching the words it exists to catch.
+  /// replaceAllMapped, not replaceAll: Dart does not expand `$1` in a plain
+  /// string replacement, so the pattern version silently wrote a literal "$1".
+  String _loosen(String s) => s
+      .replaceAll(' ', '')
+      .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m[1]!);
 
   /// Lowercase, strip punctuation/diacritics to bare words for comparison.
   String _norm(String s) => s

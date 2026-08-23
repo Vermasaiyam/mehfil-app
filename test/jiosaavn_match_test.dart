@@ -5,11 +5,12 @@ import 'package:mehfil_app/services/jiosaavn.dart';
 /// wrong means the wrong song. Mirrors the website's lib/saavn.test.mts —
 /// the two scorers have to agree or the app and the site play different audio.
 
-Map<String, dynamic> song(String title, String primary, int duration) => {
+Map<String, dynamic> song(String title, String primary, int duration, [String? album]) => {
       'title': title,
       'more_info': {
         'encrypted_media_url': 'x',
         'duration': '$duration',
+        if (album != null) 'album': album,
         'artistMap': {
           'primary_artists': [
             {'name': primary},
@@ -115,5 +116,33 @@ void main() {
       song('Amake Amar Moto Thakte Dao - Cover', 'Anupam Roy', 204),
     ];
     expect(saavn.pickBest(results, 'Amake Amar Moto Thakte Dao', 'Anupam Roy'), isNull);
+  });
+
+  test('a title spelled with doubled letters is the same song', () {
+    // The mix that played one song and showed another: JioSaavn writes "Dil Kaa
+    // Jo Haal Hai", YouTube writes "Dil Ka Jo Haal Hai". Four of five words
+    // matched, and an 8D cover spelled exactly took it instead.
+    final results = [
+      song('Dil Kaa Jo Haal Hai', 'Abhijeet, Shreya Ghoshal', 302, 'Besharam'),
+      song('Dil Ka Jo Haal Hai', 'Kamran Alam', 204, '8d Fever Of Love'),
+    ];
+    final best = saavn.pickBest(results, 'Dil Ka Jo Haal Hai', null);
+    expect(best?['more_info']['album'], 'Besharam');
+  });
+
+  test('the album is read for what the title will not admit', () {
+    final results = [
+      song('Some Song', 'Cover Artist', 200, '8d Fever Of Love'),
+      song('Some Song', 'Cover Artist', 200, 'The Original Film'),
+    ];
+    final best = saavn.pickBest(results, 'Some Song', 'Cover Artist');
+    expect(best?['more_info']['album'], 'The Original Film');
+  });
+
+  test('a real song on a compilation is demoted, not rejected', () {
+    // Half weight: "Party Mix" is a compilation, not a remix, and when it is
+    // the only pressing there is it still has to play.
+    final results = [song('Some Song', 'Real Singer', 240, 'Bollywood Party Mix')];
+    expect(saavn.pickBest(results, 'Some Song', 'Real Singer')?['title'], 'Some Song');
   });
 }
