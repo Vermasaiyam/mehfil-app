@@ -5,7 +5,7 @@
 class AppConfig {
   static const String backendUrl = String.fromEnvironment(
     'BACKEND_URL',
-    defaultValue: 'https://mehfil-mu.vercel.app',
+    defaultValue: 'https://mehfilmusic.vercel.app',
   );
 
   /// Shared key proving a backend call came from the real app, sent as the

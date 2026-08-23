@@ -5,7 +5,7 @@ plays start to finish on one quiet screen — and, unlike the website, **keeps
 playing on phones with the screen off**, with full lock-screen, headset and
 Bluetooth / Android Auto controls.
 
-It is the companion to the web player at <https://mehfil-mu.vercel.app>.
+It is the companion to the web player at <https://mehfilmusic.vercel.app>.
 
 ## Why the app exists
 

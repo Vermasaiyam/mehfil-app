@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 
 /// Opens a link that launched or was sent to the app — a shared playlist/song.
 ///
-/// The link can be the app's own web URL (`https://mehfil-mu.vercel.app/?list=…`
+/// The link can be the app's own web URL (`https://mehfilmusic.vercel.app/?list=…`
 /// or `?v=…`), a `mehfil://` link, or any YouTube/Spotify/… URL shared to it.
 /// Whatever it is, the raw string is handed to [onLink], which passes it to the
 /// player's `open()` — that already knows how to parse every form.
