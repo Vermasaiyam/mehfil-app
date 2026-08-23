@@ -28,7 +28,7 @@ class TheaterScreen extends StatefulWidget {
   State<TheaterScreen> createState() => _TheaterScreenState();
 }
 
-class _TheaterScreenState extends State<TheaterScreen> {
+class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserver {
   VideoPlayerController? _video;
   StreamSubscription<MediaItem?>? _trackSub;
   String? _currentId;
@@ -48,6 +48,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _resumePlaying = audioHandler.player.playing;
     final startAt = audioHandler.player.position;
     _currentId = _c.current?.videoId;
@@ -62,6 +63,23 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _load(Duration.zero);
       }
     });
+  }
+
+  /// LEAVING THE APP ON A VIDEO, WHICH CANNOT FOLLOW YOU.
+  ///
+  /// `video_player` stops the moment the app goes behind — it is not the media
+  /// service, and nothing keeps it alive with the screen off. Staying here is
+  /// therefore silence until you come back.
+  ///
+  /// So going behind leaves theater, which hands the sound to the audio engine
+  /// at the exact second the video reached. That engine IS the media service,
+  /// so the song simply carries on, lock screen controls and all — the same
+  /// hand-off the website does when its page is hidden.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      unawaited(_exit());
+    }
   }
 
   Future<void> _load(Duration at) async {
@@ -178,6 +196,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _trackSub?.cancel();
     _video?.removeListener(_onTick);
     _video?.dispose();
@@ -381,6 +400,19 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Cream.c400, fontSize: 10.5, letterSpacing: 1.5)),
+          // Said before it happens rather than discovered after. The video
+          // cannot play behind the app; the song can, and does — leaving here
+          // hands it to the audio engine at the same second.
+          if (!_fullscreen)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 2),
+              child: Text(
+                'Video stops when you leave the app — the song keeps playing.',
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: TextStyle(color: Cream.c600, fontSize: 10.5, height: 1.3),
+              ),
+            ),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
