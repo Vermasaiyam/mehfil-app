@@ -112,6 +112,7 @@ class JamService extends ChangeNotifier {
   JamTimeline? _published;
   int _followedAt = 0;
   int _correctedAt = 0;
+  bool _nudging = false;
 
   // ── the shared clock ───────────────────────────────────────────────────────
 
@@ -142,15 +143,27 @@ class JamService extends ChangeNotifier {
     final uid = auth.user?.uid;
     if (uid == null) return;
     try {
+      // THREE SAMPLES, AND THE FASTEST ONE WINS. A single round trip puts the
+      // answer in the middle of the two local readings, which is only right if
+      // the request and the reply took the same time — and on a phone one can
+      // be several times the other. Every device a hundred milliseconds out in
+      // a different direction is what a flanging room is. The shortest trip has
+      // the least room in it to be lopsided.
       final ref = FirebaseFirestore.instance.collection(_rooms).doc('_clock').collection('pings').doc(uid);
-      final before = DateTime.now().millisecondsSinceEpoch;
-      await ref.set({'at': FieldValue.serverTimestamp()});
-      final snap = await ref.get(const GetOptions(source: Source.server));
-      final after = DateTime.now().millisecondsSinceEpoch;
-      final at = snap.data()?['at'];
-      if (at is Timestamp) {
-        _offset = at.millisecondsSinceEpoch - ((before + after) ~/ 2);
+      var best = 1 << 30;
+      for (var i = 0; i < 3; i++) {
+        final before = DateTime.now().millisecondsSinceEpoch;
+        await ref.set({'at': FieldValue.serverTimestamp()});
+        final snap = await ref.get(const GetOptions(source: Source.server));
+        final after = DateTime.now().millisecondsSinceEpoch;
+        final at = snap.data()?['at'];
+        final trip = after - before;
+        if (at is Timestamp && trip < best) {
+          best = trip;
+          _offset = at.millisecondsSinceEpoch - ((before + after) ~/ 2);
+        }
       }
+      if (best == 1 << 30) _measuring = null;
     } catch (e) {
       // A retry is allowed: the next join measures again rather than being
       // stuck with a guess made while the network was down.
@@ -266,6 +279,9 @@ class JamService extends ChangeNotifier {
   void _enter(JamRoom room) {
     _exit();
     _room = room;
+    // The room's song is not this device's to change: no skipping past a track
+    // it cannot play while four other phones are playing it.
+    player.handler.inJam = true;
     final uid = auth.user?.uid;
     final host = room.host == uid;
     // The host is in their own room already. Everybody else ASKS.
@@ -375,6 +391,7 @@ class JamService extends ChangeNotifier {
   }
 
   void _exit() {
+    player.handler.inJam = false;
     _watch?.cancel();
     _watchMembers?.cancel();
     _watch = null;
@@ -386,6 +403,7 @@ class JamService extends ChangeNotifier {
     _room = null;
     _remote = null;
     _published = null;
+    _nudging = false;
     notifyListeners();
   }
 
@@ -400,26 +418,40 @@ class JamService extends ChangeNotifier {
       localVideoId: player.current?.videoId,
       localPosition: player.handler.player.position.inMilliseconds / 1000,
       localPlaying: player.playing,
-      localRate: player.speed,
+      localRate: player.handler.player.speed,
       localBuffering: player.buffering,
       remote: remote,
       serverNowMs: serverNow,
       correctedAgoMs: now - _correctedAt,
+      nudging: _nudging,
     );
+    _nudging = plan.nudging;
 
     if (plan.load != null) {
       _followedAt = now;
       _correctedAt = now;
       // A guest plays the room's song and nothing else — a jam broadcasts what
-      // is playing, not a queue — so their own queue is left exactly as it was
-      // for when they leave.
+      // is playing, not a queue.
       await player.open(plan.load!);
       await player.seek(Duration(milliseconds: ((plan.seekTo ?? 0) * 1000).round()));
       if (plan.setPlaying == false) await player.toggle();
       return;
     }
 
-    if (plan.setRate != null) await player.setSpeed(plan.setRate!);
+    /// STRAIGHT ONTO THE PLAYER, never through [PlayerController.setSpeed].
+    ///
+    /// A catch-up nudge is this device closing a gap, not a speed anybody
+    /// chose. Through the controller it would show 1.03x in the speed sheet,
+    /// be saved as a preference, and — worse — be published back to the room
+    /// as the room's new speed, which every other device would match, and then
+    /// chase.
+    if (plan.playerRate != null) {
+      try {
+        await player.handler.player.setSpeed(plan.playerRate!);
+      } catch (_) {
+        /* the next tick asks again */
+      }
+    }
     if (plan.seekTo != null) {
       _correctedAt = now;
       _followedAt = now;
@@ -484,6 +516,15 @@ class JamService extends ChangeNotifier {
     } catch (_) {
       /* refused (a guest in a closed room) or offline — the room keeps its state */
     }
+  }
+
+  /// COMING BACK IS THE MOMENT IT MATTERS MOST.
+  ///
+  /// A backgrounded app's timers are not to be relied on, and the device that
+  /// has just been woken is the one furthest out. Called from the lifecycle
+  /// observer rather than waited for on the next tick.
+  void resync() {
+    if (_room != null) unawaited(_follow());
   }
 
   /// Told when the host would not let this device in, so the UI can say so.

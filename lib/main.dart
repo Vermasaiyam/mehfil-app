@@ -209,6 +209,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // without unlocking the phone — so it keeps looking for a track that plays
     // instead. See MehfilAudioHandler.keepLooking.
     audioHandler.inForeground = state == AppLifecycleState.resumed;
+    // Back on screen: ask the room where it is now, rather than waiting up to
+    // three seconds for the tick — a device that has just woken is the one
+    // furthest out of step.
+    if (state == AppLifecycleState.resumed) _jam.resync();
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       unawaited(_controller.pushToAccount());
     } else if (state == AppLifecycleState.resumed) {

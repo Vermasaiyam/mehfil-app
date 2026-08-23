@@ -117,6 +117,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// background is the rate-limit pause below, and that is what this gates.
   bool inForeground = true;
 
+  /// In a jam. Set by JamService, and it means one thing here: this device does
+  /// not get to choose a different song from the rest of the room. The
+  /// keep-looking skip below is right when nobody is watching and wrong when
+  /// four other phones are playing the track it would pass over.
+  bool inJam = false;
+
   /// Tracks passed over in a row because YouTube is rate-limiting us. Reset the
   /// moment anything actually plays (see _broadcastState).
   int _rateLimitSkips = 0;
@@ -538,6 +544,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// The track is deliberately NOT marked `missing`: the limit clears, and a
   /// song dropped from the queue for a passing 429 never comes back.
   bool _rateLimitedKeepGoing() {
+    // The room's song is not this device's to change — see [inJam]. It waits,
+    // and the timeline puts it back in step when the limit clears.
+    if (inJam) return false;
     if (!keepLooking(
       inForeground: inForeground,
       queueLength: _queue.length,

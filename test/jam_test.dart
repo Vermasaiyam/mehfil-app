@@ -77,29 +77,85 @@ void main() {
     expect(f.setPlaying, isTrue);
   });
 
-  test('small drift is left alone, because the correction is louder than the error', () {
+  test('a device already in step is left completely alone', () {
     final f = jamFollow(
       localVideoId: 'abc',
-      localPosition: 30.5,
+      localPosition: 30.05,
       localPlaying: true,
       localRate: 1,
       remote: line(),
       serverNowMs: 1000000,
     );
     expect(f.nothing, isTrue);
-    expect(0.5 < jamDrift, isTrue);
+    expect(f.nudging, isFalse);
   });
 
-  test('real drift is corrected', () {
-    final f = jamFollow(
+  test('a small gap is closed by SPEED, and never by a seek', () {
+    // Behind by 300ms: a seek here is a stutter to fix something nobody could
+    // point at. Three percent closes it in ten seconds, silently.
+    final behind = jamFollow(
       localVideoId: 'abc',
-      localPosition: 22,
+      localPosition: 29.7,
       localPlaying: true,
       localRate: 1,
       remote: line(),
       serverNowMs: 1000000,
     );
+    expect(behind.seekTo, isNull);
+    expect(behind.playerRate, closeTo(1 + jamNudge, 1e-9));
+    expect(behind.nudging, isTrue);
+
+    final ahead = jamFollow(
+      localVideoId: 'abc',
+      localPosition: 30.3,
+      localPlaying: true,
+      localRate: 1,
+      remote: line(),
+      serverNowMs: 1000000,
+    );
+    expect(ahead.playerRate, closeTo(1 - jamNudge, 1e-9));
+    expect(0.3 > jamNudgeStart && 0.3 < jamSeek, isTrue);
+  });
+
+  test('the nudge keeps going below the start line, and stops at the stop line', () {
+    // One threshold would switch on and off around its own boundary for ever.
+    final stillGoing = jamFollow(
+      localVideoId: 'abc',
+      localPosition: 29.85,
+      localPlaying: true,
+      localRate: 1.03,
+      remote: line(),
+      serverNowMs: 1000000,
+      nudging: true,
+    );
+    expect(stillGoing.nudging, isTrue, reason: '150ms is under START but over STOP');
+    expect(stillGoing.playerRate, isNull, reason: 'already at that speed');
+
+    final done = jamFollow(
+      localVideoId: 'abc',
+      localPosition: 29.98,
+      localPlaying: true,
+      localRate: 1.03,
+      remote: line(),
+      serverNowMs: 1000000,
+      nudging: true,
+    );
+    expect(done.nudging, isFalse);
+    expect(done.playerRate, 1, reason: 'back to room speed, not left running fast');
+  });
+
+  test('a gap too big for speed is seeked, and the speed put back', () {
+    final f = jamFollow(
+      localVideoId: 'abc',
+      localPosition: 22,
+      localPlaying: true,
+      localRate: 1.03,
+      remote: line(),
+      serverNowMs: 1000000,
+    );
     expect(f.seekTo, 30);
+    expect(f.playerRate, 1, reason: 'never left mid-nudge after a seek');
+    expect(8 > jamSeek, isTrue);
   });
 
   test('a device that just corrected is not corrected again', () {
@@ -127,9 +183,23 @@ void main() {
       serverNowMs: 1000000,
     );
     expect(f.seekTo, isNull);
+    expect(f.nudging, isFalse);
   });
 
-  test('play, pause and speed follow the room', () {
+  test('a paused room leaves nobody running fast', () {
+    final f = jamFollow(
+      localVideoId: 'abc',
+      localPosition: 40,
+      localPlaying: false,
+      localRate: 1.03,
+      remote: line(playing: false),
+      serverNowMs: 1999999,
+    );
+    expect(f.seekTo, isNull);
+    expect(f.playerRate, 1);
+  });
+
+  test('play, pause and the room speed are followed', () {
     expect(
       jamFollow(
         localVideoId: 'abc',
@@ -149,7 +219,7 @@ void main() {
         localRate: 1,
         remote: line(rate: 1.5),
         serverNowMs: 1000000,
-      ).setRate,
+      ).playerRate,
       1.5,
     );
   });
