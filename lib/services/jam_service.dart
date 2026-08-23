@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../state/player_controller.dart';
 import 'auth_service.dart';
@@ -101,6 +102,9 @@ class JamService extends ChangeNotifier {
   /// hearing nothing — see [JamMember].
   bool approved = false;
 
+  /// How many were asking at the last snapshot, so a new one can sound once.
+  int _waiting = 0;
+
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _watch;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _watchMembers;
   Timer? _timer;
@@ -112,18 +116,29 @@ class JamService extends ChangeNotifier {
   // ── the shared clock ───────────────────────────────────────────────────────
 
   int _offset = 0;
-  bool _measured = false;
+  Future<void>? _measuring;
 
   /// Now, on the server's clock. The only time anything here should ask for.
   int get serverNow => DateTime.now().millisecondsSinceEpoch + _offset;
 
-  /// One round trip, once per session: write a server timestamp, read it back,
-  /// and put the answer in the middle of the two local readings — so the error
-  /// is half the round trip rather than all of it, and never the device's clock
-  /// being wrong. Failing is not fatal; a zero offset is exactly the behaviour
-  /// of trusting the device, and a room a second apart is still a room.
-  Future<void> _measureClock() async {
-    if (_measured) return;
+  /// NOT AWAITED BY JOINING, AND THAT WAS COSTING SECONDS.
+  ///
+  /// This is two round trips, and it used to sit in front of every join and
+  /// every create — so on a phone's connection the answer arrived a second or
+  /// three after it was decided, which reads as the feature being broken rather
+  /// than slow. Nothing needs it finished: until it lands the offset is zero,
+  /// which is exactly the behaviour of trusting the device's own clock, and the
+  /// only casualty is the precision of a correction that gets made again three
+  /// seconds later. Publishing DOES wait for it — a timeline written on a clock
+  /// that is a minute out is a minute out for everybody, for good.
+  Future<void> _measureClock() {
+    return _measuring ??= _measure();
+  }
+
+  /// One round trip: write a server timestamp, read it back, and put the answer
+  /// in the middle of the two local readings, so the error is half the round
+  /// trip rather than all of it.
+  Future<void> _measure() async {
     final uid = auth.user?.uid;
     if (uid == null) return;
     try {
@@ -135,9 +150,11 @@ class JamService extends ChangeNotifier {
       final at = snap.data()?['at'];
       if (at is Timestamp) {
         _offset = at.millisecondsSinceEpoch - ((before + after) ~/ 2);
-        _measured = true;
       }
     } catch (e) {
+      // A retry is allowed: the next join measures again rather than being
+      // stuck with a guess made while the network was down.
+      _measuring = null;
       if (kDebugMode) debugPrint('Mehfil: jam clock not measured: $e');
     }
   }
@@ -148,7 +165,7 @@ class JamService extends ChangeNotifier {
   Future<String?> create({required bool open}) async {
     final user = auth.user;
     if (!FirebaseService.enabled || user == null) return null;
-    await _measureClock();
+    unawaited(_measureClock());
     try {
       // Three attempts at a free code. Six characters from a 29-letter alphabet
       // is ~600 million rooms, so a collision means the first pick was unlucky
@@ -181,7 +198,7 @@ class JamService extends ChangeNotifier {
   /// Is there a room with this code? Joins it if so.
   Future<JamRoom?> join(String code) async {
     if (!FirebaseService.enabled || auth.user == null) return null;
-    await _measureClock();
+    unawaited(_measureClock());
     try {
       final snap = await FirebaseFirestore.instance.collection(_rooms).doc(code).get();
       final data = snap.data();
@@ -254,6 +271,7 @@ class JamService extends ChangeNotifier {
     // The host is in their own room already. Everybody else ASKS.
     approved = host;
     members = const [];
+    _waiting = 0;
     notifyListeners();
     if (!host && uid != null) unawaited(_askToJoin(room.code, uid));
     _watchMembers = FirebaseFirestore.instance
@@ -274,10 +292,26 @@ class JamService extends ChangeNotifier {
       for (final m in list) {
         if (m.uid == uid) mine = m;
       }
+      if (host) {
+        final asking = list.where((m) => !m.approved).length;
+        // Counted rather than diffed by uid: somebody leaving and somebody
+        // else asking in one snapshot is one request, and it sounds once.
+        if (asking > _waiting) {
+          _nudge();
+          final who = list.firstWhere((m) => !m.approved, orElse: () => const JamMember(uid: '', name: 'Someone', approved: false));
+          onSay?.call('${who.name} wants to join your jam.');
+        }
+        _waiting = asking;
+      }
+
       final now = host || (mine?.approved ?? false);
       final letIn = now && !approved;
       approved = now;
       notifyListeners();
+      if (letIn) {
+        _nudge();
+        onSay?.call("You're in — the room's song is starting.");
+      }
       // Being let in is the moment the music should start, so catch up now
       // rather than on the next tick.
       if (letIn) unawaited(_follow());
@@ -310,10 +344,14 @@ class JamService extends ChangeNotifier {
         open: data['open'] == true,
       );
       notifyListeners();
-      // Our own write coming back. Following it would mean seeking to a
-      // position we published a round trip ago — a stutter for nothing, on the
-      // one device that was already right.
-      if (data['updatedBy'] == uid) return;
+      /// THE ROOM'S STATE IS ALWAYS TAKEN, EVEN FROM OUR OWN WRITE. Only
+      /// ACTING on our own is skipped.
+      ///
+      /// Not doing this is what made the music change by itself. Once any other
+      /// device published, `_remote` froze at that song — so when this device's
+      /// own queue moved on, the next tick saw "the room is on a different
+      /// song" and dragged it back. The device that had just chosen the song
+      /// was the one being overruled, by a timeline it had already replaced.
       _remote = JamTimeline(
         videoId: data['videoId'] as String?,
         title: data['title'] as String?,
@@ -324,6 +362,10 @@ class JamService extends ChangeNotifier {
         playing: data['playing'] == true,
         rate: (data['rate'] as num?)?.toDouble() ?? 1,
       );
+      // Our own write coming back: following it would mean seeking to a
+      // position we published a round trip ago — a stutter for nothing, on the
+      // one device that was already right.
+      if (data['updatedBy'] == uid) return;
       unawaited(_follow());
     }, onError: (_) {
       /* a dropped listener is not an ended jam — Firestore reconnects itself */
@@ -420,13 +462,21 @@ class JamService extends ChangeNotifier {
     final uid = auth.user?.uid;
     if (uid == null) return;
     try {
+      // The one place the clock has to be right. `publish` stamped `since`
+      // before this resolved — on whatever offset was known then, and zero on
+      // the very first publish of a session — so correcting by the DIFFERENCE
+      // moves that stamp onto the measured clock exactly, without making the
+      // caller wait for it.
+      final was = _offset;
+      await _measureClock();
+      final since = line.since + (_offset - was);
       await FirebaseFirestore.instance.collection(_rooms).doc(code).update({
         'videoId': line.videoId,
         'title': line.title,
         'artist': line.artist,
         'art': line.art,
         'position': line.position,
-        'since': line.since,
+        'since': since,
         'playing': line.playing,
         'rate': line.rate,
         'updatedBy': uid,
@@ -438,6 +488,23 @@ class JamService extends ChangeNotifier {
 
   /// Told when the host would not let this device in, so the UI can say so.
   void Function()? onDeclined;
+
+  /// Told when somebody asks to be let in, and when this device is let in.
+  /// Both arrive while the person is looking somewhere else — a host with the
+  /// sheet closed never knew anyone was waiting, and a guest watched a spinner
+  /// with no idea it was going anywhere.
+  void Function(String message)? onSay;
+
+  /// A short sound with it, for the same reason.
+  ///
+  /// The platform's own alert rather than a bundled file: it is the sound this
+  /// phone already uses for "look at me", it is not something to keep in step
+  /// with the website's, and it costs no asset and no permission. A buzz with
+  /// it, because this plays over music and a quiet room is not guaranteed.
+  void _nudge() {
+    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited(HapticFeedback.mediumImpact());
+  }
 
   /// Ask to be let in. Writes only a name and `approved: false` — the rules
   /// refuse anything else, so nobody can approve themselves on the way in.
