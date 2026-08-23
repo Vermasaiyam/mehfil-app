@@ -53,7 +53,7 @@ class JioSaavnService {
     final wantTitle = cleanTitle(title);
     if (wantTitle.isEmpty) return null;
 
-    final found = await _lookup(wantTitle, artist: artist, seconds: seconds);
+    final found = await _lookup(wantTitle, artist: artist, seconds: seconds, context: title);
     if (found != null) return found;
 
     /// NOTHING UNDER THE WHOLE TITLE — so try it as "artist - song".
@@ -63,13 +63,14 @@ class JioSaavnService {
     /// Sequential rather than in parallel: the first side is right about half
     /// the time, and the second search is then never made.
     for (final side in titleSides(wantTitle)) {
-      final hit = await _lookup(side, artist: artist, seconds: seconds);
+      final hit = await _lookup(side, artist: artist, seconds: seconds, context: title);
       if (hit != null) return hit;
     }
     return null;
   }
 
-  Future<String?> _lookup(String wantTitle, {String? artist, int? seconds}) async {
+  Future<String?> _lookup(String wantTitle,
+      {String? artist, int? seconds, String? context}) async {
     try {
       final q = (artist != null && artist.isNotEmpty) ? '$wantTitle $artist' : wantTitle;
       final res = await http
@@ -93,8 +94,27 @@ class JioSaavnService {
       // also push the ONLY recording there is below the bar, and no audio is
       // worse than imperfect audio. So the strict pass runs first and a
       // lenient one catches what it dropped.
-      final song = pickBest(results, wantTitle, artist, seconds?.toDouble()) ??
+      final song = pickBest(results, wantTitle, artist, seconds?.toDouble(), context) ??
           (seconds != null ? pickBest(results, wantTitle, artist) : null);
+
+      /// THE LAST WORD ON "IS THIS THE SAME RECORDING".
+      ///
+      /// The lenient second pass deliberately accepts a wrong length so the
+      /// only recording there is still plays. [pickBest] now has better
+      /// evidence than a duration — whether the video names the film — so the
+      /// decision is made once, here, with all of it. Out of tolerance and no
+      /// film in common: no audio, and the video's own sound instead. Out of
+      /// tolerance and the same soundtrack: the album cut of a song trimmed
+      /// for the screen, and worth playing.
+      if (song != null && seconds != null && seconds > 0) {
+        final mi = song['more_info'];
+        final got = double.tryParse('${(mi is Map ? mi['duration'] : null) ?? 0}') ?? 0;
+        final off = got > 0 && (got - seconds).abs() > _lengthTolerance(seconds.toDouble());
+        if (off && !namesTheFilm(song, context ?? '', wantTitle)) {
+          mlog('jiosaavn', 'refused "${song['title']}" ${got.round()}s vs ${seconds}s');
+          return null;
+        }
+      }
       final info = song?['more_info'];
       final enc = info is Map ? info['encrypted_media_url'] as String? : null;
       if (song == null || enc == null) {
@@ -111,6 +131,38 @@ class JioSaavnService {
       mlog('jiosaavn', 'failed title="$wantTitle": ${e.toString().split("\n").first}');
       return null;
     }
+  }
+
+  /// DOES THE VIDEO NAME THE SAME FILM THIS RECORDING COMES FROM?
+  ///
+  /// Ten of twenty-five songs in one real mix were refused on length, and
+  /// almost every one was the same story: "Bulleya | Full Song | Sultan" runs
+  /// 186s as a film sequence and 373s as the album track. Length alone reads
+  /// that as a different recording, which is exactly what it is FOR — a cover
+  /// IS a different recording of the same title — but here it is the official
+  /// studio version of the very song being asked for, cut down for the screen.
+  ///
+  /// A Hindi film title almost always names its film, and JioSaavn's `album`
+  /// for a film song IS the film. Both saying "Sultan" is a far stronger
+  /// statement than two durations disagreeing: a cover does not come from the
+  /// same soundtrack.
+  ///
+  /// The length penalty is FORGIVEN, not overturned — a right-length match
+  /// still outscores this one, so where both exist the exact cut still wins.
+  ///
+  /// Guarded twice. Four characters, because a short album name is inside every
+  /// string. And never when the album is just the song's own name, which is
+  /// what a single's album field holds — that would wave the length check
+  /// through for the entire singles catalogue, and covers are mostly of
+  /// singles. Kept in step with the website's namesTheFilm.
+  @visibleForTesting
+  static bool namesTheFilm(Map<String, dynamic> song, String context, String wantTitle) {
+    final haystack = _norm(context);
+    if (haystack.isEmpty) return false;
+    final info = song['more_info'];
+    final album = _norm('${(info is Map ? info['album'] : null) ?? ''}');
+    if (album.length < 4 || album == _norm(wantTitle)) return false;
+    return haystack.contains(album);
   }
 
   /// A TITLE THAT NAMES ITS ARTIST, SPLIT BACK INTO PARTS.
@@ -193,7 +245,7 @@ class JioSaavnService {
   /// the website's scorer (lib/saavnMatch.ts).
   @visibleForTesting
   Map<String, dynamic>? pickBest(List results, String wantTitle, String? artist,
-      [double? wantSeconds]) {
+      [double? wantSeconds, String? context]) {
     final wt = _norm(wantTitle);
     final wtTokens = wt.split(' ').where((s) => s.isNotEmpty).toList();
     final wa = artist != null ? _norm(artist) : '';
@@ -302,11 +354,15 @@ class JioSaavnService {
       final seconds = double.tryParse('${info['duration'] ?? 0}') ?? 0;
       if (seconds > 0 && seconds < _snippetSeconds) score -= 5;
 
-      // Same song, or a cover of it? Only the length can say.
+      /// Same song, or a cover of it? Length is the only thing that can say —
+      /// UNLESS the video names the film, in which case something better can.
       if (wantSeconds != null && wantSeconds > 0 && seconds > 0) {
-        score += (seconds - wantSeconds).abs() <= _lengthTolerance(wantSeconds)
+        final fits = (seconds - wantSeconds).abs() <= _lengthTolerance(wantSeconds);
+        score += fits
             ? _lengthMatch
-            : -_lengthMiss;
+            : namesTheFilm(r.cast<String, dynamic>(), context ?? '', wantTitle)
+                ? 0
+                : -_lengthMiss;
       }
 
       if (score > bestScore) {
@@ -335,7 +391,7 @@ class JioSaavnService {
       .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m[1]!);
 
   /// Lowercase, strip punctuation/diacritics to bare words for comparison.
-  String _norm(String s) => s
+  static String _norm(String s) => s
       // JioSaavn ships titles HTML-escaped: `Tere Vaaste (From &quot;Zara…`.
       // Left alone, `&quot;` becomes a stray 'quot' token in every comparison.
       .replaceAll(RegExp(r'&(?:quot|apos|amp|lt|gt|nbsp|#0?39);'), ' ')

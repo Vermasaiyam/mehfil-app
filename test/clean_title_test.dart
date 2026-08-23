@@ -45,6 +45,7 @@ void main() {
     expect(JioSaavnService.isShort('Shortsighted'), isFalse);
   });
   _titleSidesTests();
+  _filmCutTests();
 }
 
 void _titleSidesTests() {
@@ -69,5 +70,52 @@ void _titleSidesTests() {
     expect(JioSaavnService.titleSides('A - B'), isEmpty, reason: 'both sides too short');
     expect(JioSaavnService.titleSides('Artist - Song - Remixer - Label'), isEmpty,
         reason: 'a string of credits is a guess not worth the round trips');
+  });
+}
+
+Map<String, dynamic> _filmSong(String title, String album, int duration) => {
+      'title': title,
+      'more_info': {'album': album, 'duration': '$duration', 'encrypted_media_url': 'x'},
+    };
+
+void _filmCutTests() {
+  test('the film being named is what tells an edit from a cover', () {
+    // "Bulleya | Full Song | Sultan": 186s on screen, 373s on the album. The
+    // same official recording, cut down for the sequence — and a cover does
+    // not come from the same soundtrack.
+    expect(
+      JioSaavnService.namesTheFilm(_filmSong('Bulleya', 'Sultan', 373),
+          'Bulleya | Full Song | Sultan | Salman Khan', 'Bulleya'),
+      isTrue,
+    );
+  });
+
+  test('an unrelated soundtrack is not evidence', () {
+    // Another film's Bulleya is exactly the wrong-song case this exists to
+    // catch — the album has to be named IN the video title.
+    expect(
+      JioSaavnService.namesTheFilm(_filmSong('Bulleya', 'Ae Dil Hai Mushkil', 320),
+          'Bulleya | Full Song | Sultan', 'Bulleya'),
+      isFalse,
+    );
+  });
+
+  test("a single's album is its own name, and proves nothing", () {
+    // Almost every single names its album after the song. Without this guard
+    // the length check would be waved through for the whole singles catalogue,
+    // which is what most covers are of.
+    expect(
+      JioSaavnService.namesTheFilm(
+          _filmSong('Husn', 'Husn', 400), 'Anuv Jain - HUSN (Official Video)', 'Husn'),
+      isFalse,
+    );
+  });
+
+  test('a short album name is inside every string, so it is refused', () {
+    expect(
+      JioSaavnService.namesTheFilm(
+          _filmSong('Kal Ho Naa Ho', 'KHNH', 300), 'Kal Ho Naa Ho | Full Song', 'Kal Ho Naa Ho'),
+      isFalse,
+    );
   });
 }
