@@ -434,7 +434,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// no match, so the caller falls back to YouTube.
   Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {
     try {
-      final url = await _jiosaavn.audioUrl(track.title, artist: track.artist);
+      // NOT track.artist when that is the uploader's channel: JioSaavn is
+      // searched for "<title> <artist>", so "Kesariya T-Series" finds nothing,
+      // and scoring a hit against a channel name reads every real result as a
+      // wrong-artist cover. The title alone resolves it. See Track.
+      final url = await _jiosaavn.audioUrl(
+        track.title,
+        artist: track.artistIsUploader ? null : track.artist,
+      );
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
       mlog('play', 'jiosaavn setUrl "${track.title}"');

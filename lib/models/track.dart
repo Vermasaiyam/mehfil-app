@@ -13,6 +13,7 @@ class Track {
     this.query,
     this.sid,
     this.missing = false,
+    this.artistIsUploader = false,
   });
 
   /// The YouTube video id, once known. Null for an unresolved import entry.
@@ -34,6 +35,16 @@ class Track {
   /// Nothing playable was found for this track; the queue skips it.
   bool missing;
 
+  /// True when [artist] is the YouTube UPLOADER'S CHANNEL rather than a credit.
+  ///
+  /// A track built from a YouTube video gets `v.author` — "T-Series", "Sony
+  /// Music India", "YRF" — which is all YouTube returns and is not who sang it.
+  /// An imported track carries the real credit. The difference is invisible in
+  /// the value, so it is recorded here: searching JioSaavn for "Kesariya
+  /// T-Series" matches nothing, and scoring a hit against it treats every real
+  /// result as a wrong-artist cover.
+  final bool artistIsUploader;
+
   String get searchQuery =>
       query ?? [artist, title].where((s) => s != null && s.isNotEmpty).join(' ');
 
@@ -49,6 +60,7 @@ class Track {
         'query': query,
         'sid': sid,
         'missing': missing,
+        'artistIsUploader': artistIsUploader,
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -58,6 +70,9 @@ class Track {
         artUrl: j['artUrl'] as String?,
         query: j['query'] as String?,
         sid: j['sid'] as String?,
+        // Absent on queues saved before this existed; those self-heal when the
+        // list is reopened and the resolver rebuilds its tracks.
+        artistIsUploader: (j['artistIsUploader'] as bool?) ?? false,
         missing: (j['missing'] as bool?) ?? false,
       );
 }
