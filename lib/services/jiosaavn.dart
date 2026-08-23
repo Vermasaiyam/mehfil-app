@@ -29,11 +29,28 @@ class JioSaavnService {
     return Uint8List.fromList([...k, ...k, ...k]); // 24 bytes
   }();
 
+  /// A YouTube Short, which is never a song JioSaavn has.
+  ///
+  /// Shorts are vertical clips under a minute — a dance, a joke, a snippet of
+  /// somebody else's record — and a music catalogue holds none of them. The
+  /// search cannot succeed, and it runs before anything can start playing, so
+  /// it is a round trip the listener waits through for nothing.
+  ///
+  /// The `#` is required. A bare "short" would catch real titles, and being
+  /// wrong is asymmetric: a false positive sends a real song down the slower
+  /// YouTube path, a false negative only wastes the trip this exists to save.
+  static final _shortRe = RegExp(r'#\s?(?:yt)?shorts?\b', caseSensitive: false);
+
+  @visibleForTesting
+  static bool isShort(String title) => _shortRe.hasMatch(title);
+
   /// Best direct audio URL for a song, or null if JioSaavn has no match / the
   /// request failed (caller then falls back to YouTube). [title] may be a messy
   /// YouTube-style title; it is cleaned before searching.
   Future<String?> audioUrl(String title, {String? artist, int? seconds}) async {
     try {
+      // See isShort: a Short is never in the catalogue, so skip the trip.
+      if (isShort(title)) return null;
       final wantTitle = cleanTitle(title);
       if (wantTitle.isEmpty) return null;
       final q = (artist != null && artist.isNotEmpty) ? '$wantTitle $artist' : wantTitle;

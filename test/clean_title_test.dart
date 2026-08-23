@@ -27,4 +27,21 @@ void main() {
     expect(saavn.cleanTitle('Shape of You (Official Music Video)'), 'Shape of You');
     expect(saavn.cleanTitle('Tum Hi Ho [Lyrical Video] Aashiqui 2'), 'Tum Hi Ho');
   });
+
+  test('a Short is recognised and never searched for', () {
+    // Kept in step with the website's lib/saavn.test.mts.
+    expect(JioSaavnService.isShort('Cute dog dancing #shorts'), isTrue);
+    expect(JioSaavnService.isShort('Kesariya dance #Shorts #viral'), isTrue);
+    expect(JioSaavnService.isShort('trend #ytshorts'), isTrue);
+    expect(JioSaavnService.isShort('spaced # shorts'), isTrue);
+  });
+
+  test('the hash is required, so real titles are not mistaken for Shorts', () {
+    // Being wrong is asymmetric: a false positive sends a real song down the
+    // slower path, a false negative only wastes one round trip.
+    expect(JioSaavnService.isShort('Short Story'), isFalse);
+    expect(JioSaavnService.isShort('The Shorts — a song about summer'), isFalse);
+    expect(JioSaavnService.isShort('Kesariya (Lyrical) | Brahmastra'), isFalse);
+    expect(JioSaavnService.isShort('Shortsighted'), isFalse);
+  });
 }
