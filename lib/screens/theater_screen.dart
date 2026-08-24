@@ -54,6 +54,20 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     _currentId = _c.current?.videoId;
     // Pause the audio engine; the video will carry the sound.
     _c.enterVideoMode();
+    // While the video carries the sound, IT is what a phone call or another app
+    // has to stop — the handler owns that decision for both players, so tell it
+    // how to reach this video and how to see whether it is playing.
+    audioHandler.isVideoPlaying = () => _video?.value.isPlaying ?? false;
+    audioHandler.onInterruption = (resume) {
+      final v = _video;
+      if (v == null || !v.value.isInitialized) return;
+      if (resume) {
+        v.play();
+      } else {
+        v.pause();
+      }
+      if (mounted) setState(() {}); // the play/pause button follows
+    };
     _load(startAt);
     // Follow prev/next (and auto-advance): reload when the track changes.
     _trackSub = audioHandler.mediaItem.listen((item) {
@@ -197,6 +211,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    // Hand interruptions back to the audio player alone.
+    audioHandler.onInterruption = null;
+    audioHandler.isVideoPlaying = null;
     _trackSub?.cancel();
     _video?.removeListener(_onTick);
     _video?.dispose();

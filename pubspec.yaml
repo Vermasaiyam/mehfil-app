@@ -18,6 +18,10 @@ dependencies:
   # the thing the website's YouTube embed can never do.
   just_audio: ^0.9.42
   audio_service: ^0.18.15
+  # Audio focus: who owns the sound. Already a just_audio dependency, declared
+  # directly because the handler drives it itself — a call or another app taking
+  # over has to stop the Theater's video too, not just the song.
+  audio_session: ^0.1.14
   # Resolves a video (by url or search) and hands back a direct audio stream
   # URL — the on-device equivalent of what a cobalt server would do, so no
   # server and each phone uses its own connection.

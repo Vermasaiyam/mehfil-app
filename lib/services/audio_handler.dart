@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/track.dart';
+import 'interruptions.dart';
 import 'own_lists.dart';
 import 'audio_cache.dart';
 import 'debug_log.dart';
@@ -66,6 +68,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       _broadcastState(_player.playbackEvent);
     });
 
+    // Another app taking the sound, a call arriving, headphones being pulled
+    // out. Set up once here for the life of the handler.
+    _listenForInterruptions();
+
     // The real duration only arrives once a new source loads — push it into the
     // current media item so the notification/lock screen show the right length
     // (and don't keep the previous song's).
@@ -80,7 +86,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     });
   }
 
-  final AudioPlayer _player = AudioPlayer();
+  // handleInterruptions: false — WE own what a phone call or another app
+  // means, in _handleInterruption below. just_audio's built-in handling covers
+  // its own player only, which is not enough here: the Theater's video runs on
+  // video_player, and the two must never disagree about whether the sound has
+  // been taken away. One owner, one policy (see interruptions.dart).
+  final AudioPlayer _player = AudioPlayer(handleInterruptions: false);
   final Resolver _resolver = Resolver();
   final JioSaavnService _jiosaavn = JioSaavnService();
   final AudioCache audioCache = AudioCache();
@@ -615,11 +626,94 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     }
   }
 
-  @override
-  Future<void> play() => _player.play();
+  // ── Interruptions: calls, other apps, headphones ───────────────────────────
+
+  /// True while playback is stopped because something else took the sound —
+  /// NOT because the listener pressed pause. Only an interruption we caused is
+  /// ours to undo, which is what stops a call ending from restarting music the
+  /// listener had deliberately stopped.
+  bool _interrupted = false;
+
+  /// Volume before a duck, so it can be put back exactly.
+  double _preDuckVolume = 1;
+
+  /// Set by the Theater while a video is on screen. The video runs on
+  /// video_player, which this handler does not own, so an interruption reaches
+  /// it through here — `true` to carry on, `false` to stop.
+  void Function(bool resume)? onInterruption;
+
+  /// Whether the thing making sound right now is playing, video included.
+  bool Function()? isVideoPlaying;
+
+  Future<void> _listenForInterruptions() async {
+    try {
+      final session = await AudioSession.instance;
+      // Headphones pulled out / Bluetooth walked away from. Every player stops
+      // — never resumes: the sound is now coming out of the speaker, and
+      // nobody wants their music suddenly public.
+      session.becomingNoisyEventStream.listen((_) {
+        mlog('audio', 'becoming noisy → pause');
+        _interrupted = false;
+        pause();
+      });
+      session.interruptionEventStream.listen(_handleInterruption);
+    } catch (e) {
+      // No session (or a platform without one) must never stop playback.
+      mlog('audio', 'audio session unavailable: $e');
+    }
+  }
+
+  void _handleInterruption(AudioInterruptionEvent event) {
+    final playing =
+        _player.playing || (videoMode && (isVideoPlaying?.call() ?? false));
+    final step = interruptStep(
+      begin: event.begin,
+      canDuck: event.type == AudioInterruptionType.duck,
+      // `pause` is the transient kind — a call, a navigation prompt. `unknown`
+      // is Android's permanent AUDIOFOCUS_LOSS: another app is playing now.
+      transient: event.type == AudioInterruptionType.pause,
+      playing: playing,
+      wasInterrupted: _interrupted,
+    );
+    mlog('audio',
+        'interruption begin=${event.begin} type=${event.type.name} playing=$playing → ${step.name}');
+    switch (step) {
+      case InterruptStep.duck:
+        _preDuckVolume = _player.volume;
+        _player.setVolume(_preDuckVolume * 0.3);
+      case InterruptStep.unduck:
+        _player.setVolume(_preDuckVolume);
+      case InterruptStep.pause:
+        // Set BEFORE pausing: pause() clears the flag, since a pause is
+        // normally the listener's own.
+        _player.pause();
+        onInterruption?.call(false);
+        _interrupted = true;
+      case InterruptStep.resume:
+        _interrupted = false;
+        if (videoMode) {
+          onInterruption?.call(true);
+        } else {
+          _player.play();
+        }
+      case InterruptStep.nothing:
+        break;
+    }
+  }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> play() async {
+    // Deliberate: from here on this is the listener's choice, so a later
+    // interruption ending has nothing of ours to undo.
+    _interrupted = false;
+    await _player.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    _interrupted = false;
+    await _player.pause();
+  }
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);

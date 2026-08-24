@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -107,6 +108,13 @@ Future<void> main() async {
     // Integrity check runs in the background; the UI reads the result later and
     // only ever shows a dismissible notice.
     unawaited(SecurityService.check());
+
+    // Tell the OS what kind of sound this is, BEFORE anything plays. Without
+    // it the category is only guessed at on the first play, which is what
+    // decides whether a phone call interrupts us and whether another app
+    // starting takes the sound away.
+    await (await AudioSession.instance)
+        .configure(const AudioSessionConfiguration.music());
 
     audioHandler = await AudioService.init(
       builder: () => MehfilAudioHandler(),
