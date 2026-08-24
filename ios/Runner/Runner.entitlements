@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- SiriKit. Required for the app to be offered INPlayMediaIntent; must
+	     also be enabled on the App ID in the Developer portal. -->
+	<key>com.apple.developer.siri</key>
+	<true/>
+</dict>
+</plist>
