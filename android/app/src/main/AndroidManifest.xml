@@ -42,6 +42,25 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The OS media voice-search contract: how any assistant starts
+                 playback from speech with the app closed. Bixby, Assistant,
+                 Bixby Routines, launchers and car head units all fire these;
+                 MainActivity reads the phrase and hands it to the same
+                 voicePlay() the MediaSession uses. -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_SEARCH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <!-- "Search for … on Mehfil". -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.actions.SEARCH_ACTION"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+
             <!-- Deep links: mehfil://open?list=… works with no domain setup. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

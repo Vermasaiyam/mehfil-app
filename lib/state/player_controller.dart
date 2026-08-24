@@ -494,6 +494,11 @@ class PlayerController extends ChangeNotifier {
     // A link is never a playlist name — open it straight, so a URL that happens
     // to contain a saved list's words can't hijack it.
     if (looksLikeLink(phrase)) return open(phrase);
+    // A voice hand-off can beat the library's own load on a cold launch (the OS
+    // wakes the app WITH the phrase). Without this, "play my road trip
+    // playlist" would search for those words simply because the list wasn't
+    // read off disk yet. Local read, so it costs nothing when already loaded.
+    if (savedLists.isEmpty) await reloadLibrary();
     final i = matchListName(phrase, savedLists.map((l) => l.label).toList());
     mlog('voice', 'voicePlay "$phrase" → ${i == null ? 'search' : 'saved list $i'}');
     if (i != null) {

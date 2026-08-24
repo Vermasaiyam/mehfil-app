@@ -1,8 +1,12 @@
 package ai.mehfil.mehfil_app
 
+import android.app.SearchManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -15,6 +19,12 @@ import java.io.File
 // buttons and the lock-screen controls are routed into the audio service.
 class MainActivity : AudioServiceActivity() {
     private val channel = "ai.mehfil/security"
+    private val voiceChannel = "ai.mehfil/voice"
+
+    // A phrase the OS launched us with, held until Dart asks for it. The engine
+    // is not running yet when onCreate reads the intent, so it cannot be pushed.
+    private var pendingVoiceQuery: String? = null
+    private var voice: MethodChannel? = null
 
     companion object {
         // The OS "Font size" slider is capped in Dart (SettingsService, 1.3x via
@@ -54,8 +64,70 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingVoiceQuery = voiceQuery(intent)
+    }
+
+    // Already running (launchMode is singleTop), so a second "play X on Mehfil"
+    // arrives here rather than through onCreate.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val q = voiceQuery(intent) ?: return
+        val ch = voice
+        if (ch != null) ch.invokeMethod("play", q) else pendingVoiceQuery = q
+    }
+
+    /**
+     * The phrase inside an OS media voice-search intent, or null if this intent
+     * isn't one.
+     *
+     * MEDIA_PLAY_FROM_SEARCH is the standard contract every Android voice agent
+     * uses to start a media app from speech — Bixby, Assistant, Bixby Routines,
+     * launchers and car head units. The agent may send the whole phrase in
+     * SearchManager.QUERY, or split it into title/artist/album/genre extras
+     * (EXTRA_MEDIA_FOCUS says which), so both shapes are read and the pieces
+     * joined back into something searchable.
+     */
+    private fun voiceQuery(intent: Intent?): String? {
+        if (intent == null) return null
+        val isVoice = when (intent.action) {
+            MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH,
+            MediaStore.INTENT_ACTION_MEDIA_SEARCH,
+            Intent.ACTION_SEARCH,
+            "com.google.android.gms.actions.SEARCH_ACTION" -> true
+            else -> false
+        }
+        if (!isVoice) return null
+        val parts = listOfNotNull(
+            intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE),
+            intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST),
+            intent.getStringExtra(MediaStore.EXTRA_MEDIA_ALBUM),
+            intent.getStringExtra(MediaStore.EXTRA_MEDIA_GENRE),
+        ).filter { it.isNotBlank() }
+        // The free-text query is the better search string when we have it; the
+        // structured extras are the fallback (and are what a car unit sends).
+        val query = intent.getStringExtra(SearchManager.QUERY)
+            ?.takeIf { it.isNotBlank() }
+            ?: parts.joinToString(" ").takeIf { it.isNotBlank() }
+        return query?.trim()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        voice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, voiceChannel)
+            .also { ch ->
+                ch.setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        // Dart collects whatever we were launched with, once.
+                        "pending" -> {
+                            result.success(pendingVoiceQuery)
+                            pendingVoiceQuery = null
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

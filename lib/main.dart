@@ -15,6 +15,7 @@ import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/deep_link_service.dart';
+import 'services/voice_intent_service.dart';
 import 'services/jam.dart';
 import 'services/jam_service.dart';
 import 'screens/jam_sheet.dart';
@@ -151,6 +152,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   late final PlayerController _controller;
   late final JamService _jam;
   final DeepLinkService _deepLinks = DeepLinkService();
+  final VoiceIntentService _voiceIntents = VoiceIntentService();
 
   @override
   void initState() {
@@ -170,6 +172,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ?.showSnackBar(SnackBar(content: Text(message)));
     // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
     unawaited(_deepLinks.init(_onDeepLink));
+    // Siri / Bixby / Assistant waking the app with a spoken phrase.
+    unawaited(_voiceIntents.init(_controller.voicePlay));
     // The library follows a listener between devices: pull the account down and
     // push this device up on sign-in, reload the UI after a pull, and wipe the
     // device copy on sign-out.
