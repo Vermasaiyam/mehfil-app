@@ -121,8 +121,14 @@ Future<void> main() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'ai.mehfil.audio',
         androidNotificationChannelName: 'Mehfil playback',
-        androidNotificationOngoing: true,
-        androidStopForegroundOnPause: true,
+        // Keep the notification/lock-screen controls up while PAUSED, the way
+        // Spotify does, so a pause (manual or from a call) leaves the controls
+        // there to resume from — `stopForegroundOnPause: true` dismissed them
+        // "too early". `ongoing` must be false for that: audio_service asserts
+        // ongoing ⇒ stopForegroundOnPause, and ongoing only makes the
+        // notification non-swipeable while playing anyway.
+        androidNotificationOngoing: false,
+        androidStopForegroundOnPause: false,
         // Our own white mark. Without this, audio_service falls back to
         // mipmap/ic_launcher — the leftover DEFAULT FLUTTER icon — and the
         // media notification showed the Flutter logo.
