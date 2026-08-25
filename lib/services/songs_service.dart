@@ -25,10 +25,14 @@ class SongEntry {
   /// When it was last played — present for a history entry.
   final int? playedAt;
 
-  /// When it was liked — present (non-null) for a liked song.
+  /// Like state as a SIGNED timestamp: +ms = liked then, −ms = UNLIKED then,
+  /// null = never touched. The sign lets an unlike travel between devices — a
+  /// plain like/not merged as a union, so a like on any device stuck forever and
+  /// removing a liked song never took. The merge keeps whichever action is more
+  /// recent (larger magnitude), so the latest like/unlike wins.
   final int? likedAt;
 
-  bool get liked => likedAt != null;
+  bool get liked => (likedAt ?? 0) > 0;
 
   Track toTrack() =>
       Track(videoId: videoId, title: title, artist: artist, artUrl: artUrl);
@@ -89,8 +93,9 @@ class SongsService {
   }
 
   Future<void> _write() async {
-    // Keep everything liked + the most-recent history within the cap.
-    final liked = _byId.values.where((e) => e.liked);
+    // Keep everything with a like state (liked OR an unlike tombstone, so the
+    // tombstone survives to out-vote a stale like) + the most-recent history.
+    final liked = _byId.values.where((e) => e.likedAt != null);
     final played = _byId.values.where((e) => e.playedAt != null).toList()
       ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
     final keep = <String, SongEntry>{for (final e in liked) e.videoId: e};
@@ -147,8 +152,9 @@ class SongsService {
     final existing = _byId[id] ??
         SongEntry(videoId: id, title: t.title, artist: t.artist, artUrl: t.artUrl);
     final nowLiked = !existing.liked;
-    _byId[id] =
-        nowLiked ? existing.copyWith(likedAt: now) : existing.copyWith(clearLike: true);
+    // Signed: +now to like, −now to unlike. The unlike is kept (not cleared) so
+    // it can reach the account and out-vote a stale like from another device.
+    _byId[id] = existing.copyWith(likedAt: nowLiked ? now : -now);
     await _write();
     return nowLiked;
   }
@@ -184,10 +190,18 @@ class SongsService {
         artist: local.artist ?? r.artist,
         artUrl: local.artUrl ?? r.artUrl,
         playedAt: _newer(local.playedAt, r.playedAt),
-        likedAt: _newer(local.likedAt, r.likedAt),
+        likedAt: _laterLike(local.likedAt, r.likedAt),
       );
     }
     await _write();
+  }
+
+  /// Keep whichever like ACTION happened later (larger magnitude), sign and all,
+  /// so an unlike (−t) out-votes an earlier like (+t) across devices.
+  static int? _laterLike(int? a, int? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.abs() >= b.abs() ? a : b;
   }
 
   static int? _newer(int? a, int? b) {

@@ -226,18 +226,24 @@ class SyncService {
   String _songsKey(String uid) => 'mehfil.songs.pushed.$uid';
 
   static String _songsFingerprint(List<SongEntry> all) {
-    var played = 0, liked = 0, pMax = 0, lMax = 0;
+    // likedAt is a SIGNED timestamp now (+liked / −unliked), so the summary must
+    // move when a like flips to an unlike: `likedNow` (positive only) drops, and
+    // `lMax` tracks the largest MAGNITUDE so a fresh −unlike bumps it. Without
+    // this an unlike left the fingerprint unchanged and never synced.
+    var played = 0, likedNow = 0, withLike = 0, pMax = 0, lMax = 0;
     for (final e in all) {
       if (e.playedAt != null) {
         played++;
         if (e.playedAt! > pMax) pMax = e.playedAt!;
       }
       if (e.likedAt != null) {
-        liked++;
-        if (e.likedAt! > lMax) lMax = e.likedAt!;
+        withLike++;
+        if (e.likedAt! > 0) likedNow++;
+        final mag = e.likedAt!.abs();
+        if (mag > lMax) lMax = mag;
       }
     }
-    return '$played.$liked.$pMax.$lMax';
+    return '$played.$likedNow.$withLike.$pMax.$lMax';
   }
 
   /// Send history + liked up, but only when they actually changed. Returns true
