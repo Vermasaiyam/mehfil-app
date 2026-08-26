@@ -1,3 +1,4 @@
+import 'play_log.dart' show PlayEvent;
 import 'songs_service.dart' show SongEntry;
 import 'stats_service.dart' show Stats;
 
@@ -42,6 +43,66 @@ class ArtistCount {
   final int songs;
 }
 
+class PlayStat {
+  const PlayStat(this.videoId, this.title, this.artist, this.count);
+  final String videoId;
+  final String? title;
+  final String? artist;
+
+  /// A TRUE play count, from the play-event log.
+  final int count;
+}
+
+/// Everything the raw play-event log can tell us that the last-play history
+/// cannot: real play counts, when you listen, and your sessions.
+class PlayStats {
+  const PlayStats({
+    required this.plays,
+    required this.topSongs,
+    required this.topArtists,
+    required this.hourly,
+    required this.weekday,
+    required this.sessions,
+    required this.longestSessionMin,
+    required this.avgSessionMin,
+  });
+
+  /// Total logged plays in the range.
+  final int plays;
+  final List<PlayStat> topSongs;
+
+  /// Artists by TRUE play count (not distinct-songs like the history proxy).
+  final List<ArtistCount> topArtists;
+
+  /// Plays per hour of day, 24 buckets (0 = midnight).
+  final List<int> hourly;
+
+  /// Plays per weekday, 7 buckets (0 = Monday).
+  final List<int> weekday;
+
+  final int sessions;
+  final int longestSessionMin;
+  final int avgSessionMin;
+
+  bool get hasData => plays > 0;
+
+  int get favoriteHour {
+    var best = 0;
+    for (var h = 1; h < 24; h++) {
+      if (hourly[h] > hourly[best]) best = h;
+    }
+    return best;
+  }
+
+  int get favoriteWeekday {
+    var best = 0;
+    for (var d = 1; d < 7; d++) {
+      if (weekday[d] > weekday[best]) best = d;
+    }
+    return best;
+  }
+}
+
 class Insights {
   const Insights({
     required this.range,
@@ -55,6 +116,7 @@ class Insights {
     required this.topArtists,
     required this.recentlyPlayed,
     required this.mostRecentLiked,
+    this.plays,
   });
 
   final InsightsRange range;
@@ -75,7 +137,12 @@ class Insights {
   final List<SongEntry> recentlyPlayed;
   final List<SongEntry> mostRecentLiked;
 
-  bool get isEmpty => allTimeSongs == 0 && recentlyPlayed.isEmpty && likedCount == 0;
+  /// True play-count stats from the event log, when there are any. Null/empty
+  /// on an older install whose log has not filled yet — the rest still shows.
+  final PlayStats? plays;
+
+  bool get isEmpty =>
+      allTimeSongs == 0 && recentlyPlayed.isEmpty && likedCount == 0 && (plays?.hasData != true);
 }
 
 /// The earliest epoch-ms that still falls inside [range], measured from [now].
@@ -110,6 +177,7 @@ Insights computeInsights(
   Stats stats, {
   required InsightsRange range,
   required DateTime now,
+  List<PlayEvent> events = const [],
 }) {
   final startMs = rangeStartMs(range, now);
 
@@ -147,5 +215,75 @@ Insights computeInsights(
     topArtists: topArtists.take(20).toList(),
     recentlyPlayed: playedInRange.take(20).toList(),
     mostRecentLiked: likedInRange.take(20).toList(),
+    plays: _computePlayStats(events, startMs),
+  );
+}
+
+/// Real play-count analytics from the event log, for events in the range.
+PlayStats _computePlayStats(List<PlayEvent> events, int startMs) {
+  final inRange = events.where((e) => e.ts >= startMs && e.ts > 0).toList()
+    ..sort((a, b) => a.ts.compareTo(b.ts));
+  if (inRange.isEmpty) {
+    return const PlayStats(
+      plays: 0,
+      topSongs: [],
+      topArtists: [],
+      hourly: <int>[],
+      weekday: <int>[],
+      sessions: 0,
+      longestSessionMin: 0,
+      avgSessionMin: 0,
+    );
+  }
+
+  final songCounts = <String, PlayStat>{};
+  final artistCounts = <String, int>{};
+  final hourly = List<int>.filled(24, 0);
+  final weekday = List<int>.filled(7, 0);
+
+  for (final e in inRange) {
+    final prev = songCounts[e.videoId];
+    songCounts[e.videoId] =
+        PlayStat(e.videoId, e.title ?? prev?.title, e.artist ?? prev?.artist, (prev?.count ?? 0) + 1);
+    final a = (e.artist ?? '').trim();
+    if (a.isNotEmpty) artistCounts[a] = (artistCounts[a] ?? 0) + 1;
+    final dt = DateTime.fromMillisecondsSinceEpoch(e.ts);
+    hourly[dt.hour] += 1;
+    weekday[(dt.weekday - 1) % 7] += 1; // DateTime.weekday: Mon=1..Sun=7
+  }
+
+  final topSongs = songCounts.values.toList()..sort((a, b) => b.count.compareTo(a.count));
+  final topArtists = artistCounts.entries.map((e) => ArtistCount(e.key, e.value)).toList()
+    ..sort((a, b) => b.songs.compareTo(a.songs));
+
+  // Sessions: a gap of more than 30 minutes starts a new one.
+  const gapMs = 30 * 60 * 1000;
+  var sessions = 1;
+  var sessionStart = inRange.first.ts;
+  var longest = 0;
+  final lengths = <int>[];
+  for (var i = 1; i < inRange.length; i++) {
+    if (inRange[i].ts - inRange[i - 1].ts > gapMs) {
+      final len = inRange[i - 1].ts - sessionStart;
+      lengths.add(len);
+      if (len > longest) longest = len;
+      sessions += 1;
+      sessionStart = inRange[i].ts;
+    }
+  }
+  final lastLen = inRange.last.ts - sessionStart;
+  lengths.add(lastLen);
+  if (lastLen > longest) longest = lastLen;
+  final avg = lengths.isEmpty ? 0 : lengths.reduce((a, b) => a + b) ~/ lengths.length;
+
+  return PlayStats(
+    plays: inRange.length,
+    topSongs: topSongs.take(20).toList(),
+    topArtists: topArtists.take(20).toList(),
+    hourly: hourly,
+    weekday: weekday,
+    sessions: sessions,
+    longestSessionMin: longest ~/ 60000,
+    avgSessionMin: avg ~/ 60000,
   );
 }

@@ -20,6 +20,7 @@ import '../services/resolver.dart';
 import '../services/session_service.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
+import '../services/play_log.dart';
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
 import '../services/voice.dart';
@@ -32,7 +33,7 @@ import '../services/voice.dart';
 /// sharing to the widgets.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.handler,
-      {required this.stats, required this.songs, this.sync}) {
+      {required this.stats, required this.songs, this.playLog, this.sync}) {
     // Repaint the UI on a *meaningful* playback change — play/pause, buffering,
     // or the track changing. playbackState also fires on every position tick
     // (~5×/s, to keep the lock screen moving); repainting the whole UI that
@@ -69,6 +70,14 @@ class PlayerController extends ChangeNotifier {
   final SessionService _session = SessionService();
   final SongIndexService songIndex = SongIndexService();
   final SongsService songs;
+
+  /// Records each distinct song play for Insights (per-song counts, hours,
+  /// sessions). Local-only; never synced. Null in tests that don't need it.
+  final PlayLog? playLog;
+
+  /// The last song written to the play log, so a 3-minute play (counted every
+  /// 15s) records ONE event, not twelve.
+  String? _lastLoggedPlay;
   Timer? _saveTimer;
   Timer? _statsTimer;
   /// The last meaningful playback signature (playing|state|index) — used to skip
@@ -78,8 +87,17 @@ class PlayerController extends ChangeNotifier {
   void _countListening() {
     if (!playing) return;
     stats.addSeconds(15);
-    final id = current?.videoId;
-    if (id != null) stats.addSong(id); // dedups by last-counted song
+    final t = current;
+    final id = t?.videoId;
+    if (id != null) {
+      stats.addSong(id); // dedups by last-counted song
+      // Log one play event per distinct song as it becomes what's playing —
+      // the raw data Insights needs for play counts, hours and sessions.
+      if (id != _lastLoggedPlay) {
+        _lastLoggedPlay = id;
+        playLog?.record(id, t!.title, t.artist);
+      }
+    }
   }
 
   /// Push what's on this device up to the account (throttled inside). Called on

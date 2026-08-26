@@ -25,6 +25,7 @@ import 'services/home_widget_service.dart';
 import 'services/library_service.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
+import 'services/play_log.dart';
 import 'services/songs_service.dart';
 import 'services/stats_service.dart';
 import 'services/sync_service.dart';
@@ -65,6 +66,7 @@ late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
 final StatsService statsService = StatsService();
 final SongsService songsService = SongsService();
+final PlayLog playLog = PlayLog();
 final AuthService authService = AuthService();
 final ConnectivityService connectivity = ConnectivityService();
 final SyncService syncService =
@@ -172,7 +174,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _controller = PlayerController(audioHandler,
-        stats: statsService, songs: songsService, sync: syncService);
+        stats: statsService, songs: songsService, sync: syncService, playLog: playLog);
     _jam = JamService(authService, _controller);
     // The jam publishes off the player's own notifications rather than the
     // player knowing anything about jams — `publish` is a no-op outside a room,

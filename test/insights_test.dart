@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mehfil_app/services/insights.dart';
+import 'package:mehfil_app/services/play_log.dart';
 import 'package:mehfil_app/services/songs_service.dart';
 import 'package:mehfil_app/services/stats_service.dart';
 
@@ -55,5 +56,32 @@ void main() {
     ];
     final month = computeInsights(songs, const Stats(), range: InsightsRange.month, now: now);
     expect(month.likedCount, 1); // only x: y is unliked, z is outside the month
+  });
+
+  test('play events give true counts, hours and sessions', () {
+    int ms(int h, [int m = 0]) => DateTime(2026, 8, 26, h, m).millisecondsSinceEpoch;
+    final events = [
+      PlayEvent(ms(9), 'a', 'Song A', 'Arijit'),
+      PlayEvent(ms(9, 4), 'b', 'Song B', 'Arijit'),
+      PlayEvent(ms(22), 'a', 'Song A', 'Arijit'), // 13h later → new session
+    ];
+    final r = computeInsights([], const Stats(), range: InsightsRange.all, now: now, events: events);
+    final p = r.plays!;
+    expect(p.plays, 3);
+    expect(p.topSongs.first.videoId, 'a');
+    expect(p.topSongs.first.count, 2); // 'a' played twice
+    expect(p.topArtists.first.artist, 'Arijit'); // 3 plays by true count
+    expect(p.topArtists.first.songs, 3);
+    expect(p.hourly[9], 2);
+    expect(p.hourly[22], 1);
+    expect(p.sessions, 2); // the 13h gap splits them
+    expect(p.favoriteHour, 9);
+  });
+
+  test('no events means no play stats, but the rest still computes', () {
+    final r = computeInsights([song('a', 'A', played: ago(const Duration(hours: 1)))],
+        const Stats(songs: 1), range: InsightsRange.all, now: now);
+    expect(r.plays?.hasData ?? false, false);
+    expect(r.songsInRange, 1);
   });
 }

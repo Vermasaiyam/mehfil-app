@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../main.dart' show songsService;
+import '../main.dart' show songsService, playLog;
 import '../services/insights.dart';
+import '../services/play_log.dart';
 import '../services/songs_service.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
@@ -18,12 +19,18 @@ class InsightsScreen extends StatefulWidget {
 
 class _InsightsScreenState extends State<InsightsScreen> {
   InsightsRange _range = InsightsRange.all;
-  late Future<List<SongEntry>> _songs;
+  late Future<(List<SongEntry>, List<PlayEvent>)> _data;
 
   @override
   void initState() {
     super.initState();
-    _songs = songsService.all();
+    _data = _load();
+  }
+
+  Future<(List<SongEntry>, List<PlayEvent>)> _load() async {
+    final songs = await songsService.all();
+    final events = await playLog.events();
+    return (songs, events);
   }
 
   static String _thumb(SongEntry s) =>
@@ -38,11 +45,13 @@ class _InsightsScreenState extends State<InsightsScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-      body: FutureBuilder<List<SongEntry>>(
-        future: _songs,
+      body: FutureBuilder<(List<SongEntry>, List<PlayEvent>)>(
+        future: _data,
         builder: (context, snap) {
-          final songs = snap.data ?? const <SongEntry>[];
-          final data = computeInsights(songs, stats, range: _range, now: DateTime.now());
+          final songs = snap.data?.$1 ?? const <SongEntry>[];
+          final events = snap.data?.$2 ?? const <PlayEvent>[];
+          final data = computeInsights(songs, stats,
+              range: _range, now: DateTime.now(), events: events);
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
             children: [
@@ -55,6 +64,22 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 const SizedBox(height: 24),
                 _overviewGrid(data),
                 const SizedBox(height: 28),
+                if (data.plays?.hasData == true) ...[
+                  _patternCard(data.plays!),
+                  const SizedBox(height: 28),
+                  if (data.plays!.topSongs.isNotEmpty) ...[
+                    _sectionTitle('Top songs', data.range.label),
+                    const SizedBox(height: 12),
+                    ...data.plays!.topSongs.take(10).toList().asMap().entries.map(
+                          (e) => _topSongRow(e.key + 1, e.value),
+                        ),
+                    const SizedBox(height: 28),
+                  ],
+                  _sectionTitle('When you listen', data.range.label),
+                  const SizedBox(height: 12),
+                  _hoursChart(data.plays!.hourly),
+                  const SizedBox(height: 28),
+                ],
                 if (data.topArtists.isNotEmpty) ...[
                   _sectionTitle('Top artists', data.range.label),
                   const SizedBox(height: 12),
@@ -253,6 +278,127 @@ class _InsightsScreenState extends State<InsightsScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  static String _hourLabel(int h) {
+    final ampm = h < 12 ? 'am' : 'pm';
+    final hh = h % 12 == 0 ? 12 : h % 12;
+    return '$hh$ampm';
+  }
+
+  Widget _patternCard(PlayStats p) {
+    final chips = <(String, String)>[
+      ('${p.plays}', 'plays'),
+      ('${p.sessions}', p.sessions == 1 ? 'session' : 'sessions'),
+      if (p.longestSessionMin > 0) ('${p.longestSessionMin}m', 'longest'),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: AppInk.c600, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'You listen most on ${_days[p.favoriteWeekday]}s, around ${_hourLabel(p.favoriteHour)}.',
+            style: TextStyle(color: Cream.c50, fontSize: 14.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              for (var i = 0; i < chips.length; i++) ...[
+                _miniStat(chips[i].$1, chips[i].$2),
+                if (i < chips.length - 1) const SizedBox(width: 24),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniStat(String v, String l) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(v, style: TextStyle(color: Gold.c400, fontSize: 20, fontWeight: FontWeight.w800)),
+          Text(l, style: TextStyle(color: Cream.c400, fontSize: 11.5)),
+        ],
+      );
+
+  Widget _topSongRow(int rank, PlayStat s) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 26,
+            child: Text('$rank',
+                style: TextStyle(
+                    color: rank <= 3 ? Gold.c400 : Cream.c600,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.title ?? 'Unknown',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Cream.c50, fontSize: 14.5, fontWeight: FontWeight.w600)),
+                if ((s.artist ?? '').isNotEmpty)
+                  Text(s.artist!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Cream.c400, fontSize: 12.5)),
+              ],
+            ),
+          ),
+          Text('${s.count} ${s.count == 1 ? "play" : "plays"}',
+              style: TextStyle(color: Cream.c400, fontSize: 12.5)),
+        ],
+      ),
+    );
+  }
+
+  Widget _hoursChart(List<int> hourly) {
+    final peak = hourly.fold<int>(1, (m, v) => v > m ? v : m);
+    return Column(
+      children: [
+        SizedBox(
+          height: 84,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var h = 0; h < 24; h++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    child: Container(
+                      height: (hourly[h] / peak * 78).clamp(2, 78).toDouble(),
+                      decoration: BoxDecoration(
+                        color: hourly[h] > 0 ? Gold.c400 : AppInk.c600,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 5),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final l in ['12am', '6am', '12pm', '6pm', '11pm'])
+              Text(l, style: TextStyle(color: Cream.c600, fontSize: 10)),
+          ],
+        ),
+      ],
     );
   }
 
