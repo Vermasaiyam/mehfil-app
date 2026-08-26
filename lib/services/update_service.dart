@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -54,6 +56,26 @@ class UpdateService extends ChangeNotifier {
 
   bool _optionalShown = false;
 
+  // ── in-app update (download + install) state ───────────────────────────────
+  bool _updating = false;
+  bool _installing = false;
+  double _progress = 0.0; // 0..1
+  String? _updateError;
+  StreamSubscription<OtaEvent>? _sub;
+
+  /// True while the blocking update flow is running — the whole app is gated on
+  /// it so nothing else can be done meanwhile.
+  bool get updating => _updating;
+
+  /// True once the download is done and Android's installer has been launched.
+  bool get installing => _installing;
+
+  /// Download progress, 0..1.
+  double get progress => _progress;
+
+  /// A human message when the update failed, else null.
+  String? get updateError => _updateError;
+
   bool get forced => _info?.status == UpdateStatus.forced;
 
   /// An optional update is available and its banner has not been shown yet this
@@ -102,10 +124,108 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
-  /// Open the APK download. The browser / download manager fetches it and
-  /// Android then prompts to install it over the current app. url_launcher only
-  /// — no extra install permission or native plugin — which is the reliable
-  /// sideload-update path.
+  /// Download the new APK IN-APP and install it — the blocking update flow.
+  ///
+  /// The download runs through Android's DownloadManager (via ota_update), so it
+  /// keeps going, with a system notification, EVEN IF THE APP IS KILLED partway;
+  /// reopening simply finds the newer build again and can restart. On completion
+  /// Android shows its install confirmation — the one tap no sideloaded app can
+  /// skip (only a system/device-owner app could install silently). The UI blocks
+  /// on [updating] throughout, so nothing else can be done while it happens.
+  Future<void> startUpdate() async {
+    if (!Platform.isAndroid || _updating) return;
+    _updating = true;
+    _installing = false;
+    _progress = 0.0;
+    _updateError = null;
+    notifyListeners();
+
+    final url = _info?.apkUrl ?? _apkFallbackUrl;
+    try {
+      await _sub?.cancel();
+      _sub = OtaUpdate()
+          .execute(url, destinationFilename: 'mehfil-latest.apk')
+          .listen(
+        (event) {
+          switch (event.status) {
+            case OtaStatus.DOWNLOADING:
+              final pct = double.tryParse(event.value ?? '') ?? 0;
+              _progress = (pct / 100.0).clamp(0.0, 1.0);
+              notifyListeners();
+            case OtaStatus.INSTALLING:
+              // Download done, Android's installer is up. Keep blocking: if the
+              // listener cancels the install they land back here and can retry.
+              _progress = 1.0;
+              _installing = true;
+              notifyListeners();
+            case OtaStatus.ALREADY_RUNNING_ERROR:
+              break; // a second trigger while one runs — ignore, stay blocking
+            case OtaStatus.CANCELED:
+              // The download was cancelled: leave the blocking flow with no error,
+              // back to the prompt (a forced update simply shows its gate again).
+              _updating = false;
+              _installing = false;
+              notifyListeners();
+            case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
+              _fail('Allow installing apps from Mehfil, then try again.');
+            case OtaStatus.DOWNLOAD_ERROR:
+              _fail('Download failed. Check your connection and try again.');
+            case OtaStatus.CHECKSUM_ERROR:
+              _fail('The downloaded update was corrupted. Try again.');
+            case OtaStatus.INTERNAL_ERROR:
+              _fail('Update failed. Try again, or use the browser download.');
+          }
+        },
+        onError: (Object e) {
+          if (kDebugMode) debugPrint('Mehfil: OTA error: $e');
+          _fail('Update failed. Try again, or use the browser download.');
+        },
+        cancelOnError: true,
+      );
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not start the update: $e');
+      _fail('Update failed. Try again, or use the browser download.');
+    }
+  }
+
+  void _fail(String message) {
+    _updating = false;
+    _installing = false;
+    _updateError = message;
+    notifyListeners();
+  }
+
+  /// Reset and start over — used by "Try again" / "Retry install" after a failed
+  /// or cancelled attempt (which is why it clears [updating] before restarting).
+  Future<void> retryUpdate() async {
+    await _sub?.cancel();
+    _updating = false;
+    _installing = false;
+    _updateError = null;
+    notifyListeners();
+    await startUpdate();
+  }
+
+  /// Leave the blocking flow (an optional update the listener chose not to finish
+  /// after all). Never offered for a forced update. Any DownloadManager download
+  /// already in flight finishes on its own in the background regardless.
+  Future<void> dismissUpdating() async {
+    await _sub?.cancel();
+    _updating = false;
+    _installing = false;
+    _updateError = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  /// Open the APK download in the browser — the fallback when the in-app
+  /// install cannot run (a device that blocks it, or a repeated OTA error).
+  /// Android then prompts to install it over the current app.
   Future<bool> openUpdate() async {
     final url = _info?.apkUrl ?? _apkFallbackUrl;
     try {

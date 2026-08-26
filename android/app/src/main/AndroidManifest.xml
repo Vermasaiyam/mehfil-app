@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <!-- Android 13+ shows the media notification only with this granted. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- In-app self-update (ota_update): install the downloaded APK over the app.
+         Android always shows its own install confirmation — this only lets the
+         app hand it the file. The download itself goes through DownloadManager,
+         which needs no extra permission and survives the app being killed. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <application
         android:label="Mehfil"
@@ -114,6 +119,20 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/mehfil_widget_info"/>
         </receiver>
+
+        <!-- ota_update: hands the downloaded APK to Android's installer through a
+             content:// URI (required on Android N+). Not exported — access is
+             granted per-URI only for the install. Paths point at the plugin's
+             download folder (dataDir/files/ota_update). -->
+        <provider
+            android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"
+            android:authorities="${applicationId}.ota_update_provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ota_update_file_provider_paths" />
+        </provider>
 
         <meta-data
             android:name="flutterEmbedding"

@@ -85,7 +85,7 @@ void _showUpdateBanner(UpdateService s) {
       TextButton(
         onPressed: () {
           m.hideCurrentMaterialBanner();
-          s.openUpdate();
+          s.startUpdate(); // in-app download+install; the app blocks while it runs
         },
         child: const Text('Update',
             style: TextStyle(color: Gold.c400, fontWeight: FontWeight.w800)),
@@ -355,8 +355,16 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
             update.markOptionalShown();
             WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdateBanner(update));
           }
-          final content =
-              update.forced ? ForceUpdateScreen(service: update) : (child ?? const SizedBox.shrink());
+          final Widget content;
+          if (update.updating) {
+            // The blocking download/install screen — nothing else is usable while
+            // an update runs (which is the point).
+            content = UpdatingScreen(service: update, forced: update.forced);
+          } else if (update.forced) {
+            content = ForceUpdateScreen(service: update);
+          } else {
+            content = child ?? const SizedBox.shrink();
+          }
 
           // Cap the OS "Font size": a huge one otherwise overflows rows and
           // buttons. Device scale is clamped, then the listener's own

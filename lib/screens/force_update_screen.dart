@@ -62,24 +62,134 @@ class ForceUpdateScreen extends StatelessWidget {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14)),
                       ),
-                      onPressed: () async {
-                        final ok = await service.openUpdate();
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                              content: Text(
-                                  'Could not open the download. Check your connection and try again.')));
-                        }
-                      },
+                      // Starts the in-app download+install; the app switches to
+                      // the blocking UpdatingScreen while it runs.
+                      onPressed: () => service.startUpdate(),
                       child: const Text('Update now',
                           style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Opens the download in your browser, then Android installs it over the app.',
+                    'Downloads and installs the new version — the download keeps going even if you leave.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Cream.c600.withValues(alpha: 0.8), fontSize: 11.5),
                   ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The blocking progress screen shown WHILE an update downloads and installs
+/// (UpdateService.updating). Nothing else can be done meanwhile — the whole app
+/// is gated on it. The download runs through Android's DownloadManager, so it
+/// survives the app being killed; this screen just reflects it while the app is
+/// alive. A failed or cancelled attempt offers Retry, a browser fallback, and —
+/// only for a non-forced update — a way out.
+class UpdatingScreen extends StatelessWidget {
+  const UpdatingScreen({super.key, required this.service, required this.forced});
+
+  final UpdateService service;
+  final bool forced;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = service.updateError;
+    final installing = service.installing;
+    final pct = (service.progress * 100).clamp(0, 100).round();
+
+    final String title;
+    final String subtitle;
+    if (error != null) {
+      title = 'Update failed';
+      subtitle = error;
+    } else if (installing) {
+      title = 'Almost done';
+      subtitle = 'Follow the prompt to finish installing. Your playlists and listening stay put.';
+    } else {
+      title = 'Updating Mehfil';
+      subtitle = 'Downloading the new version… $pct%\nThis keeps going even if you leave the app.';
+    }
+
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: AppInk.c800,
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    error != null ? Icons.error_outline_rounded : Icons.system_update_rounded,
+                    color: Gold.c400,
+                    size: 52,
+                  ),
+                  const SizedBox(height: 22),
+                  Text(title,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Cream.c50, fontSize: 21, fontFamily: 'Georgia')),
+                  const SizedBox(height: 12),
+                  Text(subtitle,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Cream.c400, fontSize: 14, height: 1.45)),
+                  const SizedBox(height: 24),
+
+                  // The bar: determinate while downloading, indeterminate once the
+                  // installer has taken over (there is no percentage for that).
+                  if (error == null)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: installing ? null : service.progress,
+                        minHeight: 6,
+                        backgroundColor: AppInk.c600,
+                        valueColor: const AlwaysStoppedAnimation(Gold.c400),
+                      ),
+                    ),
+
+                  // Recovery: retry, a browser fallback, and (optional only) exit.
+                  if (error != null || installing) ...[
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Gold.c400,
+                          foregroundColor: AppInk.c800,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () => service.retryUpdate(),
+                        child: Text(installing ? 'Retry install' : 'Try again',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () async {
+                        final ok = await service.openUpdate();
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                              content: Text('Could not open the download. Try again.')));
+                        }
+                      },
+                      child: const Text('Download in browser instead',
+                          style: TextStyle(color: Cream.c400)),
+                    ),
+                    if (!forced)
+                      TextButton(
+                        onPressed: () => service.dismissUpdating(),
+                        child: const Text('Not now', style: TextStyle(color: Cream.c600)),
+                      ),
+                  ],
                 ],
               ),
             ),
