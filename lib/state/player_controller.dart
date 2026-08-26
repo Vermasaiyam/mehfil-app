@@ -21,6 +21,7 @@ import '../services/session_service.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
 import '../services/play_log.dart';
+import '../services/insights.dart' show RecTrack, recommendTracks;
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
 import '../services/voice.dart';
@@ -694,6 +695,28 @@ class PlayerController extends ChangeNotifier {
       handler.player.playing ? handler.pause() : handler.play();
   Future<void> next() => handler.skipToNext();
   Future<void> prev() => handler.skipToPrevious();
+
+  /// The current "On Repeat" recommendations from this device's play log — the
+  /// home reads it to decide whether to show the card and what cover to use.
+  Future<List<RecTrack>> recommended() async {
+    final events = (await playLog?.events()) ?? const <PlayEvent>[];
+    final all = await songs.all();
+    return recommendTracks(events, all, DateTime.now());
+  }
+
+  /// Play "On Repeat" — your most-played songs (see services/insights) as a
+  /// queue of their own, rebuilt each time so it stays current and is never
+  /// saved. Returns false when there is too little listening for a real mix.
+  Future<bool> playRecommended() async {
+    final recs = await recommended();
+    if (recs.length < 4) return false;
+    final tracks = [
+      for (final r in recs)
+        Track(videoId: r.videoId, title: r.title ?? 'Unknown', artist: r.artist, artUrl: r.art),
+    ];
+    await handler.setQueue(tracks, startIndex: 0);
+    return true;
+  }
   Future<void> seek(Duration to) => handler.seek(to);
   void moveTrack(int from, int to) {
     handler.moveTrack(from, to);

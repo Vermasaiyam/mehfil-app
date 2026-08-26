@@ -134,4 +134,36 @@ void main() {
       expect(r.stats.songs, 2);
     });
   });
+
+  group('recommendTracks (On Repeat)', () {
+    PlayEvent pe(String v, int ts) => PlayEvent(ts, v, null, null);
+
+    test('ranks heavy rotation first and drops one-off plays', () {
+      final events = <PlayEvent>[
+        for (var i = 0; i < 5; i++) pe('a', ago(Duration(hours: i + 1))),
+        for (var i = 0; i < 2; i++) pe('b', ago(Duration(days: i + 1))),
+        pe('c', ago(const Duration(hours: 2))), // single play — excluded
+      ];
+      final songs = [
+        song('a', 'A'),
+        song('b', 'B'),
+        song('c', 'C'),
+      ];
+      final recs = recommendTracks(events, songs, now);
+      expect(recs.map((r) => r.videoId).toList(), ['a', 'b']);
+    });
+
+    test("today's repeats outweigh an equal-count stale song", () {
+      final events = <PlayEvent>[
+        for (var i = 0; i < 3; i++) pe('b', ago(Duration(hours: i + 1))), // today
+        for (var i = 0; i < 3; i++) pe('a', ago(Duration(days: i + 5))), // stale
+      ];
+      final recs = recommendTracks(events, [song('a', 'A'), song('b', 'B')], now);
+      expect(recs.first.videoId, 'b');
+    });
+
+    test('empty log yields no recommendations', () {
+      expect(recommendTracks(const [], const [], now), isEmpty);
+    });
+  });
 }

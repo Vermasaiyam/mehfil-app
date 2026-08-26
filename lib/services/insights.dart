@@ -270,6 +270,73 @@ int _dayIndexMs(int ts) {
   return DateTime(d.year, d.month, d.day).millisecondsSinceEpoch ~/ 86400000;
 }
 
+/// One song in the generated "On Repeat" mix.
+class RecTrack {
+  const RecTrack(this.videoId, this.title, this.artist, this.art);
+  final String videoId;
+  final String? title;
+  final String? artist;
+  final String? art;
+}
+
+class _RecAgg {
+  int count = 0;
+  int today = 0;
+  int last = 0;
+  String? t;
+  String? a;
+}
+
+/// "On Repeat" — the songs you play the most, leaning toward today, built from
+/// the play log (the twin of web's lib/recommend). Heavy rotation, NOT new-song
+/// discovery (which needs data the app does not have). Play count is the main
+/// signal; today's repeats are weighted, liked songs get a nudge, stale ones
+/// fade, and one-offs are excluded. Pure and cheap — no storage, no network.
+List<RecTrack> recommendTracks(
+  List<PlayEvent> events,
+  List<SongEntry> songs,
+  DateTime now, {
+  int limit = 40,
+}) {
+  if (events.isEmpty) return const [];
+  final byId = {for (final s in songs) s.videoId: s};
+  final todayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+
+  final agg = <String, _RecAgg>{};
+  for (final e in events) {
+    if (e.videoId.isEmpty || e.ts <= 0) continue;
+    final a = agg.putIfAbsent(e.videoId, () => _RecAgg()
+      ..t = e.title
+      ..a = e.artist);
+    a.count++;
+    if (e.ts >= todayStart) a.today++;
+    if (e.ts > a.last) a.last = e.ts;
+    a.t ??= e.title;
+    a.a ??= e.artist;
+  }
+
+  final nowMs = now.millisecondsSinceEpoch;
+  final scored = <({String id, double score})>[];
+  agg.forEach((id, a) {
+    if (!(a.count >= 2 || a.today >= 2)) return; // exclude one-offs
+    final liked = ((byId[id]?.likedAt ?? 0) > 0) ? 1 : 0;
+    final staleDays = ((nowMs - a.last) / 86400000).clamp(0.0, double.infinity);
+    final score = a.count + a.today * 2 + liked * 3 - staleDays * 0.15;
+    scored.add((id: id, score: score));
+  });
+  scored.sort((x, y) => y.score.compareTo(x.score));
+
+  return [
+    for (final s in scored.take(limit))
+      RecTrack(
+        s.id,
+        byId[s.id]?.title ?? agg[s.id]?.t,
+        byId[s.id]?.artist ?? agg[s.id]?.a,
+        byId[s.id]?.artUrl,
+      ),
+  ];
+}
+
 /// The earliest epoch-ms that still falls inside [range], measured from [now].
 /// Local time, so "today"/"this week" match the listener's own clock.
 int rangeStartMs(InsightsRange range, DateTime now) {

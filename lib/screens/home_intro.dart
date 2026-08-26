@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../services/greeting.dart';
+import '../services/insights.dart' show RecTrack;
 import '../services/library_service.dart';
 import '../widgets/foreground_ticker.dart';
 import '../services/stations_service.dart';
@@ -36,6 +37,9 @@ class HomeIntro extends StatelessWidget {
           // What is running, already open. Renders nothing with an empty
           // queue, which is every visit that is not a browse.
           const NowPlayingShelf(),
+          // "On Repeat" — your most-played, as a one-tap mix. Hides itself when
+          // there is too little listening to build one.
+          const _OnRepeat(),
           const SongCarousel(title: 'Jump back in', liked: false),
           const SongCarousel(title: 'Songs you love', liked: true),
           if (hasLists) const _SavedPlaylists(),
@@ -43,6 +47,101 @@ class HomeIntro extends StatelessWidget {
           if (!hasLists) const _EmptyHint(),
         ],
       ),
+    );
+  }
+}
+
+/// "On Repeat" — a generated mix of your most-played songs (services/insights
+/// recommendTracks), one tap to play the lot. A featured card near the top, the
+/// way Spotify surfaces "Made for you". Hidden until there is enough listening.
+/// Loaded once per mount; it refreshes on the next visit / app start.
+class _OnRepeat extends StatefulWidget {
+  const _OnRepeat();
+
+  @override
+  State<_OnRepeat> createState() => _OnRepeatState();
+}
+
+class _OnRepeatState extends State<_OnRepeat> {
+  late final Future<List<RecTrack>> _future =
+      context.read<PlayerController>().recommended();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<RecTrack>>(
+      future: _future,
+      builder: (context, snap) {
+        final recs = snap.data ?? const <RecTrack>[];
+        if (recs.length < 4) return const SizedBox.shrink();
+        final first = recs.first;
+        final art = (first.art != null && first.art!.isNotEmpty)
+            ? first.art!
+            : (first.videoId.isNotEmpty
+                ? 'https://i.ytimg.com/vi/${first.videoId}/mqdefault.jpg'
+                : null);
+        final c = context.read<PlayerController>();
+        return Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: GestureDetector(
+            onTap: () => c.playRecommended(),
+            child: Container(
+              height: 92,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)]),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 92,
+                    height: 92,
+                    child: art == null
+                        ? const Icon(Icons.repeat_rounded,
+                            color: Colors.white70, size: 30)
+                        : Opacity(
+                            opacity: 0.6,
+                            child: CachedNetworkImage(
+                              imageUrl: art,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 256,
+                              fadeInDuration: Duration.zero,
+                              placeholder: (_, __) => const SizedBox.shrink(),
+                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('On Repeat',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 3),
+                        Text('${recs.length} songs · your most played',
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 14),
+                    child: Icon(Icons.play_circle_fill_rounded,
+                        color: Colors.white, size: 40),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
