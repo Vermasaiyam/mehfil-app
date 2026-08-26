@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../main.dart' show songsService;
 import '../services/insights.dart';
 import '../services/songs_service.dart';
 import '../services/stats_service.dart';
@@ -22,7 +23,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   @override
   void initState() {
     super.initState();
-    _songs = context.read<SongsService>().all();
+    _songs = songsService.all();
   }
 
   static String _thumb(SongEntry s) =>
