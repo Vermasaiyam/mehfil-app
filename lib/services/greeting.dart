@@ -36,7 +36,7 @@ const _festivals = <_Festival>[
   _Festival('2026', '01-14', 'Happy Makar Sankranti', 'Kites up, music louder.'),
   _Festival('2026', '03-03', 'Happy Holi', 'Colours everywhere. This is the one day the volume knob has no top.'),
   _Festival('2026', '03-20', 'Eid Mubarak', 'Sweetness, family, and something beautiful playing underneath.'),
-  _Festival('2026', '08-26', 'Happy Janmashtami', 'A flute somewhere in the mix would not go amiss.'),
+  _Festival('2026', '09-04', 'Happy Janmashtami', 'A flute somewhere in the mix would not go amiss.'),
   _Festival('2026', '09-14', 'Happy Ganesh Chaturthi', 'Bappa is here. So are the dhols.'),
   _Festival('2026', '10-20', 'Happy Dussehra', 'Good over evil, with a soundtrack.'),
   _Festival('2026', '11-08', 'Happy Diwali', 'Lamps lit, house full, playlist on. Mehfil is the word for exactly this.'),
