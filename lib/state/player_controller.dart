@@ -760,10 +760,18 @@ class PlayerController extends ChangeNotifier {
       for (final r in recs)
         Track(videoId: r.videoId, title: r.title ?? 'Unknown', artist: r.artist, artUrl: r.art),
     ];
+    _sourceInput = onRepeatId; // so the On Repeat card reads as the playing list
+    _listTitle = 'On Repeat';
     await handler.setQueue(tracks,
         startIndex: startIndex.clamp(0, tracks.length - 1));
+    notifyListeners();
     return true;
   }
+
+  /// Play one song of the On Repeat mix by index (tapping a row in the expanded
+  /// card), keeping the whole mix as the queue so it plays on from there.
+  Future<void> playRecommendedAt(int index) => playRecommended(startIndex: index);
+
   Future<void> seek(Duration to) => handler.seek(to);
   void moveTrack(int from, int to) {
     handler.moveTrack(from, to);
@@ -1037,6 +1045,7 @@ class PlayerController extends ChangeNotifier {
   /// The one auto-collected playlist for lone songs — same id as the website's
   /// MIXES_ID, so the two share it through sync.
   static const mixesId = 'mehfil:mixes';
+  static const onRepeatId = 'mehfil:on-repeat';
 
   /// Collect a song played on its OWN (a search, or a link holding one track)
   /// into "Mixes", rather than letting it become a one-track playlist. Creates

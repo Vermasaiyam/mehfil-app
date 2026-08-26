@@ -80,68 +80,100 @@ class _OnRepeatState extends State<_OnRepeat> {
       builder: (context, snap) {
         final recs = snap.data ?? const <RecTrack>[];
         if (recs.length < 4) return const SizedBox.shrink();
+        // watch so the playing-song highlight follows the queue.
+        final c = context.watch<PlayerController>();
+        final playingHere = c.currentListId == PlayerController.onRepeatId;
+        final curId = c.current?.videoId;
         final first = recs.first;
         final art = (first.art != null && first.art!.isNotEmpty)
             ? first.art!
             : (first.videoId.isNotEmpty
                 ? 'https://i.ytimg.com/vi/${first.videoId}/mqdefault.jpg'
                 : null);
-        final c = context.read<PlayerController>();
         return Padding(
           padding: const EdgeInsets.only(top: 24),
-          child: GestureDetector(
-            onTap: () => c.playRecommended(),
-            child: Container(
-              height: 92,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                    colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)]),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 92,
-                    height: 92,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                  colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)]),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                iconColor: Colors.white,
+                collapsedIconColor: Colors.white70,
+                tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                childrenPadding: const EdgeInsets.only(bottom: 6),
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
                     child: art == null
                         ? const Icon(Icons.repeat_rounded,
-                            color: Colors.white70, size: 30)
+                            color: Colors.white70, size: 22)
                         : Opacity(
-                            opacity: 0.6,
+                            opacity: 0.85,
                             child: CachedNetworkImage(
                               imageUrl: art,
                               fit: BoxFit.cover,
-                              memCacheWidth: 256,
+                              memCacheWidth: 128,
                               fadeInDuration: Duration.zero,
                               placeholder: (_, __) => const SizedBox.shrink(),
-                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                              errorWidget: (_, __, ___) =>
+                                  const Icon(Icons.repeat_rounded, color: Colors.white70),
                             ),
                           ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('On Repeat',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 3),
-                        Text('${recs.length} songs · your most played',
-                            style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.85),
-                                fontSize: 12.5)),
-                      ],
+                ),
+                title: const Text('On Repeat',
+                    style: TextStyle(
+                        color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+                subtitle: Text('${recs.length} songs · your most played',
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85), fontSize: 11.5)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.play_circle_fill_rounded,
+                          color: Colors.white, size: 30),
+                      onPressed: () => c.playRecommended(),
                     ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.only(right: 14),
-                    child: Icon(Icons.play_circle_fill_rounded,
-                        color: Colors.white, size: 40),
+                    const Icon(Icons.expand_more_rounded, color: Colors.white70),
+                  ],
+                ),
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 264),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      physics: const ClampingScrollPhysics(),
+                      itemCount: recs.length,
+                      itemBuilder: (_, i) {
+                        final r = recs[i];
+                        final t = Track(
+                            videoId: r.videoId,
+                            title: r.title ?? 'Unknown',
+                            artist: r.artist,
+                            artUrl: r.art);
+                        return _SongRow(
+                          track: t,
+                          index: i,
+                          active: playingHere && r.videoId == curId,
+                          onPlay: () => c.playRecommendedAt(i),
+                          onQueue: () {
+                            c.addTrackToQueue(t);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Added to the queue')));
+                          },
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -219,8 +251,12 @@ class _PlaylistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.read<PlayerController>();
+    // watch (not read) so the playing-song highlight follows the queue. Notifies
+    // are already filtered to meaningful changes, so this isn't per-tick churn.
+    final c = context.watch<PlayerController>();
     final songs = list.tracks;
+    final playingHere = c.currentListId == list.id;
+    final curId = c.current?.videoId;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -256,15 +292,28 @@ class _PlaylistCard extends StatelessWidget {
             ],
           ),
           children: [
-            for (var i = 0; i < songs.length; i++)
-              _SongRow(
-                track: songs[i],
-                index: i,
-                onPlay: () => c.playFromSaved(list, i),
-                onQueue: () => _queued(context, c, songs[i]),
-                // Only a playlist you built (Mixes included) can have songs
-                // removed — a source playlist's songs come from its link.
-                onRemove: list.isOwn ? () => c.removeFromOwnList(list.id, songs[i]) : null,
+            // Fixed header (the tile above); only the songs scroll, capped so a
+            // long playlist doesn't push the actions off-screen.
+            if (songs.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 264),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  physics: const ClampingScrollPhysics(),
+                  itemCount: songs.length,
+                  itemBuilder: (_, i) => _SongRow(
+                    track: songs[i],
+                    index: i,
+                    active: playingHere && songs[i].videoId == curId,
+                    onPlay: () => c.playFromSaved(list, i),
+                    onQueue: () => _queued(context, c, songs[i]),
+                    // Only a playlist you built (Mixes included) can have songs
+                    // removed — a source playlist's songs come from its link.
+                    onRemove:
+                        list.isOwn ? () => c.removeFromOwnList(list.id, songs[i]) : null,
+                  ),
+                ),
               ),
             Wrap(
               spacing: 4,
@@ -370,31 +419,42 @@ class _SongRow extends StatelessWidget {
       required this.index,
       required this.onPlay,
       required this.onQueue,
-      this.onRemove});
+      this.onRemove,
+      this.active = false});
   final Track track;
   final int index;
   final VoidCallback onPlay;
   final VoidCallback onQueue;
   final VoidCallback? onRemove;
 
+  /// The song currently playing from this list — highlighted, with a play glyph
+  /// where the track number would be.
+  final bool active;
+
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onPlay,
-      child: Padding(
+      child: Container(
+        color: active ? Gold.c400.withValues(alpha: 0.10) : null,
         padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
         child: Row(
           children: [
             SizedBox(
               width: 22,
-              child: Text('${index + 1}',
-                  style: TextStyle(color: Cream.c600, fontSize: 12)),
+              child: active
+                  ? const Icon(Icons.equalizer_rounded, color: Gold.c400, size: 15)
+                  : Text('${index + 1}',
+                      style: TextStyle(color: Cream.c600, fontSize: 12)),
             ),
             Expanded(
               child: Text(track.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Cream.c200, fontSize: 13)),
+                  style: TextStyle(
+                      color: active ? Gold.c400 : Cream.c200,
+                      fontSize: 13,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
             ),
             IconButton(
               visualDensity: VisualDensity.compact,
