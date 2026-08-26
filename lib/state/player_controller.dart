@@ -78,6 +78,18 @@ class PlayerController extends ChangeNotifier {
   /// sessions). Local-only; never synced. Null in tests that don't need it.
   final PlayLog? playLog;
 
+  /// The account's combined, cross-device play log — warmed once from the sync
+  /// service so "On Repeat" reflects ALL your listening (like the stats do), not
+  /// just this device's. Merged with the live local log at read time. Empty for
+  /// a guest, or until the first warm resolves.
+  List<PlayEvent> _recEvents = const [];
+
+  /// Bumped whenever the recommendation source changes (a warm resolved), so a
+  /// FutureBuilder on [recommended] knows to recompute rather than hold its
+  /// first, possibly-empty result. Cheap to watch via context.select.
+  int _recVersion = 0;
+  int get recVersion => _recVersion;
+
   /// The last song written to the play log, so a 3-minute play (counted every
   /// 15s) records ONE event, not twelve.
   String? _lastLoggedPlay;
@@ -696,12 +708,31 @@ class PlayerController extends ChangeNotifier {
   Future<void> next() => handler.skipToNext();
   Future<void> prev() => handler.skipToPrevious();
 
-  /// The current "On Repeat" recommendations from this device's play log — the
-  /// home reads it to decide whether to show the card and what cover to use.
+  /// The current "On Repeat" recommendations — built from the account's combined
+  /// cross-device log ([_recEvents], warmed by [warmRecommendations]) merged with
+  /// this device's live log, so the mix reflects all your listening the way the
+  /// stats do, not just what was played on this device.
   Future<List<RecTrack>> recommended() async {
-    final events = (await playLog?.events()) ?? const <PlayEvent>[];
+    final local = (await playLog?.events()) ?? const <PlayEvent>[];
+    final seen = <String>{};
+    final events = <PlayEvent>[];
+    for (final e in [..._recEvents, ...local]) {
+      if (seen.add('${e.videoId}|${e.ts}')) events.add(e);
+    }
     final all = await songs.all();
     return recommendTracks(events, all, DateTime.now());
+  }
+
+  /// Pull the account's combined cross-device play log so recommendations span
+  /// every device. Cheap and fail-open: a guest or a failed read just leaves the
+  /// local log in play. Notifies so any FutureBuilder on [recommended] refreshes.
+  Future<void> warmRecommendations() async {
+    final combined = await sync?.fetchCombinedInsights();
+    final events = combined?.events ?? const <PlayEvent>[];
+    if (events.isEmpty) return;
+    _recEvents = events;
+    _recVersion++;
+    notifyListeners();
   }
 
   /// Play "On Repeat" — your most-played songs (see services/insights) as a
@@ -757,6 +788,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> _bootstrap() async {
     await _loadLibrary();
     await _loadLikedCache();
+    unawaited(warmRecommendations()); // cross-device On Repeat; fire-and-forget
     await _restoreSession();
     if (handler.tracks.isNotEmpty) return; // a session was restored
     if (savedLists.length != 1) return; // none, or a choice to make

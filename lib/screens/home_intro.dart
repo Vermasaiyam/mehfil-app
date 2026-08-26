@@ -63,11 +63,18 @@ class _OnRepeat extends StatefulWidget {
 }
 
 class _OnRepeatState extends State<_OnRepeat> {
-  late final Future<List<RecTrack>> _future =
-      context.read<PlayerController>().recommended();
+  Future<List<RecTrack>>? _future;
+  int _seenVersion = -1;
 
   @override
   Widget build(BuildContext context) {
+    // Recompute only when the recommendation source actually changes (a
+    // cross-device warm resolved) — not on every playback tick.
+    final version = context.select<PlayerController, int>((c) => c.recVersion);
+    if (_seenVersion != version) {
+      _seenVersion = version;
+      _future = context.read<PlayerController>().recommended();
+    }
     return FutureBuilder<List<RecTrack>>(
       future: _future,
       builder: (context, snap) {

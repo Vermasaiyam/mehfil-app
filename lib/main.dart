@@ -248,6 +248,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
             content: Text(
                 '${outcome.accountCount} playlist${outcome.accountCount == 1 ? '' : 's'} restored from your account.')));
       }
+      // Refresh "On Repeat" from the now-signed-in account's combined log.
+      unawaited(_controller.warmRecommendations());
     };
     authService.onBeforeSignOut = () async {
       await syncService.pushEverything(force: true);
