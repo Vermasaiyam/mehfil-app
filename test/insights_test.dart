@@ -76,6 +76,23 @@ void main() {
     expect(p.hourly[22], 1);
     expect(p.sessions, 2); // the 13h gap splits them
     expect(p.favoriteHour, 9);
+    expect(p.discoveries, 2); // two distinct songs first-seen (a, b)
+    expect(p.currentStreak, 1); // all plays are today
+  });
+
+  test('streaks count consecutive local days ending today', () {
+    int day(int d) => DateTime(2026, 8, d, 10).millisecondsSinceEpoch;
+    final events = [
+      PlayEvent(day(20), 'x', 'X', 'A'),
+      PlayEvent(day(24), 'a', 'A', 'A'),
+      PlayEvent(day(25), 'b', 'B', 'A'),
+      PlayEvent(day(26), 'c', 'C', 'A'), // today = Aug 26
+    ];
+    final p = computeInsights([], const Stats(),
+            range: InsightsRange.all, now: now, events: events)
+        .plays!;
+    expect(p.currentStreak, 3); // 24-25-26
+    expect(p.longestStreak, 3);
   });
 
   test('no events means no play stats, but the rest still computes', () {

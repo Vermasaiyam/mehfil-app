@@ -294,6 +294,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       ('${p.plays}', 'plays'),
       ('${p.sessions}', p.sessions == 1 ? 'session' : 'sessions'),
       if (p.longestSessionMin > 0) ('${p.longestSessionMin}m', 'longest'),
+      if (p.discoveries > 0) ('${p.discoveries}', 'new songs'),
     ];
     return Container(
       padding: const EdgeInsets.all(16),
@@ -305,14 +306,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
             'You listen most on ${_days[p.favoriteWeekday]}s, around ${_hourLabel(p.favoriteHour)}.',
             style: TextStyle(color: Cream.c50, fontSize: 14.5, fontWeight: FontWeight.w600),
           ),
+          if (p.currentStreak > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              '🔥 ${p.currentStreak}-day listening streak'
+              '${p.longestStreak > p.currentStreak ? " · best ${p.longestStreak}" : ""}',
+              style: TextStyle(color: Gold.c400, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ],
           const SizedBox(height: 14),
-          Row(
-            children: [
-              for (var i = 0; i < chips.length; i++) ...[
-                _miniStat(chips[i].$1, chips[i].$2),
-                if (i < chips.length - 1) const SizedBox(width: 24),
-              ],
-            ],
+          Wrap(
+            spacing: 24,
+            runSpacing: 10,
+            children: [for (final c in chips) _miniStat(c.$1, c.$2)],
           ),
         ],
       ),

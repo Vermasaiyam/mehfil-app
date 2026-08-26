@@ -65,6 +65,9 @@ class PlayStats {
     required this.sessions,
     required this.longestSessionMin,
     required this.avgSessionMin,
+    required this.currentStreak,
+    required this.longestStreak,
+    required this.discoveries,
   });
 
   /// Total logged plays in the range.
@@ -83,6 +86,14 @@ class PlayStats {
   final int sessions;
   final int longestSessionMin;
   final int avgSessionMin;
+
+  /// Consecutive days (ending today or yesterday) with at least one play —
+  /// all-time, not range-scoped, since a streak is a daily-consistency idea.
+  final int currentStreak;
+  final int longestStreak;
+
+  /// Songs whose FIRST-EVER play falls inside the range — new songs discovered.
+  final int discoveries;
 
   bool get hasData => plays > 0;
 
@@ -215,24 +226,60 @@ Insights computeInsights(
     topArtists: topArtists.take(20).toList(),
     recentlyPlayed: playedInRange.take(20).toList(),
     mostRecentLiked: likedInRange.take(20).toList(),
-    plays: _computePlayStats(events, startMs),
+    plays: _computePlayStats(events, startMs, now),
   );
 }
 
+/// Streaks (all-time) + first-time discoveries (in range), from the event log.
+/// Streaks: distinct LOCAL days with any play; current counts back from today.
+({int current, int longest, int discoveries}) _streaksAndDiscoveries(
+    List<PlayEvent> events, int startMs, DateTime now) {
+  final firstSeen = <String, int>{};
+  final daySet = <DateTime>{};
+  for (final e in events) {
+    if (e.ts <= 0) continue;
+    final cur = firstSeen[e.videoId];
+    if (cur == null || e.ts < cur) firstSeen[e.videoId] = e.ts;
+    final d = DateTime.fromMillisecondsSinceEpoch(e.ts);
+    daySet.add(DateTime(d.year, d.month, d.day));
+  }
+  final discoveries = firstSeen.values.where((ts) => ts >= startMs).length;
+
+  final days = daySet.toList()..sort();
+  var longest = days.isEmpty ? 0 : 1;
+  var run = longest;
+  for (var i = 1; i < days.length; i++) {
+    run = days[i].difference(days[i - 1]).inDays == 1 ? run + 1 : 1;
+    if (run > longest) longest = run;
+  }
+  final today = DateTime(now.year, now.month, now.day);
+  var cursor = daySet.contains(today) ? today : today.subtract(const Duration(days: 1));
+  var current = 0;
+  while (daySet.contains(cursor)) {
+    current++;
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  return (current: current, longest: longest, discoveries: discoveries);
+}
+
 /// Real play-count analytics from the event log, for events in the range.
-PlayStats _computePlayStats(List<PlayEvent> events, int startMs) {
+PlayStats _computePlayStats(List<PlayEvent> events, int startMs, DateTime now) {
+  final sd = _streaksAndDiscoveries(events, startMs, now);
   final inRange = events.where((e) => e.ts >= startMs && e.ts > 0).toList()
     ..sort((a, b) => a.ts.compareTo(b.ts));
   if (inRange.isEmpty) {
-    return const PlayStats(
+    return PlayStats(
       plays: 0,
-      topSongs: [],
-      topArtists: [],
-      hourly: <int>[],
-      weekday: <int>[],
+      topSongs: const [],
+      topArtists: const [],
+      hourly: const <int>[],
+      weekday: const <int>[],
       sessions: 0,
       longestSessionMin: 0,
       avgSessionMin: 0,
+      currentStreak: sd.current,
+      longestStreak: sd.longest,
+      discoveries: sd.discoveries,
     );
   }
 
@@ -285,5 +332,8 @@ PlayStats _computePlayStats(List<PlayEvent> events, int startMs) {
     sessions: sessions,
     longestSessionMin: longest ~/ 60000,
     avgSessionMin: avg ~/ 60000,
+    currentStreak: sd.current,
+    longestStreak: sd.longest,
+    discoveries: sd.discoveries,
   );
 }
