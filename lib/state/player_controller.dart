@@ -714,12 +714,26 @@ class PlayerController extends ChangeNotifier {
   /// stats do, not just what was played on this device.
   Future<List<RecTrack>> recommended() async {
     final local = (await playLog?.events()) ?? const <PlayEvent>[];
+    final all = await songs.all();
     final seen = <String>{};
     final events = <PlayEvent>[];
-    for (final e in [..._recEvents, ...local]) {
-      if (seen.add('${e.videoId}|${e.ts}')) events.add(e);
+    void add(PlayEvent e) {
+      if (e.videoId.isNotEmpty && e.ts > 0 && seen.add('${e.videoId}|${e.ts}')) {
+        events.add(e);
+      }
     }
-    final all = await songs.all();
+    for (final e in [..._recEvents, ...local]) {
+      add(e);
+    }
+    // Seed from the synced song history too. Listening recorded before the
+    // play-log existed (or that only synced as per-song history) has a
+    // playedAt/like but no event — without this a returning listener with
+    // plenty of history but few events gets an empty mix. One synthetic event
+    // per song lets the recency/liked filter float it in; repeats rank higher.
+    for (final s in all) {
+      final ts = s.playedAt ?? (s.likedAt != null && s.likedAt! > 0 ? s.likedAt! : 0);
+      add(PlayEvent(ts, s.videoId, s.title, s.artist));
+    }
     return recommendTracks(events, all, DateTime.now());
   }
 
