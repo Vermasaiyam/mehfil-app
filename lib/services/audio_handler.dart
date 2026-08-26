@@ -811,7 +811,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final prev = shuffle
         ? _randomPlayable()
         : _nextPlayable(forward: false, loop: repeat == RepeatMode.all);
-    if (prev != null) await playAt(prev);
+    if (prev != null) {
+      await playAt(prev);
+    } else if (_queue.length <= 1 && onQueueEnd != null) {
+      // A lone song (from search or a one-song link) has nothing before it, so
+      // Previous replayed nothing — the "stuck on one song" case. Flow into the
+      // saved library, exactly as the end of the queue does. Only for a single
+      // song: Previous at the start of a real playlist still stays put, as
+      // before, rather than jumping to another list.
+      await onQueueEnd!();
+    }
   }
 
   @override
