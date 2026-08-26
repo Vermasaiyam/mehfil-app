@@ -171,7 +171,7 @@ jobs:
           # own build number cleanly. minVersionCode forces an update for builds
           # more than FORCE_GAP behind, so very old installs cannot linger; raise
           # or lower FORCE_GAP to widen or tighten that window.
-          FORCE_GAP=4
+          FORCE_GAP=3
           BUILD=${{ steps.v.outputs.build }}
           if [ "$BUILD" -gt "$FORCE_GAP" ]; then MIN=$((BUILD - FORCE_GAP)); else MIN=1; fi
           cat > latest.json <<JSON
@@ -211,18 +211,48 @@ jobs:
               -f content="$(printf '# Mehfil downloads\n\nPublic APK for the Mehfil Android app, built automatically from the private mehfil-app repo. Grab the latest release below.\n' | base64 -w0)" >/dev/null
           fi
 
-          # One rolling release, tag `latest`. Re-upload with --clobber to replace
-          # the previous APK (and update manifest) in place; create it if this is
-          # the first run. latest.json is what the installed app reads to know a
-          # newer/too-old build exists — it must ride on this same rolling release.
+          # THE ROLLING `latest` POINTER NEVER GOES BACKWARDS.
+          #
+          # The build NUMBER always rises (it is the run number), so a build with
+          # an OLDER version NAME — a mistaken `1.0.8` after `1.0.9` — would
+          # otherwise still look "newer" to every installed app and pop up an
+          # update DOWN to it (and the website would serve it too). So before
+          # moving `latest`, compare this build's version name to the one already
+          # published: only advance when this is the same or newer. The versioned
+          # archive release below is still written either way, so nothing is lost.
+          NAME="${{ steps.v.outputs.name }}"
+          CUR_NAME=""
           if gh release view latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            gh release upload latest mehfil.apk mehfil-arm32.apk latest.json --repo "$RELEASES_REPO" --clobber
-          else
-            gh release create latest mehfil.apk mehfil-arm32.apk latest.json --repo "$RELEASES_REPO" --latest \
-              --title "Mehfil (latest)" \
-              --notes "The latest Mehfil Android build. Most phones: download mehfil.apk. Very old (32-bit) phones: mehfil-arm32.apk."
+            rm -rf /tmp/curman && mkdir -p /tmp/curman
+            if gh release download latest --repo "$RELEASES_REPO" -p latest.json -D /tmp/curman 2>/dev/null; then
+              CUR_NAME="$(jq -r '.versionName // ""' /tmp/curman/latest.json 2>/dev/null || echo "")"
+            fi
           fi
-          echo "Published → https://github.com/$RELEASES_REPO/releases/latest/download/mehfil.apk"
+          ADVANCE=1
+          if [ -n "$CUR_NAME" ] && [ "$NAME" != "$CUR_NAME" ]; then
+            # `sort -V` puts the lower version first; if that is the NEW name, it
+            # is older than what is live, so hold the pointer where it is.
+            LOWER="$(printf '%s\n%s\n' "$NAME" "$CUR_NAME" | sort -V | head -n1 || true)"
+            if [ "$LOWER" = "$NAME" ]; then ADVANCE=0; fi
+          fi
+
+          if [ "$ADVANCE" = "1" ]; then
+            # One rolling release, tag `latest`. Re-upload with --clobber to
+            # replace the previous APK (and update manifest) in place; create it
+            # if this is the first run. latest.json is what the installed app
+            # reads to know a newer/too-old build exists — it rides on this same
+            # rolling release, so the update pop-up only ever points FORWARD.
+            if gh release view latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+              gh release upload latest mehfil.apk mehfil-arm32.apk latest.json --repo "$RELEASES_REPO" --clobber
+            else
+              gh release create latest mehfil.apk mehfil-arm32.apk latest.json --repo "$RELEASES_REPO" --latest \
+                --title "Mehfil (latest)" \
+                --notes "The latest Mehfil Android build. Most phones: download mehfil.apk. Very old (32-bit) phones: mehfil-arm32.apk."
+            fi
+            echo "Published → https://github.com/$RELEASES_REPO/releases/latest/download/mehfil.apk"
+          else
+            echo "::warning::Built $NAME but the live version is $CUR_NAME — NOT moving 'latest' backwards. The update pop-up (and the forced update) stay on $CUR_NAME. A versioned archive of $NAME is still published below."
+          fi
 
           # AND a release of its own, so this particular build can be found,
           # linked to and rolled back to. `latest` above is a moving target by
