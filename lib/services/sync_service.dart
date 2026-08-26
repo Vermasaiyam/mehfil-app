@@ -256,7 +256,11 @@ class SyncService {
     final print = _songsFingerprint(await songs.all());
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getString(_songsKey(uid)) == print) return false; // unchanged
+      // `force` (Sync-all, sign-in, sign-out) ALWAYS runs the read-merge-write,
+      // never trusting the fingerprint. An unlike must reconcile with the account
+      // even in the rare case its summary collides with the old liked state —
+      // otherwise a forced sync could skip and let a stale like survive.
+      if (!force && prefs.getString(_songsKey(uid)) == print) return false; // unchanged
       // READ-MERGE-WRITE, never a blind overwrite. Another device may have
       // written a like/unlike we have not pulled yet; writing our local set
       // straight over the top would resurrect a song it just removed — the
