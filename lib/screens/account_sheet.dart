@@ -5,6 +5,7 @@ import '../main.dart';
 import '../nav.dart';
 import '../services/auth_service.dart';
 import '../services/firebase_service.dart';
+import 'insights_screen.dart';
 import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
@@ -59,6 +60,34 @@ class AccountSheet extends StatelessWidget {
               songs: stats.songs,
               time: StatsService.humanTime(stats.seconds),
               days: stats.days,
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const InsightsScreen()),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: AppInk.c600,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.insights_rounded, color: Gold.c400, size: 20),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text('See your Insights',
+                          style: TextStyle(
+                              color: Cream.c50,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: Cream.c400, size: 22),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 16),
 
