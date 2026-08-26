@@ -7,6 +7,7 @@ import '../services/play_log.dart';
 import '../services/songs_service.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
+import 'recap_screen.dart';
 
 /// MEHFIL Insights — your listening summarised, any day. Built entirely from
 /// data the app already keeps (see services/insights.dart); nothing invented.
@@ -56,6 +57,33 @@ class _InsightsScreenState extends State<InsightsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
             children: [
               _rangeChips(),
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const RecapScreen())),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text('Play your Recap',
+                            style: TextStyle(
+                                color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          color: Colors.white.withValues(alpha: 0.8), size: 22),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 20),
               if (data.isEmpty)
                 _empty()
