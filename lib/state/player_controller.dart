@@ -707,14 +707,15 @@ class PlayerController extends ChangeNotifier {
   /// Play "On Repeat" — your most-played songs (see services/insights) as a
   /// queue of their own, rebuilt each time so it stays current and is never
   /// saved. Returns false when there is too little listening for a real mix.
-  Future<bool> playRecommended() async {
+  Future<bool> playRecommended({int startIndex = 0}) async {
     final recs = await recommended();
     if (recs.length < 4) return false;
     final tracks = [
       for (final r in recs)
         Track(videoId: r.videoId, title: r.title ?? 'Unknown', artist: r.artist, artUrl: r.art),
     ];
-    await handler.setQueue(tracks, startIndex: 0);
+    await handler.setQueue(tracks,
+        startIndex: startIndex.clamp(0, tracks.length - 1));
     return true;
   }
   Future<void> seek(Duration to) => handler.seek(to);

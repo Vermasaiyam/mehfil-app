@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/insights.dart' show RecTrack;
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/shimmer.dart';
@@ -57,9 +58,7 @@ class QueueSheet extends StatelessWidget {
               ),
               Expanded(
                 child: c.tracks.isEmpty
-                    ? Center(
-                        child: Text('Load a playlist and every track lands here.',
-                            style: TextStyle(color: Cream.c600, fontSize: 13)))
+                    ? _EmptyQueue(scroll: scroll)
                     : ReorderableListView.builder(
                         scrollController: scroll,
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
@@ -198,6 +197,91 @@ class _AddToQueueState extends State<_AddToQueue> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// With nothing queued, "Up next" offers your On Repeat mix — your most-played
+/// songs — so there is always something one tap away. Tapping a row starts the
+/// whole mix from there. Falls back to a hint when there is too little listening.
+class _EmptyQueue extends StatefulWidget {
+  const _EmptyQueue({required this.scroll});
+  final ScrollController scroll;
+
+  @override
+  State<_EmptyQueue> createState() => _EmptyQueueState();
+}
+
+class _EmptyQueueState extends State<_EmptyQueue> {
+  late final Future<List<RecTrack>> _future =
+      context.read<PlayerController>().recommended();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<RecTrack>>(
+      future: _future,
+      builder: (context, snap) {
+        final recs = snap.data ?? const <RecTrack>[];
+        if (recs.length < 4) {
+          return Center(
+            child: Text('Load a playlist and every track lands here.',
+                style: TextStyle(color: Cream.c600, fontSize: 13)),
+          );
+        }
+        final c = context.read<PlayerController>();
+        final shown = recs.take(30).toList();
+        return ListView.builder(
+          controller: widget.scroll,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          itemCount: shown.length + 1,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6, left: 4),
+                child: Text('ON REPEAT · YOUR MOST PLAYED',
+                    style: TextStyle(
+                        color: Cream.c400, fontSize: 11, letterSpacing: 1.4)),
+              );
+            }
+            final r = shown[i - 1];
+            final art = (r.art != null && r.art!.isNotEmpty)
+                ? r.art!
+                : (r.videoId.isNotEmpty
+                    ? 'https://i.ytimg.com/vi/${r.videoId}/mqdefault.jpg'
+                    : null);
+            return ListTile(
+              onTap: () => c.playRecommended(startIndex: i - 1),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: art == null
+                    ? const Shimmer(width: 46, height: 46, radius: 6)
+                    : CachedNetworkImage(
+                        imageUrl: art,
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 128,
+                        placeholder: (_, __) =>
+                            const Shimmer(width: 46, height: 46, radius: 6),
+                        errorWidget: (_, __, ___) =>
+                            const Shimmer(width: 46, height: 46, radius: 6),
+                      ),
+              ),
+              title: Text(r.title ?? 'Unknown',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Cream.c50, fontSize: 14)),
+              subtitle: (r.artist != null && r.artist!.isNotEmpty)
+                  ? Text(r.artist!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Cream.c400, fontSize: 12))
+                  : null,
+            );
+          },
+        );
+      },
     );
   }
 }
