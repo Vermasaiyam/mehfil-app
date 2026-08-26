@@ -923,7 +923,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // the notification shows the last song's length until this one loads.
       duration: track.seconds != null
           ? Duration(seconds: track.seconds!)
-          : _player.duration,
+          : null,
+    ));
+    // A new track starts at zero. just_audio still reports the PREVIOUS source's
+    // position until the new one finishes loading, so zero the broadcast
+    // timeline now — otherwise the lock screen/notification show the last song's
+    // elapsed time and a full-looking bar against the new song for a beat. The
+    // real position resumes from the next playback event once the source is up.
+    _lastPosBroadcast = Duration.zero;
+    playbackState.add(playbackState.value.copyWith(
+      updatePosition: Duration.zero,
+      bufferedPosition: Duration.zero,
     ));
   }
 

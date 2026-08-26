@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -209,14 +210,35 @@ class _SeekState extends State<_Seek> {
   double? _scrub;
   Duration _pos = Duration.zero;
   Duration? _dur;
+  String? _itemId;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<Duration?>? _durSub;
+  StreamSubscription<MediaItem?>? _itemSub;
 
   @override
   void initState() {
     super.initState();
     _pos = audioHandler.player.position;
     _dur = audioHandler.player.duration;
+    _itemId = audioHandler.mediaItem.value?.id;
+    // Reset the bar the INSTANT the track changes. The position/duration streams
+    // below still report the previous source until the new one finishes loading
+    // (a network resolve happens in between), so on their own the new title
+    // would show the old song's elapsed time and progress — the "timing belongs
+    // to the previous song" bug. The media item flips immediately, so key off it.
+    _itemSub = audioHandler.mediaItem.listen((m) {
+      if (!mounted || m == null) return;
+      if (m.id != _itemId) {
+        _itemId = m.id;
+        setState(() {
+          _pos = Duration.zero;
+          _dur = m.duration; // the queue's known length, or null until it loads
+          _scrub = null; // drop any half-finished scrub from the old song
+        });
+      } else if (m.duration != null && m.duration != _dur) {
+        setState(() => _dur = m.duration); // real length arrived for this track
+      }
+    });
     // Listen to BOTH: position ticks while playing, duration changes the instant
     // a new song loads — so skipping a track resets the bar and the times.
     _posSub = audioHandler.player.positionStream.listen((p) {
@@ -231,6 +253,7 @@ class _SeekState extends State<_Seek> {
   void dispose() {
     _posSub?.cancel();
     _durSub?.cancel();
+    _itemSub?.cancel();
     super.dispose();
   }
 

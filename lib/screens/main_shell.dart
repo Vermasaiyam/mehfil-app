@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -831,27 +833,65 @@ class MiniBar extends StatelessWidget {
   }
 }
 
-class _MiniProgress extends StatelessWidget {
+class _MiniProgress extends StatefulWidget {
+  @override
+  State<_MiniProgress> createState() => _MiniProgressState();
+}
+
+class _MiniProgressState extends State<_MiniProgress> {
+  Duration _pos = Duration.zero;
+  Duration? _dur;
+  String? _itemId;
+  StreamSubscription<Duration>? _posSub;
+  StreamSubscription<MediaItem?>? _itemSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _pos = audioHandler.player.position;
+    _dur = audioHandler.mediaItem.value?.duration ?? audioHandler.player.duration;
+    _itemId = audioHandler.mediaItem.value?.id;
+    // Duration comes from the media item (which flips atomically on a track
+    // change) and position resets to zero the instant the track changes —
+    // otherwise the bar keeps the previous song's fill until the new source
+    // loads. Same fix as the full player's seek bar.
+    _itemSub = audioHandler.mediaItem.listen((m) {
+      if (!mounted || m == null) return;
+      if (m.id != _itemId) {
+        _itemId = m.id;
+        setState(() {
+          _pos = Duration.zero;
+          _dur = m.duration;
+        });
+      } else if (m.duration != null && m.duration != _dur) {
+        setState(() => _dur = m.duration);
+      }
+    });
+    _posSub = audioHandler.player.positionStream.listen((p) {
+      if (mounted) setState(() => _pos = p);
+    });
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _itemSub?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<Duration>(
-      stream: audioHandler.player.positionStream,
-      builder: (context, snap) {
-        final dur = audioHandler.player.duration ?? Duration.zero;
-        final pos = snap.data ?? Duration.zero;
-        final frac = dur.inMilliseconds <= 0
-            ? 0.0
-            : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-          child: LinearProgressIndicator(
-            value: frac,
-            minHeight: 2.5,
-            backgroundColor: Colors.white.withValues(alpha: 0.10),
-            valueColor: const AlwaysStoppedAnimation(Gold.c400),
-          ),
-        );
-      },
+    final durMs = _dur?.inMilliseconds ?? 0;
+    final frac =
+        durMs <= 0 ? 0.0 : (_pos.inMilliseconds / durMs).clamp(0.0, 1.0);
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+      child: LinearProgressIndicator(
+        value: frac,
+        minHeight: 2.5,
+        backgroundColor: Colors.white.withValues(alpha: 0.10),
+        valueColor: const AlwaysStoppedAnimation(Gold.c400),
+      ),
     );
   }
 }
