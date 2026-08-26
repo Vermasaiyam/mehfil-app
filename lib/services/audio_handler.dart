@@ -613,7 +613,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return true;
   }
 
-  /// Skip a track that can't play, unless the whole list is unplayable.
+  /// Called when the whole current queue is unplayable AND the phone is offline:
+  /// fall back to the offline backup (every cached song) so the listener is
+  /// never left stuck on a track that cannot play without a network. Returns
+  /// true if backup playback started. Set by the controller.
+  Future<bool> Function()? onOfflineExhausted;
+
+  /// Skip a track that can't play. If that empties the queue while offline, jump
+  /// to the offline backup rather than stopping in silence.
   void _skipUnplayable(Track track) {
     track.missing = true;
     _publishQueue();
@@ -621,9 +628,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     mlog('play', 'skipUnplayable "${track.title}" — $playable/${_queue.length} still playable');
     if (playable > 0) {
       skipToNext();
-    } else {
-      mlog('play', 'whole queue unplayable — nothing to skip to, stopping');
+      return;
     }
+    // Nothing left in this queue. Offline → hand off to the backup of cached
+    // songs; the callback restarts the queue with those, so this cannot loop
+    // (it declines when the current queue already IS the backup).
+    if (!isOnline() && onOfflineExhausted != null) {
+      mlog('play', 'queue exhausted offline → offline backup');
+      onOfflineExhausted!().then((started) {
+        if (!started) mlog('play', 'no cached songs for the offline backup — stopping');
+      });
+      return;
+    }
+    mlog('play', 'whole queue unplayable — nothing to skip to, stopping');
   }
 
   // ── Interruptions: calls, other apps, headphones ───────────────────────────

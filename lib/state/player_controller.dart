@@ -52,6 +52,8 @@ class PlayerController extends ChangeNotifier {
     // When a list plays to its end (repeat off), roll on through the saved
     // library — next playlist, then the one after, wrapping to the first.
     handler.onQueueEnd = _onQueueEnd;
+    // Offline + current queue unplayable → play the backup of cached songs.
+    handler.onOfflineExhausted = playOfflineBackup;
     _connectVoice();
     _bootstrap();
     // Count listening on your own device (the website's stats). One tick a few
@@ -642,6 +644,47 @@ class PlayerController extends ChangeNotifier {
     final cur = ids.indexOf(_sourceInput ?? '');
     final next = cur < 0 ? 0 : (cur + 1) % savedLists.length;
     await openSaved(savedLists[next]);
+  }
+
+  /// The offline backup queue: every CACHED song, most-recently-played first.
+  /// Pure + deterministic, so the fallback order is stable and testable.
+  @visibleForTesting
+  static List<Track> offlineBackupQueue(List<SongEntry> songs, Set<String> cachedIds) {
+    final entries = songs
+        .where((e) => e.videoId.isNotEmpty && cachedIds.contains(e.videoId))
+        .toList()
+      ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
+    return entries
+        .map((e) => Track(
+            videoId: e.videoId, title: e.title, artist: e.artist, artUrl: e.artUrl))
+        .toList();
+  }
+
+  /// Play the offline backup — every song with a complete cached file — starting
+  /// at the first (most recently played). Used when the current queue cannot
+  /// play offline, so the listener is never stranded on an unplayable track.
+  /// Returns false when nothing is cached, or when the current queue ALREADY is
+  /// this backup (which stops a loop if even a cached file has gone missing).
+  Future<bool> playOfflineBackup() async {
+    final all = await songs.all();
+    final cached = <String>{};
+    for (final e in all) {
+      if (e.videoId.isNotEmpty && await handler.audioCache.isCached(e.videoId)) {
+        cached.add(e.videoId);
+      }
+    }
+    final queue = offlineBackupQueue(all, cached);
+    if (queue.isEmpty) return false;
+    final curIds = handler.tracks.map((t) => t.videoId).whereType<String>().toSet();
+    final backupIds = queue.map((t) => t.videoId!).toSet();
+    if (curIds.length == backupIds.length && curIds.containsAll(backupIds)) {
+      return false; // already the backup — don't restart it
+    }
+    _sourceInput = null;
+    _listTitle = 'Offline';
+    await handler.setQueue(queue, startIndex: 0);
+    notifyListeners();
+    return true;
   }
 
   // ── transport ────────────────────────────────────────────────────────────
