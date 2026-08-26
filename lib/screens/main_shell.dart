@@ -789,18 +789,9 @@ class MiniBar extends StatelessWidget {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Up next',
-                    onPressed: () => openOnce('queue', () => showModalBottomSheet(
-                          context: context,
-                          backgroundColor: Colors.transparent,
-                          isScrollControlled: true,
-                          builder: (_) => SafeArea(
-                            top: false,
-                            child: ChangeNotifierProvider.value(
-                                value: controller, child: const QueueSheet()),
-                          ),
-                        )),
-                    icon: const Icon(Icons.queue_music_rounded, color: Cream.c200, size: 22),
+                    tooltip: 'Previous',
+                    onPressed: controller.prev,
+                    icon: const Icon(Icons.skip_previous_rounded, color: Cream.c200),
                   ),
                   StreamBuilder<bool>(
                     stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
