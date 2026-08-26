@@ -138,11 +138,11 @@ void main() {
   group('recommendTracks (On Repeat)', () {
     PlayEvent pe(String v, int ts) => PlayEvent(ts, v, null, null);
 
-    test('ranks heavy rotation first and drops one-off plays', () {
+    test('ranks heavy rotation first and drops only a STALE one-off', () {
       final events = <PlayEvent>[
         for (var i = 0; i < 5; i++) pe('a', ago(Duration(hours: i + 1))),
         for (var i = 0; i < 2; i++) pe('b', ago(Duration(days: i + 1))),
-        pe('c', ago(const Duration(hours: 2))), // single play — excluded
+        pe('c', ago(const Duration(days: 20))), // once, 20 days ago — excluded
       ];
       final songs = [
         song('a', 'A'),
@@ -151,6 +151,20 @@ void main() {
       ];
       final recs = recommendTracks(events, songs, now);
       expect(recs.map((r) => r.videoId).toList(), ['a', 'b']);
+    });
+
+    test('a recent single play is included so the mix still forms', () {
+      final events = <PlayEvent>[
+        pe('a', ago(const Duration(hours: 1))),
+        pe('a', ago(const Duration(hours: 2))),
+        pe('b', ago(const Duration(hours: 3))),
+        pe('c', ago(const Duration(hours: 4))),
+        pe('d', ago(const Duration(hours: 5))),
+      ];
+      final recs = recommendTracks(
+          events, [song('a', 'A'), song('b', 'B'), song('c', 'C'), song('d', 'D')], now);
+      expect(recs.length, 4);
+      expect(recs.first.videoId, 'a');
     });
 
     test("today's repeats outweigh an equal-count stale song", () {

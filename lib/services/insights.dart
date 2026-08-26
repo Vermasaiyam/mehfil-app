@@ -318,8 +318,12 @@ List<RecTrack> recommendTracks(
   final nowMs = now.millisecondsSinceEpoch;
   final scored = <({String id, double score})>[];
   agg.forEach((id, a) {
-    if (!(a.count >= 2 || a.today >= 2)) return; // exclude one-offs
     final liked = ((byId[id]?.likedAt ?? 0) > 0) ? 1 : 0;
+    // Drop only a STALE one-off (played once, not in a fortnight, not liked);
+    // everything you actually return to makes the mix, and ranking floats your
+    // heavy rotation to the top.
+    final recent = (nowMs - a.last) <= 14 * 86400000;
+    if (!(a.count >= 2 || a.today >= 1 || liked == 1 || recent)) return;
     final staleDays = ((nowMs - a.last) / 86400000).clamp(0.0, double.infinity);
     final score = a.count + a.today * 2 + liked * 3 - staleDays * 0.15;
     scored.add((id: id, score: score));
