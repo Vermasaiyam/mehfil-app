@@ -66,7 +66,12 @@ class ApiClient {
       return Track(
         title: (m['title'] as String?) ?? 'Unknown',
         artist: m['artist'] as String?,
-        artUrl: (m['art'] as String?) ?? listArt,
+        // Per-song art ONLY (usually null for a Spotify import). The playlist
+        // cover goes to listArt as a placeholder, not into artUrl — baking it in
+        // here made every song show the playlist image instead of its own art
+        // once resolved. See Track.thumbnail.
+        artUrl: m['art'] as String?,
+        listArt: listArt,
         // The Spotify track id, so each song's own cover can be fetched later —
         // the embed only carries the playlist's, which is why they all looked
         // the same until now.

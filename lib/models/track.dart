@@ -10,6 +10,7 @@ class Track {
     required this.title,
     this.artist,
     this.artUrl,
+    this.listArt,
     this.query,
     this.sid,
     this.missing = false,
@@ -23,8 +24,16 @@ class Track {
   final String title;
   final String? artist;
 
-  /// Cover art URL. Falls back to the video thumbnail when null.
+  /// The song's OWN cover, when the source gives one per track. Null for a
+  /// Spotify import (its embed only carries the playlist's cover), so the
+  /// thumbnail then comes from the resolved video — which IS per-song.
   String? artUrl;
+
+  /// The parent playlist's cover, kept as a PLACEHOLDER only. Used while the
+  /// track is still unresolved (no per-song art and no video yet), never over a
+  /// resolved song's own thumbnail — otherwise every imported song wrongly shows
+  /// the playlist image instead of its own art.
+  String? listArt;
 
   /// What to search for when [videoId] is null (artist + title).
   final String? query;
@@ -55,15 +64,20 @@ class Track {
   String get searchQuery =>
       query ?? [artist, title].where((s) => s != null && s.isNotEmpty).join(' ');
 
+  /// Per-song art first (its own cover, else the resolved video's thumbnail);
+  /// the playlist cover is only a placeholder while the track is unresolved.
   String get thumbnail =>
       artUrl ??
-      (videoId != null ? 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg' : '');
+      (videoId != null
+          ? 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg'
+          : (listArt ?? ''));
 
   Map<String, dynamic> toJson() => {
         'videoId': videoId,
         'title': title,
         'artist': artist,
         'artUrl': artUrl,
+        if (listArt != null) 'listArt': listArt,
         'query': query,
         'sid': sid,
         'missing': missing,
@@ -76,6 +90,7 @@ class Track {
         title: (j['title'] as String?) ?? 'Unknown',
         artist: j['artist'] as String?,
         artUrl: j['artUrl'] as String?,
+        listArt: j['listArt'] as String?,
         query: j['query'] as String?,
         sid: j['sid'] as String?,
         // Absent on queues saved before this existed; those self-heal when the
