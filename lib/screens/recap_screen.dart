@@ -34,9 +34,11 @@ class _RecapScreenState extends State<RecapScreen> {
         range: InsightsRange.all, now: DateTime.now(), events: events);
     if (!mounted) return;
     setState(() => _data = data);
-    // Play the top songs in the background — the soundtrack to the recap.
+    // Play the top songs in the background — the soundtrack to the recap. Only
+    // when there is a real recap to show; otherwise opening it would hijack
+    // playback for a screen that just says "keep listening".
     final top = data.plays?.topSongs ?? const [];
-    if (top.isNotEmpty) {
+    if (data.recapReady && top.isNotEmpty) {
       final tracks = top
           .take(20)
           .map((s) => Track(videoId: s.videoId, title: s.title ?? 'Unknown', artist: s.artist))
@@ -62,7 +64,7 @@ class _RecapScreenState extends State<RecapScreen> {
       body: SafeArea(
         child: d == null
             ? const Center(child: CircularProgressIndicator(color: Gold.c400))
-            : (d.isEmpty
+            : (!d.recapReady
                 ? _empty()
                 : Stack(
                     children: [
@@ -295,7 +297,7 @@ class _RecapScreenState extends State<RecapScreen> {
               const Text('Your recap is warming up',
                   style: TextStyle(color: Cream.c50, fontSize: 20, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
-              Text('Play some songs and come back — your recap builds from what you actually listen to.',
+              Text('Keep listening — your recap unlocks once you have a real top five, built from the songs you actually play.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Cream.c400, fontSize: 14)),
               const SizedBox(height: 20),

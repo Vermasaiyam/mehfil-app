@@ -58,33 +58,37 @@ class _InsightsScreenState extends State<InsightsScreen> {
             children: [
               _rangeChips(),
               const SizedBox(height: 14),
-              GestureDetector(
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const RecapScreen())),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)],
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text('Play your Recap',
-                            style: TextStyle(
-                                color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800)),
+              // Hidden until there is a real top-five to show — a one-song "recap"
+              // reads as broken. Appears on its own once you have listened enough.
+              if (data.recapReady) ...[
+                GestureDetector(
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const RecapScreen())),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)],
                       ),
-                      Icon(Icons.chevron_right_rounded,
-                          color: Colors.white.withValues(alpha: 0.8), size: 22),
-                    ],
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text('Play your Recap',
+                              style: TextStyle(
+                                  color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                        ),
+                        Icon(Icons.chevron_right_rounded,
+                            color: Colors.white.withValues(alpha: 0.8), size: 22),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
+              ],
               if (data.isEmpty)
                 _empty()
               else ...[

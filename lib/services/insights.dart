@@ -154,7 +154,18 @@ class Insights {
 
   bool get isEmpty =>
       allTimeSongs == 0 && recentlyPlayed.isEmpty && likedCount == 0 && (plays?.hasData != true);
+
+  /// Whether there is enough listening to show the Recap. The Recap builds its
+  /// cards from the play log (newer and sparser than the all-time totals), so
+  /// with fewer than [kRecapMinSongs] distinct played songs it reads as broken —
+  /// a one-song "recap". Hidden until then, the way Spotify only offers Wrapped
+  /// once you have listened enough. Matches web's recapReady.
+  bool get recapReady => (plays?.topSongs.length ?? 0) >= kRecapMinSongs;
 }
+
+/// Distinct played songs needed before the Recap is offered. Matches web's
+/// RECAP_MIN_SONGS so the two platforms agree.
+const int kRecapMinSongs = 5;
 
 /// The earliest epoch-ms that still falls inside [range], measured from [now].
 /// Local time, so "today"/"this week" match the listener's own clock.
