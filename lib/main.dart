@@ -72,7 +72,7 @@ final AuthService authService = AuthService();
 final ConnectivityService connectivity = ConnectivityService();
 final NetworkQualityService networkQuality = NetworkQualityService();
 final SyncService syncService =
-    SyncService(authService, statsService, LibraryService(), songsService);
+    SyncService(authService, statsService, LibraryService(), songsService, playLog);
 
 /// Crash reporting is off unless a DSN is passed at build time:
 ///   flutter build apk --dart-define=SENTRY_DSN=https://…
@@ -219,6 +219,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     authService.onBeforeSignOut = () async {
       await syncService.pushEverything(force: true);
       await syncService.pushSongs(force: true);
+      await syncService.pushDeviceStats(force: true);
     };
     authService.onSignedOut = (uid) async {
       await syncService.clearLocalAfterSignOut(uid);

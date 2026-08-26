@@ -6,9 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track.dart';
 import 'auth_service.dart';
+import 'device_id.dart';
 import 'firebase_service.dart';
+import 'insights.dart' show DeviceBaseline, DeviceStatsDoc, mergeDeviceStats;
 import 'library_service.dart';
 import 'own_lists.dart';
+import 'play_log.dart';
 import 'songs_service.dart';
 import 'stats_service.dart';
 
@@ -26,12 +29,13 @@ import 'stats_service.dart';
 /// site). A list pulled from another device arrives track-less and is
 /// re-imported from its source the moment it is opened.
 class SyncService {
-  SyncService(this.auth, this.stats, this.library, this.songs);
+  SyncService(this.auth, this.stats, this.library, this.songs, this.playLog);
 
   final AuthService auth;
   final StatsService stats;
   final LibraryService library;
   final SongsService songs;
+  final PlayLog playLog;
 
   /// Called after a pull rewrites the library, so the UI reloads it.
   void Function()? onLibraryChanged;
@@ -314,6 +318,7 @@ class SyncService {
     if (!FirebaseService.enabled || _uid == null) return -1;
     final wroteLists = await pushEverything(force: true); // 0 when unchanged
     final wroteSongs = await pushSongs(force: true) ? 1 : 0;
+    await pushDeviceStats(force: true);
     await pullEverything();
     await pullSongs();
     return wroteLists + wroteSongs;
@@ -361,8 +366,132 @@ class SyncService {
     ));
   }
 
-  Future<void> _adoptTotals(Stats? remote) async {
-    if (remote != null) await stats.replace(mergeTotals(await stats.read(), remote));
+  /// Totals are NO LONGER folded into local. Local stays this device's own
+  /// count; the account-wide figure is the frozen baseline plus every device's
+  /// slot (see [fetchCombinedInsights]). Folding the account max back into local
+  /// here is exactly what would inflate this device's delta and double-count on
+  /// the next push, so it is deliberately a no-op — left in place so the
+  /// pull/merge/adopt call sites stay untouched.
+  Future<void> _adoptTotals(Stats? remote) async {}
+
+  // ── per-device listening totals + play log (combined across a listener's
+  //    devices; see services/insights mergeDeviceStats for the model) ─────────
+  static String _deviceBaseKey(String uid) => 'mehfil.deviceBase.$uid';
+  static String _deviceStatsPushedKey(String uid) => 'mehfil.deviceStats.pushed.$uid';
+
+  CollectionReference<Map<String, dynamic>> _devices(String uid) =>
+      FirebaseFirestore.instance.collection('users').doc(uid).collection('devices');
+
+  /// This device's own totals at the moment it began per-device counting, frozen
+  /// once. Its delta since (current stats minus this) is what the device adds on
+  /// top of the baseline — so the shared history the baseline already holds is
+  /// never counted twice.
+  Future<({int seconds, int songs})> _readDeviceBase(String uid, Stats now) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_deviceBaseKey(uid));
+    if (raw != null) {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      return (seconds: (j['seconds'] as num?)?.toInt() ?? 0, songs: (j['songs'] as num?)?.toInt() ?? 0);
+    }
+    await prefs.setString(_deviceBaseKey(uid), jsonEncode({'seconds': now.seconds, 'songs': now.songs}));
+    return (seconds: now.seconds, songs: now.songs);
+  }
+
+  /// The account's historical floor, frozen ONCE (guarded on the field being
+  /// absent, so the first device writes it and no other overwrites it). See
+  /// [DeviceBaseline] for why summing device deltas onto it never double-counts.
+  Future<DeviceBaseline> _ensureBaseline(String uid, Stats local) async {
+    final db = FirebaseFirestore.instance;
+    final ref = db.collection('users').doc(uid);
+    final snap = await ref.get();
+    final b = snap.data()?['baseline'];
+    if (b is Map) return DeviceBaseline.fromJson(Map<String, dynamic>.from(b));
+
+    final t = snap.data()?['totals'];
+    final totals = t is Map ? Stats.fromJson(Map<String, dynamic>.from(t)) : const Stats();
+    final since = [local.since, totals.since].where((v) => v > 0).fold<int>(
+        1 << 62, (a, v) => v < a ? v : a);
+    final baseline = DeviceBaseline(
+      seconds: local.seconds > totals.seconds ? local.seconds : totals.seconds,
+      songs: local.songs > totals.songs ? local.songs : totals.songs,
+      days: local.days > totals.days ? local.days : totals.days,
+      since: since == 1 << 62 ? 0 : since,
+      migratedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await ref.set({'baseline': baseline.toJson()}, SetOptions(merge: true));
+    return baseline;
+  }
+
+  String _deviceFingerprint(int dSeconds, int dSongs, List<PlayEvent> events) =>
+      '$dSeconds:$dSongs:${events.length}:${events.isEmpty ? 0 : events.last.ts}';
+
+  /// Send THIS device's listening — its delta since the baseline, plus its
+  /// capped play log — to its own slot. One write, on the same cadence as songs,
+  /// never per play. Skips itself when nothing changed unless forced.
+  Future<bool> pushDeviceStats({bool force = false}) async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return false;
+    try {
+      final s = await stats.read();
+      final base = await _readDeviceBase(uid, s);
+      final events = await playLog.events();
+      final dSeconds = (s.seconds - base.seconds) > 0 ? s.seconds - base.seconds : 0;
+      final dSongs = (s.songs - base.songs) > 0 ? s.songs - base.songs : 0;
+      final print = _deviceFingerprint(dSeconds, dSongs, events);
+      final prefs = await SharedPreferences.getInstance();
+      if (!force && prefs.getString(_deviceStatsPushedKey(uid)) == print) return false;
+
+      await _ensureBaseline(uid, s);
+      await _devices(uid).doc(await DeviceId.get()).set({
+        'dSeconds': dSeconds,
+        'dSongs': dSongs,
+        if (s.since > 0) 'since': s.since,
+        'events': events.map((e) => e.toJson()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      await prefs.setString(_deviceStatsPushedKey(uid), print);
+      return true;
+    } catch (e) {
+      if (kDebugMode) debugPrint("Mehfil: could not send this device's listening: $e");
+      return false;
+    }
+  }
+
+  /// The account's combined listening + unioned play log, across every device.
+  /// Insights and the Recap use this when signed in; a guest, or a read that
+  /// fails offline, returns null and the caller falls back to this device's own.
+  Future<({Stats stats, List<PlayEvent> events})?> fetchCombinedInsights() async {
+    final uid = _uid;
+    if (!FirebaseService.enabled || uid == null) return null;
+    try {
+      final db = FirebaseFirestore.instance;
+      final userSnap = await db.collection('users').doc(uid).get();
+      final devSnap = await _devices(uid).get();
+      final b = userSnap.data()?['baseline'];
+      final DeviceBaseline baseline;
+      if (b is Map) {
+        baseline = DeviceBaseline.fromJson(Map<String, dynamic>.from(b));
+      } else {
+        // No baseline yet (the first push on any device writes it) — fall back to
+        // the account totals so a figure still shows meanwhile.
+        final t = userSnap.data()?['totals'];
+        final totals = t is Map ? Stats.fromJson(Map<String, dynamic>.from(t)) : const Stats();
+        baseline = DeviceBaseline(
+          seconds: totals.seconds,
+          songs: totals.songs,
+          days: totals.days,
+          since: totals.since,
+          migratedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+      }
+      final docs = devSnap.docs
+          .map((d) => DeviceStatsDoc.fromJson(d.data()))
+          .toList();
+      return mergeDeviceStats(baseline, docs);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not read combined insights: $e');
+      return null;
+    }
   }
 
   // ── the merge/pull applications ─────────────────────────────────────────────
@@ -436,6 +565,8 @@ class SyncService {
     // Songs (history + liked) merge on every sign-in and go back up.
     await pullSongs();
     await pushSongs(force: true);
+    // This device's listening slot, so the combined figure includes it at once.
+    await pushDeviceStats(force: true);
     return SyncOutcome(choice, remote.lists.length);
   }
 
@@ -468,6 +599,7 @@ class SyncService {
       if (now.millisecondsSinceEpoch < target || last >= target) return;
       await pushEverything(); // diff-only, throttled — usually a no-op
       await pushSongs(); // one doc, only if changed
+      await pushDeviceStats(); // this device's slot, only if its listening moved
       await pullEverything();
       await pullSongs();
       await prefs.setInt(_dailyKey, now.millisecondsSinceEpoch);

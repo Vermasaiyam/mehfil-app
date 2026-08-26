@@ -101,4 +101,37 @@ void main() {
     expect(r.plays?.hasData ?? false, false);
     expect(r.songsInRange, 1);
   });
+
+  group('mergeDeviceStats (combined multi-device)', () {
+    test('sums device deltas onto the frozen baseline without double-counting', () {
+      final baseline = DeviceBaseline(
+          seconds: 3600, songs: 40, days: 5, since: 900, migratedAt: ago(const Duration(days: 10)));
+      final r = mergeDeviceStats(baseline, [
+        DeviceStatsDoc(dSeconds: 1800, dSongs: 10, since: 900, events: [
+          PlayEvent(ago(const Duration(days: 1)), 'x', null, null),
+        ]),
+        DeviceStatsDoc(dSeconds: 600, dSongs: 4, since: 2000, events: [
+          PlayEvent(ago(const Duration(days: 2)), 'y', null, null),
+          PlayEvent(ago(const Duration(days: 1)), 'z', null, null),
+        ]),
+      ]);
+      expect(r.stats.seconds, 3600 + 1800 + 600);
+      expect(r.stats.songs, 40 + 10 + 4);
+      expect(r.stats.since, 900);
+      // baseline count + distinct post-baseline event days (3 events on 2 days).
+      expect(r.stats.days, 5 + 2);
+      expect(r.events.length, 3);
+    });
+
+    test('ignores negative deltas and empty devices', () {
+      final baseline = DeviceBaseline(
+          seconds: 100, songs: 2, days: 1, since: 0, migratedAt: ago(const Duration(days: 1)));
+      final r = mergeDeviceStats(baseline, const [
+        DeviceStatsDoc(dSeconds: -50, dSongs: -1, since: 0, events: []),
+        DeviceStatsDoc(dSeconds: 0, dSongs: 0, since: 0, events: []),
+      ]);
+      expect(r.stats.seconds, 100); // a glitchy negative never subtracts
+      expect(r.stats.songs, 2);
+    });
+  });
 }

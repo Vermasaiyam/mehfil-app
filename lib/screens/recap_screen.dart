@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../main.dart' show audioHandler, songsService, statsService, playLog;
+import '../main.dart' show audioHandler, songsService, statsService, playLog, syncService;
 import '../models/track.dart';
 import '../services/insights.dart';
 import '../services/stats_service.dart';
@@ -29,8 +29,12 @@ class _RecapScreenState extends State<RecapScreen> {
 
   Future<void> _load() async {
     final songs = await songsService.all();
-    final events = await playLog.events();
-    final data = computeInsights(songs, statsService.stats,
+    // The ACCOUNT view when signed in — every device's listening combined (see
+    // sync_service). Falls back to this device's own when signed out or offline.
+    final combined = await syncService.fetchCombinedInsights();
+    final events = combined?.events ?? await playLog.events();
+    final totals = combined?.stats ?? statsService.stats;
+    final data = computeInsights(songs, totals,
         range: InsightsRange.all, now: DateTime.now(), events: events);
     if (!mounted) return;
     setState(() => _data = data);

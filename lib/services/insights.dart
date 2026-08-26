@@ -167,6 +167,109 @@ class Insights {
 /// RECAP_MIN_SONGS so the two platforms agree.
 const int kRecapMinSongs = 5;
 
+/// The account's historical floor, frozen ONCE — see web lib/insights. The old
+/// `totals` merged by MAX across devices, so every synced device holds roughly
+/// the same inflated number and summing them would multiply it. Freezing that
+/// once and counting only per-device deltas afterwards gives an exact combined
+/// total without double-counting the shared history.
+class DeviceBaseline {
+  const DeviceBaseline({
+    required this.seconds,
+    required this.songs,
+    required this.days,
+    required this.since,
+    required this.migratedAt,
+  });
+  final int seconds;
+  final int songs;
+  final int days;
+  final int since;
+  final int migratedAt;
+
+  factory DeviceBaseline.fromJson(Map<String, dynamic> j) => DeviceBaseline(
+        seconds: (j['seconds'] as num?)?.toInt() ?? 0,
+        songs: (j['songs'] as num?)?.toInt() ?? 0,
+        days: (j['days'] as num?)?.toInt() ?? 0,
+        since: (j['since'] as num?)?.toInt() ?? 0,
+        migratedAt: (j['migratedAt'] as num?)?.toInt() ?? 0,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'seconds': seconds,
+        'songs': songs,
+        'days': days,
+        'since': since,
+        'migratedAt': migratedAt,
+      };
+}
+
+/// One device's slot: its listening since the baseline, plus its capped log.
+class DeviceStatsDoc {
+  const DeviceStatsDoc({
+    required this.dSeconds,
+    required this.dSongs,
+    required this.since,
+    required this.events,
+  });
+  final int dSeconds;
+  final int dSongs;
+  final int since;
+  final List<PlayEvent> events;
+
+  factory DeviceStatsDoc.fromJson(Map<String, dynamic> j) => DeviceStatsDoc(
+        dSeconds: (j['dSeconds'] as num?)?.toInt() ?? 0,
+        dSongs: (j['dSongs'] as num?)?.toInt() ?? 0,
+        since: (j['since'] as num?)?.toInt() ?? 0,
+        events: (j['events'] as List?)
+                ?.whereType<Map>()
+                .map((m) => PlayEvent.fromJson(Map<String, dynamic>.from(m)))
+                .toList() ??
+            const [],
+      );
+}
+
+/// The account's combined totals + unioned play log, across every device — the
+/// twin of web's mergeDeviceStats. Sums device deltas onto the frozen baseline
+/// (never double-counting on re-sync) and concatenates the logs for combined
+/// top songs / hours / streaks. Active days = the pre-baseline count plus the
+/// distinct days seen in events AFTER the baseline (no overlap to double-count).
+({Stats stats, List<PlayEvent> events}) mergeDeviceStats(
+  DeviceBaseline baseline,
+  List<DeviceStatsDoc> docs,
+) {
+  var seconds = baseline.seconds;
+  var songs = baseline.songs;
+  var since = baseline.since > 0 ? baseline.since : 1 << 62;
+  final events = <PlayEvent>[];
+
+  for (final d in docs) {
+    if (d.dSeconds > 0) seconds += d.dSeconds; // a glitchy negative never subtracts
+    if (d.dSongs > 0) songs += d.dSongs;
+    if (d.since > 0 && d.since < since) since = d.since;
+    events.addAll(d.events);
+  }
+
+  final postDays = <int>{};
+  for (final e in events) {
+    if (e.ts > baseline.migratedAt) postDays.add(_dayIndexMs(e.ts));
+  }
+
+  return (
+    stats: Stats(
+      seconds: seconds,
+      songs: songs,
+      days: baseline.days + postDays.length,
+      since: since == 1 << 62 ? 0 : since,
+    ),
+    events: events,
+  );
+}
+
+int _dayIndexMs(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts);
+  return DateTime(d.year, d.month, d.day).millisecondsSinceEpoch ~/ 86400000;
+}
+
 /// The earliest epoch-ms that still falls inside [range], measured from [now].
 /// Local time, so "today"/"this week" match the listener's own clock.
 int rangeStartMs(InsightsRange range, DateTime now) {

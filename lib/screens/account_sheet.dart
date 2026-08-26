@@ -56,11 +56,9 @@ class AccountSheet extends StatelessWidget {
             const SizedBox(height: 18),
 
             // ── your listening ──
-            _StatsCard(
-              songs: stats.songs,
-              time: StatsService.humanTime(stats.seconds),
-              days: stats.days,
-            ),
+            // Combined across your devices when signed in; this device's own
+            // until that lands, and for a guest.
+            _CombinedStatsCard(stats),
             const SizedBox(height: 10),
             InkWell(
               borderRadius: BorderRadius.circular(14),
@@ -169,6 +167,41 @@ class AccountSheet extends StatelessWidget {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => sheet,
+    );
+  }
+}
+
+/// Shows the account-wide listening (every device summed) when signed in,
+/// falling back to this device's own figures. Fetches once — a cross-device
+/// total does not need per-frame freshness, and this keeps reads negligible.
+class _CombinedStatsCard extends StatefulWidget {
+  const _CombinedStatsCard(this.local);
+  final Stats local;
+
+  @override
+  State<_CombinedStatsCard> createState() => _CombinedStatsCardState();
+}
+
+class _CombinedStatsCardState extends State<_CombinedStatsCard> {
+  Stats? _combined;
+
+  @override
+  void initState() {
+    super.initState();
+    if (syncService.auth.user != null) {
+      syncService.fetchCombinedInsights().then((c) {
+        if (mounted && c != null) setState(() => _combined = c.stats);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _combined ?? widget.local;
+    return _StatsCard(
+      songs: s.songs,
+      time: StatsService.humanTime(s.seconds),
+      days: s.days,
     );
   }
 }

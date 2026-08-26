@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../main.dart' show songsService, playLog;
+import '../main.dart' show songsService, playLog, statsService, syncService;
 import '../services/insights.dart';
 import '../services/play_log.dart';
 import '../services/songs_service.dart';
@@ -20,7 +20,7 @@ class InsightsScreen extends StatefulWidget {
 
 class _InsightsScreenState extends State<InsightsScreen> {
   InsightsRange _range = InsightsRange.all;
-  late Future<(List<SongEntry>, List<PlayEvent>)> _data;
+  late Future<(List<SongEntry>, List<PlayEvent>, Stats)> _data;
 
   @override
   void initState() {
@@ -28,10 +28,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
     _data = _load();
   }
 
-  Future<(List<SongEntry>, List<PlayEvent>)> _load() async {
+  Future<(List<SongEntry>, List<PlayEvent>, Stats)> _load() async {
     final songs = await songsService.all();
-    final events = await playLog.events();
-    return (songs, events);
+    // Signed in: the ACCOUNT view — every device's listening summed and their
+    // play logs unioned. Falls back to this device's own when signed out or the
+    // read fails, so the screen is never blank.
+    final combined = await syncService.fetchCombinedInsights();
+    final events = combined?.events ?? await playLog.events();
+    final totals = combined?.stats ?? await statsService.read();
+    return (songs, events, totals);
   }
 
   static String _thumb(SongEntry s) =>
@@ -39,18 +44,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final stats = context.watch<StatsService>().stats;
+    // The combined account totals (from the future) when available; this
+    // device's live figures until they land, and for a guest.
+    final watchedStats = context.watch<StatsService>().stats;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Insights'),
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-      body: FutureBuilder<(List<SongEntry>, List<PlayEvent>)>(
+      body: FutureBuilder<(List<SongEntry>, List<PlayEvent>, Stats)>(
         future: _data,
         builder: (context, snap) {
           final songs = snap.data?.$1 ?? const <SongEntry>[];
           final events = snap.data?.$2 ?? const <PlayEvent>[];
+          final stats = snap.data?.$3 ?? watchedStats;
           final data = computeInsights(songs, stats,
               range: _range, now: DateTime.now(), events: events);
           return ListView(
