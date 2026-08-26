@@ -253,16 +253,30 @@ class SyncService {
   Future<bool> pushSongs({bool force = false}) async {
     final uid = _uid;
     if (!FirebaseService.enabled || uid == null) return false;
-    final all = await songs.all();
-    final print = _songsFingerprint(all);
+    final print = _songsFingerprint(await songs.all());
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getString(_songsKey(uid)) == print) return false; // unchanged
+      // READ-MERGE-WRITE, never a blind overwrite. Another device may have
+      // written a like/unlike we have not pulled yet; writing our local set
+      // straight over the top would resurrect a song it just removed — the
+      // "unliked song comes back after sync" bug. Fold the remote in first (same
+      // rule as pullSongs), so the newest action on either device wins whoever
+      // writes last.
+      final snap = await _songsDoc(uid).get();
+      final raw = snap.data()?['entries'];
+      if (raw is List) {
+        await songs.merge(raw
+            .whereType<Map>()
+            .map((m) => SongEntry.fromJson(Map<String, dynamic>.from(m)))
+            .toList());
+      }
+      final merged = await songs.all();
       await _songsDoc(uid).set({
-        'entries': all.map((e) => e.toJson()).toList(),
+        'entries': merged.map((e) => e.toJson()).toList(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      await prefs.setString(_songsKey(uid), print);
+      await prefs.setString(_songsKey(uid), _songsFingerprint(merged));
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not send songs to account: $e');
