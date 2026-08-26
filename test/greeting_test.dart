@@ -12,6 +12,14 @@ void main() {
     expect(greetingFor(at(2026, 8, 26)).hello, isNot('Happy Janmashtami'));
   });
 
+  test('the corrected 2026/2027 lunar dates hold', () {
+    // Holi is the colour day (Rangwali), not Holika Dahan the night before.
+    expect(greetingFor(at(2026, 3, 4)).hello, 'Happy Holi');
+    expect(greetingFor(at(2026, 3, 3)).hello, isNot('Happy Holi'));
+    expect(greetingFor(at(2027, 9, 4)).hello, 'Happy Ganesh Chaturthi');
+    expect(greetingFor(at(2027, 10, 29)).hello, 'Happy Diwali');
+  });
+
   test('a wildcard festival applies in any year', () {
     expect(greetingFor(at(2026, 12, 25)).hello, 'Merry Christmas');
     expect(greetingFor(at(2031, 12, 25)).hello, 'Merry Christmas');

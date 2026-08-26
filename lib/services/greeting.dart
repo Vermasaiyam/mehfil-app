@@ -34,7 +34,7 @@ const _festivals = <_Festival>[
   _Festival('*', '12-31', 'Happy New Year’s Eve', 'One last playlist before the year turns.'),
   // 2026
   _Festival('2026', '01-14', 'Happy Makar Sankranti', 'Kites up, music louder.'),
-  _Festival('2026', '03-03', 'Happy Holi', 'Colours everywhere. This is the one day the volume knob has no top.'),
+  _Festival('2026', '03-04', 'Happy Holi', 'Colours everywhere. This is the one day the volume knob has no top.'),
   _Festival('2026', '03-20', 'Eid Mubarak', 'Sweetness, family, and something beautiful playing underneath.'),
   _Festival('2026', '09-04', 'Happy Janmashtami', 'A flute somewhere in the mix would not go amiss.'),
   _Festival('2026', '09-14', 'Happy Ganesh Chaturthi', 'Bappa is here. So are the dhols.'),
@@ -44,9 +44,9 @@ const _festivals = <_Festival>[
   _Festival('2027', '01-14', 'Happy Makar Sankranti', 'Kites up, music louder.'),
   _Festival('2027', '03-22', 'Happy Holi', 'Colours everywhere. This is the one day the volume knob has no top.'),
   _Festival('2027', '03-10', 'Eid Mubarak', 'Sweetness, family, and something beautiful playing underneath.'),
-  _Festival('2027', '09-03', 'Happy Ganesh Chaturthi', 'Bappa is here. So are the dhols.'),
+  _Festival('2027', '09-04', 'Happy Ganesh Chaturthi', 'Bappa is here. So are the dhols.'),
   _Festival('2027', '10-09', 'Happy Dussehra', 'Good over evil, with a soundtrack.'),
-  _Festival('2027', '10-28', 'Happy Diwali', 'Lamps lit, house full, playlist on. Mehfil is the word for exactly this.'),
+  _Festival('2027', '10-29', 'Happy Diwali', 'Lamps lit, house full, playlist on. Mehfil is the word for exactly this.'),
 ];
 
 class _Slot {
