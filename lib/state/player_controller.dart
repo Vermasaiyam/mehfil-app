@@ -827,6 +827,10 @@ class PlayerController extends ChangeNotifier {
     if (id == null || id == _lastHistoryId) return;
     _lastHistoryId = id;
     unawaited(songs.record(t!));
+    // A song played on its OWN collects into "Mixes" (web parity). Only a
+    // single-song queue: a real playlist or the On Repeat mix has more tracks,
+    // so their songs are never swept in.
+    if (tracks.length == 1 && _sourceInput != mixesId) unawaited(addToMixes(t));
   }
 
   bool isSongLiked(String? videoId) =>
@@ -980,6 +984,36 @@ class PlayerController extends ChangeNotifier {
     await _loadLibrary();
     _scheduleSync();
     return AddOutcome.added;
+  }
+
+  /// The one auto-collected playlist for lone songs — same id as the website's
+  /// MIXES_ID, so the two share it through sync.
+  static const mixesId = 'mehfil:mixes';
+
+  /// Collect a song played on its OWN (a search, or a link holding one track)
+  /// into "Mixes", rather than letting it become a one-track playlist. Creates
+  /// the list on first use; a duplicate or a full list is a no-op.
+  Future<void> addToMixes(Track track) async {
+    if (track.videoId == null && track.title.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final existing = _saved(mixesId);
+    if (existing != null) {
+      if (ownHas(existing.tracks, track)) return;
+      if (existing.tracks.length >= ownTrackMax) return;
+      final next = [...existing.tracks, Track.fromJson(track.toJson())];
+      await _library.save(existing.copyWith(tracks: next, playedAt: now));
+    } else {
+      await _library.save(SavedList(
+        id: mixesId,
+        title: 'Mixes',
+        source: 'own',
+        tracks: [Track.fromJson(track.toJson())],
+        savedAt: now,
+        playedAt: now,
+      ));
+    }
+    await _loadLibrary();
+    _scheduleSync();
   }
 
   Future<void> removeFromOwnList(String id, Track track) async {

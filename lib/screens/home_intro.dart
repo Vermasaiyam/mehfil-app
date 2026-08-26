@@ -183,7 +183,13 @@ class _SavedPlaylists extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    final lists = c.savedLists;
+    // A one-track "playlist" is a single song that belongs in Mixes, not a
+    // shelf of its own — hide the clutter (including any synced from the older
+    // web behaviour). Mixes always shows; an explicitly pinned single stays.
+    final lists = c.savedLists
+        .where((l) =>
+            l.id == PlayerController.mixesId || l.tracks.length > 1 || l.pinned)
+        .toList();
     if (lists.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 28),
@@ -249,6 +255,9 @@ class _PlaylistCard extends StatelessWidget {
                 index: i,
                 onPlay: () => c.playFromSaved(list, i),
                 onQueue: () => _queued(context, c, songs[i]),
+                // Only a playlist you built (Mixes included) can have songs
+                // removed — a source playlist's songs come from its link.
+                onRemove: list.isOwn ? () => c.removeFromOwnList(list.id, songs[i]) : null,
               ),
             Row(
               children: [
@@ -287,11 +296,13 @@ class _SongRow extends StatelessWidget {
       {required this.track,
       required this.index,
       required this.onPlay,
-      required this.onQueue});
+      required this.onQueue,
+      this.onRemove});
   final Track track;
   final int index;
   final VoidCallback onPlay;
   final VoidCallback onQueue;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +329,13 @@ class _SongRow extends StatelessWidget {
               icon: const Icon(Icons.add_rounded, color: Cream.c400, size: 20),
               onPressed: onQueue,
             ),
+            if (onRemove != null)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Remove from playlist',
+                icon: const Icon(Icons.close_rounded, color: Cream.c600, size: 18),
+                onPressed: onRemove,
+              ),
           ],
         ),
       ),
