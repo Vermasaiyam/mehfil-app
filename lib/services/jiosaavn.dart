@@ -67,30 +67,33 @@ class JioSaavnService {
       if (hit != null) return hit;
     }
 
-    /// LAST RESORT: the title ALONE, no artist at all.
+    /// LAST RESORT: search by TITLE ALONE, but still SCORE with the artist.
     ///
     /// The imported credit is spliced into JioSaavn's search text, and a
     /// verbose or oddly-tagged one ("Rasraj Ji Maharaj, Baljeet Singh Chahal",
     /// "Ravindra Jain") dilutes the query enough to push the real recording out
     /// of the six results the endpoint returns — so a song that IS in the
-    /// catalogue is never seen, and loses background playback for the rest of
-    /// the list. The artist is dropped from SCORING too, not just the query:
-    /// JioSaavn often credits a bhajan/cover to a different name than the import
-    /// carries, and the artist-mismatch penalty would then veto the very track
-    /// this exists to rescue. Correctness is still held by the title-match
-    /// threshold and the duration gate. Only after every artist-query attempt
-    /// missed, so nothing that resolves today pays the extra round trip.
+    /// catalogue is never seen, and loses background playback. The dilution is
+    /// purely a SEARCH-TEXT problem: the catalogue's credit for these tracks
+    /// still matches, so the artist stays in SCORING, where it keeps rejecting
+    /// a cover of an artist the catalogue lacks. Only after every artist-query
+    /// attempt missed, so nothing that resolves today pays the extra round trip.
     if (artist != null && artist.isNotEmpty) {
-      final bare = await _lookup(wantTitle, seconds: seconds, context: title);
+      final bare = await _lookup(wantTitle,
+          artist: artist, seconds: seconds, context: title, searchArtist: '');
       if (bare != null) return bare;
     }
     return null;
   }
 
   Future<String?> _lookup(String wantTitle,
-      {String? artist, int? seconds, String? context}) async {
+      {String? artist, int? seconds, String? context, String? searchArtist}) async {
     try {
-      final q = (artist != null && artist.isNotEmpty) ? '$wantTitle $artist' : wantTitle;
+      // What goes in the SEARCH text, when it must differ from the scoring
+      // artist. Defaults to [artist]; passed '' by the last resort so the
+      // credit still scores the results without narrowing the search.
+      final sa = searchArtist ?? artist;
+      final q = (sa != null && sa.isNotEmpty) ? '$wantTitle $sa' : wantTitle;
       final res = await http
           .get(Uri.parse('$_search${Uri.encodeQueryComponent(q)}'))
           .timeout(const Duration(seconds: 8));
