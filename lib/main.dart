@@ -9,6 +9,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:provider/provider.dart';
 
 import 'nav.dart';
+import 'screens/force_update_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
 import 'screens/player_screen.dart';
@@ -30,6 +31,7 @@ import 'services/play_log.dart';
 import 'services/songs_service.dart';
 import 'services/stats_service.dart';
 import 'services/sync_service.dart';
+import 'services/update_service.dart';
 import 'state/player_controller.dart';
 import 'theme.dart';
 
@@ -62,6 +64,36 @@ void _rateLimitedNote() {
       duration: Duration(seconds: 5)));
 }
 
+/// The dismissible "a new version is available" banner, shown once when an
+/// OPTIONAL update is found (the forced case gets a blocking screen instead).
+void _showUpdateBanner(UpdateService s) {
+  final m = scaffoldMessengerKey.currentState;
+  if (m == null) return;
+  final v = s.info?.versionName ?? '';
+  m.showMaterialBanner(MaterialBanner(
+    backgroundColor: AppInk.c600,
+    leading: const Icon(Icons.system_update_rounded, color: Gold.c400),
+    content: Text(
+      v.isNotEmpty ? 'Version $v is available.' : 'A new version of Mehfil is available.',
+      style: const TextStyle(color: Cream.c50),
+    ),
+    actions: [
+      TextButton(
+        onPressed: m.hideCurrentMaterialBanner,
+        child: const Text('Later', style: TextStyle(color: Cream.c400)),
+      ),
+      TextButton(
+        onPressed: () {
+          m.hideCurrentMaterialBanner();
+          s.openUpdate();
+        },
+        child: const Text('Update',
+            style: TextStyle(color: Gold.c400, fontWeight: FontWeight.w800)),
+      ),
+    ],
+  ));
+}
+
 
 late final MehfilAudioHandler audioHandler;
 final SettingsService settings = SettingsService();
@@ -73,6 +105,7 @@ final ConnectivityService connectivity = ConnectivityService();
 final NetworkQualityService networkQuality = NetworkQualityService();
 final SyncService syncService =
     SyncService(authService, statsService, LibraryService(), songsService, playLog);
+final UpdateService updateService = UpdateService();
 
 /// Crash reporting is off unless a DSN is passed at build time:
 ///   flutter build apk --dart-define=SENTRY_DSN=https://…
@@ -226,6 +259,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     };
     // A daily reconcile, opportunistically, to keep read/write counts tiny.
     unawaited(syncService.maybeDailySync());
+    // Check for a newer APK on the releases repo. Fails open — a hiccup never
+    // blocks the app — and only surfaces a prompt (or the forced gate) if there
+    // genuinely is a newer/too-old build. See UpdateService.
+    unawaited(updateService.check());
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -296,6 +333,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ChangeNotifierProvider.value(value: connectivity),
         ChangeNotifierProvider.value(value: networkQuality),
         ChangeNotifierProvider.value(value: _jam),
+        ChangeNotifierProvider.value(value: updateService),
       ],
       child: MaterialApp(
         navigatorKey: navigatorKey,
@@ -308,6 +346,17 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         builder: (context, child) {
           final mq = MediaQuery.of(context);
           final set = context.watch<SettingsService>();
+          final update = context.watch<UpdateService>();
+
+          // Too far behind → a blocking gate OVER the whole app, so a very old
+          // build cannot keep running. A merely-available update instead shows a
+          // dismissible banner, once. See UpdateService.
+          if (update.hasOptionalToShow) {
+            update.markOptionalShown();
+            WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdateBanner(update));
+          }
+          final content =
+              update.forced ? ForceUpdateScreen(service: update) : (child ?? const SizedBox.shrink());
 
           // Cap the OS "Font size": a huge one otherwise overflows rows and
           // buttons. Device scale is clamped, then the listener's own
@@ -336,7 +385,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
               child: MediaQuery(
                 data: mq.copyWith(textScaler: TextScaler.linear(finalScale)),
-                child: child ?? const SizedBox.shrink(),
+                child: content,
               ),
             ),
           );

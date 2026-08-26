@@ -165,6 +165,26 @@ jobs:
           cp "$OUT/app-arm64-v8a-release.apk" "mehfil.apk"
           cp "$OUT/app-armeabi-v7a-release.apk" "mehfil-arm32.apk"
 
+          # The in-app update manifest (read by lib/services/update_service.dart
+          # on launch). versionCode is the run number — the exact Android
+          # versionCode this APK was built with — so the app compares it to its
+          # own build number cleanly. minVersionCode forces an update for builds
+          # more than FORCE_GAP behind, so very old installs cannot linger; raise
+          # or lower FORCE_GAP to widen or tighten that window.
+          FORCE_GAP=4
+          BUILD=${{ steps.v.outputs.build }}
+          if [ "$BUILD" -gt "$FORCE_GAP" ]; then MIN=$((BUILD - FORCE_GAP)); else MIN=1; fi
+          cat > latest.json <<JSON
+          {
+            "versionName": "${{ steps.v.outputs.name }}",
+            "versionCode": ${{ steps.v.outputs.build }},
+            "minVersionCode": $MIN,
+            "apkUrl": "https://github.com/${{ github.repository_owner }}/mehfil-releases/releases/latest/download/mehfil.apk",
+            "notes": "Update to the latest Mehfil for the newest features and fixes."
+          }
+          JSON
+          echo "Update manifest:"; cat latest.json
+
       - name: Publish to the public releases repo
         # Push the APK to a SEPARATE PUBLIC repo so it is actually downloadable
         # while this repo stays private. Creates the repo the first time, then
@@ -192,11 +212,13 @@ jobs:
           fi
 
           # One rolling release, tag `latest`. Re-upload with --clobber to replace
-          # the previous APK in place; create it if this is the first run.
+          # the previous APK (and update manifest) in place; create it if this is
+          # the first run. latest.json is what the installed app reads to know a
+          # newer/too-old build exists — it must ride on this same rolling release.
           if gh release view latest --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            gh release upload latest mehfil.apk mehfil-arm32.apk --repo "$RELEASES_REPO" --clobber
+            gh release upload latest mehfil.apk mehfil-arm32.apk latest.json --repo "$RELEASES_REPO" --clobber
           else
-            gh release create latest mehfil.apk mehfil-arm32.apk --repo "$RELEASES_REPO" --latest \
+            gh release create latest mehfil.apk mehfil-arm32.apk latest.json --repo "$RELEASES_REPO" --latest \
               --title "Mehfil (latest)" \
               --notes "The latest Mehfil Android build. Most phones: download mehfil.apk. Very old (32-bit) phones: mehfil-arm32.apk."
           fi
