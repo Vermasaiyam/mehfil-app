@@ -118,6 +118,14 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Android Auto: declares Mehfil as a media app so a car head unit can
+             browse (audio_service's MediaBrowserService above) and play through
+             the MediaSession. Real-car use also needs Play Store delivery +
+             Google's Android Auto review. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
     </application>
     <queries>
         <intent>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Declares Mehfil as an Android Auto MEDIA app: the car may browse the library
+  (audio_service exposes the tree via getChildren/getMediaItem) and play through
+  the MediaSession. Referenced from the manifest's com.google.android.gms.car
+  meta-data. NOTE: appearing on a real head unit still needs Play Store delivery
+  + Google's Android Auto review; this file is the app-side declaration.
+-->
+<automotiveApp>
+    <uses name="media"/>
+</automotiveApp>
