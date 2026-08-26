@@ -80,6 +80,22 @@ class PlayerController extends ChangeNotifier {
   String? _lastLoggedPlay;
   Timer? _saveTimer;
   Timer? _statsTimer;
+
+  /// Coalesces library edits into ONE account push. Liking ten songs or
+  /// renaming three lists in a burst used to fire ten read-merge-writes at
+  /// Firestore; now a short quiet period collapses them into a single push,
+  /// which keeps a busy user well inside the free tier. The change is saved
+  /// LOCALLY first (every mutation does), so a kill before the flush loses
+  /// nothing — it rides up on the next launch/background push.
+  Timer? _syncDebounce;
+
+  /// Push to the account after [_syncQuiet] of no further edits.
+  static const _syncQuiet = Duration(seconds: 8);
+
+  void _scheduleSync() {
+    _syncDebounce?.cancel();
+    _syncDebounce = Timer(_syncQuiet, () => unawaited(sync?.pushEverything()));
+  }
   /// The last meaningful playback signature (playing|state|index) — used to skip
   /// UI repaints on pure position ticks. See the playbackState listener.
   String _lastStateSig = '';
@@ -102,7 +118,12 @@ class PlayerController extends ChangeNotifier {
 
   /// Push what's on this device up to the account (throttled inside). Called on
   /// the app going to background — the one write per session, like the website.
-  Future<void> pushToAccount() async => sync?.pushEverything();
+  /// Flushes any pending debounced edit immediately, so nothing waits behind the
+  /// quiet timer when the app is leaving the foreground.
+  Future<void> pushToAccount() async {
+    _syncDebounce?.cancel();
+    await sync?.pushEverything();
+  }
 
   /// Reload the on-device library + liked cache into the UI — used after a sync
   /// pull rewrites them from the account.
@@ -277,7 +298,7 @@ class PlayerController extends ChangeNotifier {
         .toList();
     await _library.save(entry.copyWith(tracks: next));
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   /// Turns any input (import link / YouTube playlist / video / plain search)
@@ -814,7 +835,7 @@ class PlayerController extends ChangeNotifier {
       plays: (existing?.plays ?? 0) + 1,
     ));
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   bool get canSave => tracks.isNotEmpty && _sourceInput != null;
@@ -847,7 +868,7 @@ class PlayerController extends ChangeNotifier {
       ));
     }
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   // ── playlists the listener builds ─────────────────────────────────────────
@@ -875,7 +896,7 @@ class PlayerController extends ChangeNotifier {
       source: 'own',
     ));
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
     return id;
   }
 
@@ -890,7 +911,7 @@ class PlayerController extends ChangeNotifier {
     final next = [...entry.tracks, Track.fromJson(track.toJson())];
     await _library.save(entry.copyWith(tracks: next));
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
     return AddOutcome.added;
   }
 
@@ -900,13 +921,13 @@ class PlayerController extends ChangeNotifier {
     final next = entry.tracks.where((t) => !sameSong(t, track)).toList();
     await _library.save(entry.copyWith(tracks: next));
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   Future<void> renameSaved(String id, String name) async {
     await _library.rename(id, name);
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   Future<void> togglePin(String id) async {
@@ -919,13 +940,13 @@ class PlayerController extends ChangeNotifier {
     }
     await _library.setPinned(id, !(e?.pinned ?? false));
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   Future<void> removeSaved(String id) async {
     await _library.remove(id);
     await _loadLibrary();
-    unawaited(sync?.pushEverything());
+    _scheduleSync();
   }
 
   // ── sharing ──────────────────────────────────────────────────────────────
@@ -1149,6 +1170,7 @@ class PlayerController extends ChangeNotifier {
   void dispose() {
     _saveTimer?.cancel();
     _statsTimer?.cancel();
+    _syncDebounce?.cancel();
     _resolver.dispose();
     super.dispose();
   }
