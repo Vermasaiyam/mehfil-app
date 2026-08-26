@@ -64,6 +64,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Cache ~/.gradle (caches + wrapper) keyed on the Gradle/lock files.
+          # This is the big one: without it every run re-downloads the Android
+          # Gradle Plugin and all Android dependencies and rebuilds from cold,
+          # which is why build time climbed from ~7m to ~17m as the app grew.
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
