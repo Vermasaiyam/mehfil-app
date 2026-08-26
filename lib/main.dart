@@ -15,6 +15,7 @@ import 'screens/player_screen.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/network_quality.dart';
 import 'services/deep_link_service.dart';
 import 'services/voice_intent_service.dart';
 import 'services/jam.dart';
@@ -69,6 +70,7 @@ final SongsService songsService = SongsService();
 final PlayLog playLog = PlayLog();
 final AuthService authService = AuthService();
 final ConnectivityService connectivity = ConnectivityService();
+final NetworkQualityService networkQuality = NetworkQualityService();
 final SyncService syncService =
     SyncService(authService, statsService, LibraryService(), songsService);
 
@@ -140,6 +142,11 @@ Future<void> main() async {
 
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;
+    // Network-quality layer: offline from connectivity, "slow" from buffering —
+    // both passive, no extra requests. Kept separate from the player state.
+    networkQuality.setOnline(connectivity.online);
+    connectivity.addListener(() => networkQuality.setOnline(connectivity.online));
+    audioHandler.onBuffering = networkQuality.reportBuffering;
     audioHandler.onOfflineMiss = _offlineMissNote;
     audioHandler.onRateLimited = _rateLimitedNote;
 
@@ -286,6 +293,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ChangeNotifierProvider.value(value: statsService),
         ChangeNotifierProvider.value(value: authService),
         ChangeNotifierProvider.value(value: connectivity),
+        ChangeNotifierProvider.value(value: networkQuality),
         ChangeNotifierProvider.value(value: _jam),
       ],
       child: MaterialApp(

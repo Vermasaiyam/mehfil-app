@@ -48,6 +48,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _player.processingStateStream.listen((state) {
       mlog('player', 'processingState=${state.name} playing=${_player.playing} '
           'pos=${_player.position.inMilliseconds}ms dur=${_player.duration?.inMilliseconds}ms');
+      // Network-quality signal: time each buffering episode. Passive — just_audio
+      // reports this anyway, so it costs nothing.
+      if (state == ProcessingState.buffering) {
+        _bufferStartMs ??= DateTime.now().millisecondsSinceEpoch;
+      } else if (_bufferStartMs != null) {
+        final ms = DateTime.now().millisecondsSinceEpoch - _bufferStartMs!;
+        _bufferStartMs = null;
+        if (ms > 400) onBuffering?.call(Duration(milliseconds: ms)); // ignore blips
+      }
       if (state != ProcessingState.completed) return;
       if (videoMode) return; // Theater's video drives advancement, not audio.
       if (repeat == RepeatMode.one) {
@@ -111,6 +120,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Called when a list plays to its end with repeat off — the controller uses
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
+
+  /// Fires with the length of each playback buffering episode — a passive
+  /// network-quality signal (see NetworkQualityService). Wired in main.
+  void Function(Duration bufferedFor)? onBuffering;
+  int? _bufferStartMs;
 
   // ── Voice assistants ───────────────────────────────────────────────────────
   // Google Assistant, Bixby, Android Auto and any car/watch head unit never
