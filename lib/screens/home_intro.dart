@@ -266,7 +266,8 @@ class _PlaylistCard extends StatelessWidget {
                 // removed — a source playlist's songs come from its link.
                 onRemove: list.isOwn ? () => c.removeFromOwnList(list.id, songs[i]) : null,
               ),
-            Row(
+            Wrap(
+              spacing: 4,
               children: [
                 TextButton.icon(
                   onPressed: () => c.shareList(list),
@@ -275,12 +276,13 @@ class _PlaylistCard extends StatelessWidget {
                   label: Text('Share',
                       style: TextStyle(color: Gold.c400, fontSize: 12.5)),
                 ),
+                if (songs.isNotEmpty) _OfflineButton(list: list, songs: songs),
                 if (songs.isNotEmpty)
                   TextButton.icon(
                     onPressed: () => downloadFlow(context, songs),
-                    icon: const Icon(Icons.download_rounded,
+                    icon: const Icon(Icons.save_alt_rounded,
                         color: Gold.c400, size: 16),
-                    label: Text('Download',
+                    label: Text('Export',
                         style: TextStyle(color: Gold.c400, fontSize: 12.5)),
                   ),
               ],
@@ -295,6 +297,70 @@ class _PlaylistCard extends StatelessWidget {
     c.addTrackToQueue(t);
     ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Added to the queue')));
+  }
+}
+
+/// The manual "Save offline" control on a playlist: download every song into
+/// the pinned cache so the list plays with no network, in order. Three states —
+/// save / saving (live count) / downloaded (tap to remove). Separate from the
+/// automatic auto-cache (which keeps only what you've streamed) and from Export
+/// (which hands the files to the OS share sheet).
+class _OfflineButton extends StatelessWidget {
+  const _OfflineButton({required this.list, required this.songs});
+  final SavedList list;
+  final List<Track> songs;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final mgr = c.downloads;
+    final saving = mgr != null && mgr.forOffline && mgr.listId == list.id && mgr.active;
+
+    if (saving) {
+      return AnimatedBuilder(
+        animation: mgr,
+        builder: (_, __) => TextButton.icon(
+          onPressed: null,
+          icon: const SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+          label: Text('Saving ${mgr.doneCount}/${mgr.items.length}',
+              style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+        ),
+      );
+    }
+    if (c.isListDownloaded(list.id)) {
+      return TextButton.icon(
+        onPressed: () async {
+          await c.removeListDownload(list.id, songs);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Removed from downloads')));
+          }
+        },
+        icon: const Icon(Icons.download_done_rounded,
+            color: Color(0xFF34D399), size: 16),
+        label: const Text('Downloaded',
+            style: TextStyle(color: Color(0xFF34D399), fontSize: 12.5)),
+      );
+    }
+    return TextButton.icon(
+      onPressed: () {
+        if (!c.online) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text("You're offline — connect to download.")));
+          return;
+        }
+        c.downloadListOffline(list.id, songs);
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Downloading for offline…')));
+      },
+      icon: const Icon(Icons.download_for_offline_outlined,
+          color: Gold.c400, size: 16),
+      label: Text('Save offline',
+          style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+    );
   }
 }
 

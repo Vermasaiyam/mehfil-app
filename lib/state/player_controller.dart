@@ -6,6 +6,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../config.dart';
@@ -802,6 +803,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> _bootstrap() async {
     await _loadLibrary();
     await _loadLikedCache();
+    unawaited(_loadOfflineLists()); // which playlists are downloaded (badges)
     unawaited(warmRecommendations()); // cross-device On Repeat; fire-and-forget
     await _restoreSession();
     if (handler.tracks.isNotEmpty) return; // a session was restored
@@ -1196,16 +1198,32 @@ class PlayerController extends ChangeNotifier {
           mgr.notify();
           continue;
         }
-        final file =
-            File('${dir.path}/${_safeName(it.track.title)}.${mgr.video ? 'mp4' : 'm4a'}');
+        // Offline downloads land in the audio cache (keyed by videoId, no
+        // extension) so playback reads them with no network; export downloads
+        // go to a temp file the share sheet hands out.
+        final file = mgr.forOffline
+            ? await handler.audioCache.fileFor(id)
+            : File('${dir.path}/${_safeName(it.track.title)}.${mgr.video ? 'mp4' : 'm4a'}');
+        // Already downloaded (in another list, or a re-run)? Skip the fetch.
+        if (mgr.forOffline && await handler.audioCache.isCached(id) && await file.exists()) {
+          await handler.audioCache.pin(id);
+          it.status = DlStatus.done;
+          it.path = file.path;
+          mgr.notify();
+          continue;
+        }
         final ok = await _resolver.downloadTo(id, file,
-            video: mgr.video,
+            video: mgr.forOffline ? false : mgr.video,
             cancelled: () => it.cancel || mgr.cancelledAll,
             onProgress: (p) {
               it.progress = p;
               mgr.notify();
             });
         if (ok) {
+          if (mgr.forOffline) {
+            await handler.audioCache.markCached(id);
+            await handler.audioCache.pin(id);
+          }
           it.status = DlStatus.done;
           it.path = file.path;
         } else {
@@ -1214,9 +1232,69 @@ class PlayerController extends ChangeNotifier {
         mgr.notify();
       }
     } finally {
+      // A list is "downloaded" once all its songs are cached offline. Record it
+      // only when the run genuinely completed the set, so a cancelled/partial
+      // run doesn't flip the badge on.
+      if (mgr.forOffline && mgr.listId != null) {
+        if (mgr.items.isNotEmpty && mgr.items.every((i) => i.status == DlStatus.done)) {
+          _offlineListIds.add(mgr.listId!);
+          await _persistOfflineLists();
+        }
+      }
       downloads = null;
       notifyListeners();
     }
+  }
+
+  // ── offline downloads (Spotify-style, manual, alongside the auto-cache) ──────
+  /// Saved lists the listener has downloaded for offline, persisted so the badge
+  /// survives a restart. The songs themselves are pinned in the audio cache.
+  final Set<String> _offlineListIds = {};
+  bool isListDownloaded(String id) => _offlineListIds.contains(id);
+
+  Future<void> _loadOfflineLists() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _offlineListIds
+        ..clear()
+        ..addAll(prefs.getStringList('mehfil.offline.lists') ?? const []);
+    } catch (_) {/* none yet */}
+  }
+
+  Future<void> _persistOfflineLists() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('mehfil.offline.lists', _offlineListIds.toList());
+    } catch (_) {/* ignore */}
+  }
+
+  /// Take a saved list offline: download every song into the pinned cache, in
+  /// order, reusing the same background run + progress UI as an export download.
+  /// Returns the manager so the caller can show its live list.
+  DownloadManager downloadListOffline(String listId, List<Track> tracks) {
+    final mgr = DownloadManager(tracks, video: false, forOffline: true, listId: listId);
+    unawaited(runDownloads(mgr));
+    return mgr;
+  }
+
+  /// Remove a downloaded list: unpin and delete its songs' cached files (unless
+  /// another downloaded list still needs them), and clear the badge.
+  Future<void> removeListDownload(String listId, List<Track> tracks) async {
+    _offlineListIds.remove(listId);
+    await _persistOfflineLists();
+    // A song only truly leaves the cache if no OTHER downloaded list holds it.
+    final keep = <String>{};
+    for (final l in savedLists) {
+      if (!_offlineListIds.contains(l.id)) continue;
+      for (final t in l.tracks) {
+        if (t.videoId != null) keep.add(t.videoId!);
+      }
+    }
+    for (final t in tracks) {
+      final id = t.videoId;
+      if (id != null && !keep.contains(id)) await handler.audioCache.remove(id);
+    }
+    notifyListeners();
   }
 
   static String _safeName(String s) {
@@ -1345,10 +1423,18 @@ class DlItem {
 /// A background download run the UI can watch and control. Held on the
 /// controller so its sheet can be reopened and it survives the sheet closing.
 class DownloadManager extends ChangeNotifier {
-  DownloadManager(List<Track> tracks, {required this.video})
+  DownloadManager(List<Track> tracks,
+      {required this.video, this.forOffline = false, this.listId})
       : items = tracks.map(DlItem.new).toList();
   final List<DlItem> items;
   final bool video;
+
+  /// Download INTO the offline cache (pinned), not to a temp file for export.
+  /// The finished songs then play with no network, in their playlist's order.
+  final bool forOffline;
+
+  /// The saved list being taken offline, marked downloaded once songs land.
+  final String? listId;
   bool _cancelAll = false;
   /// Set once the finished files have been handed to the share sheet, so the
   /// sheet's Save button and the flow's completion don't share them twice.

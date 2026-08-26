@@ -11,10 +11,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// finished downloading (so we only promise offline playback for complete ones).
 class AudioCache {
   static const _idsKey = 'mehfil.audioCache.ids';
+  static const _pinnedKey = 'mehfil.audioCache.pinned';
   static const _maxFiles = 300; // a generous ceiling; oldest evicted
 
   Directory? _dir;
   Set<String> _ids = {};
+  // Songs the listener chose to keep offline (a downloaded playlist). Pinned
+  // files are never evicted by the LRU ceiling and survive a cache clear — the
+  // auto-cache is disposable, a download is not.
+  Set<String> _pinned = {};
   bool _loaded = false;
 
   Future<Directory> _cacheDir() async {
@@ -31,9 +36,47 @@ class AudioCache {
     try {
       final prefs = await SharedPreferences.getInstance();
       _ids = (prefs.getStringList(_idsKey) ?? const []).toSet();
+      _pinned = (prefs.getStringList(_pinnedKey) ?? const []).toSet();
     } catch (_) {
       _ids = {};
+      _pinned = {};
     }
+  }
+
+  /// Keep this song offline permanently (a downloaded playlist). Idempotent.
+  Future<void> pin(String videoId) async {
+    await _ensure();
+    if (_pinned.add(videoId)) await _persistPinned();
+  }
+
+  /// Drop a song from the offline set — it becomes ordinary auto-cache again,
+  /// free to be evicted or cleared. Does NOT delete the file here.
+  Future<void> unpin(String videoId) async {
+    await _ensure();
+    if (_pinned.remove(videoId)) await _persistPinned();
+  }
+
+  bool isPinnedSync(String videoId) => _pinned.contains(videoId);
+
+  /// Delete a song's cached bytes and forget it — used when a download is
+  /// removed. Best-effort; a missing file is fine.
+  Future<void> remove(String videoId) async {
+    await _ensure();
+    _pinned.remove(videoId);
+    _ids.remove(videoId);
+    try {
+      final f = await fileFor(videoId);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+    await _persist();
+    await _persistPinned();
+  }
+
+  Future<void> _persistPinned() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_pinnedKey, _pinned.toList());
+    } catch (_) {/* ignore */}
   }
 
   /// The file a video's audio is (or will be) cached in. Video ids are already
@@ -68,18 +111,30 @@ class AudioCache {
     } catch (_) {/* ignore */}
   }
 
+  /// Which ids to evict: the oldest non-pinned files past the ceiling. Pinned
+  /// downloads are exempt — never counted toward the ceiling, never dropped.
+  /// Pure and deterministic, so the policy is testable without a filesystem.
+  @visibleForTesting
+  static List<String> evictionTargets(
+      List<String> idsOldestFirst, Set<String> pinned, int max) {
+    final evictable = idsOldestFirst.where((id) => !pinned.contains(id)).toList();
+    final over = evictable.length - max;
+    return over <= 0 ? const [] : evictable.take(over).toList();
+  }
+
   /// Keep the cache bounded: drop the oldest files past the ceiling.
   Future<void> _evictIfNeeded() async {
     try {
       final dir = await _cacheDir();
-      final files = dir
-          .listSync()
-          .whereType<File>()
-          .toList()
+      final files = dir.listSync().whereType<File>().toList()
         ..sort((a, b) => a.statSync().modified.compareTo(b.statSync().modified));
-      if (files.length <= _maxFiles) return;
-      for (final f in files.take(files.length - _maxFiles)) {
+      final targets =
+          evictionTargets(files.map((f) => f.uri.pathSegments.last).toList(), _pinned, _maxFiles)
+              .toSet();
+      if (targets.isEmpty) return;
+      for (final f in files) {
         final id = f.uri.pathSegments.last;
+        if (!targets.contains(id)) continue;
         _ids.remove(id);
         try {
           await f.delete();
@@ -103,18 +158,22 @@ class AudioCache {
     }
   }
 
+  /// Clear the disposable auto-cache. Downloaded (pinned) songs are KEPT — the
+  /// listener chose those for offline, and a cache clear should not silently
+  /// take them away.
   Future<void> clear() async {
     await _ensure();
     try {
       final dir = await _cacheDir();
       for (final f in dir.listSync().whereType<File>()) {
+        if (_pinned.contains(f.uri.pathSegments.last)) continue;
         try {
           await f.delete();
         } catch (_) {}
       }
     } catch (_) {}
-    _ids = {};
+    _ids = _ids.intersection(_pinned); // keep downloads' ids, drop the rest
     await _persist();
-    if (kDebugMode) debugPrint('Mehfil: audio cache cleared');
+    if (kDebugMode) debugPrint('Mehfil: audio cache cleared (downloads kept)');
   }
 }
