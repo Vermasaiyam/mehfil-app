@@ -76,6 +76,11 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="mehfilmusic.vercel.app"/>
+                <!-- Second domain: the same Next.js app is served here too, so it
+                     serves the same /.well-known/assetlinks.json and the http-link
+                     handler is host-agnostic — only this manifest entry was missing
+                     to make Android open mehfil-mu.vercel.app links in the app. -->
+                <data android:scheme="https" android:host="mehfil-mu.vercel.app"/>
             </intent-filter>
         </activity>
 
