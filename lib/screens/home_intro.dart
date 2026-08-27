@@ -279,7 +279,12 @@ class _PlaylistCard extends StatelessWidget {
           onExpansionChanged: (open) {
             if (open && songs.isEmpty) c.ensureListTracks(list);
           },
-          leading: _Thumb(url: list.artUrl),
+          // The list's own cover, or its first song's when it has none (a mix
+          // or a synced list often arrives without one).
+          leading: _Thumb(
+              url: (list.artUrl != null && list.artUrl!.isNotEmpty)
+                  ? list.artUrl
+                  : (songs.isNotEmpty ? songs.first.thumbnail : null)),
           title: Text(list.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -474,6 +479,33 @@ class _SongRow extends StatelessWidget {
                   : Text('${index + 1}',
                       style: TextStyle(color: Cream.c600, fontSize: 12)),
             ),
+            const SizedBox(width: 8),
+            // Per-song cover — small and disk-cached, capped in memory so a long
+            // list stays light on low-end devices.
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: track.thumbnail.isEmpty
+                    ? Container(
+                        color: AppInk.c600,
+                        child: const Icon(Icons.music_note_rounded,
+                            color: Cream.c600, size: 16))
+                    : CachedNetworkImage(
+                        imageUrl: track.thumbnail,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 96,
+                        fadeInDuration: Duration.zero,
+                        placeholder: (_, __) => Container(color: AppInk.c600),
+                        errorWidget: (_, __, ___) => Container(
+                            color: AppInk.c600,
+                            child: const Icon(Icons.music_note_rounded,
+                                color: Cream.c600, size: 16)),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(track.title,
                   maxLines: 1,
