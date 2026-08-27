@@ -448,11 +448,36 @@ class JioSaavnService {
   /// touching a real short title.
   @visibleForTesting
   String cleanTitle(String title) {
+    final segments = <String>[];
     for (final segment in title.split(RegExp(r'[|(\[]'))) {
       final s = _strip(segment);
-      if (s.length >= 4) return s;
+      if (s.length >= 4) segments.add(s);
     }
+    // Some uploads LEAD with a descriptor — "90s Romantic Song | Madhosh Dil Ki
+    // Dhadkan | …". The first segment then names no song, and searching it
+    // picked a random compilation. Prefer the first segment that still has real
+    // words once the generic ones are removed; fall back to the first when every
+    // segment reads generic. Mirrors web lib/saavnMatch.ts clean().
+    for (final s in segments) {
+      if (!_isGeneric(s)) return s;
+    }
+    if (segments.isNotEmpty) return segments.first;
     final whole = _strip(title);
     return whole.isEmpty ? title.trim() : whole;
   }
+
+  /// A segment with no actual song words left once generic ones are removed
+  /// ("90s Romantic Song", "Superhit Bollywood Songs") — a descriptor, not a
+  /// title. Deliberately conservative (best/old/love/classic are NOT generic).
+  static final _generic = RegExp(
+      r'\b(full|video|songs?|audio|lyrical|lyrics?|official|music|hd|4k|remaster(?:ed)?|hits?|superhits?|blockbuster|evergreen|jukebox|collection|nonstop|non stop|romantic|romance|melody|melodies|bollywood|hindi|90s|80s|70s|60s|title|track|dance|item)\b',
+      caseSensitive: false);
+
+  bool _isGeneric(String segment) =>
+      _norm(segment)
+          .replaceAll(_generic, ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim()
+          .length <
+      3;
 }

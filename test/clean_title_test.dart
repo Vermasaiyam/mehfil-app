@@ -28,6 +28,19 @@ void main() {
     expect(saavn.cleanTitle('Tum Hi Ho [Lyrical Video] Aashiqui 2'), 'Tum Hi Ho');
   });
 
+  test('a descriptor-first title skips to the real song, not a compilation', () {
+    // Kept in step with the website's lib/saavn.test.mts.
+    expect(
+        saavn.cleanTitle(
+            '90s Romantic Song | Madhosh Dil Ki Dhadkan | Lata Mangeshkar | Salman Khan'),
+        'Madhosh Dil Ki Dhadkan');
+    expect(saavn.cleanTitle('Superhit Bollywood Song | Chaudhary | Amit Trivedi'),
+        'Chaudhary');
+    // A real song word inside a partly-generic segment is kept, not skipped.
+    expect(saavn.cleanTitle('Ram Jaane Title Track | Udit Narayan, Alka Yagnik'),
+        'Ram Jaane Title Track');
+  });
+
   test('a Short is recognised and never searched for', () {
     // Kept in step with the website's lib/saavn.test.mts.
     expect(JioSaavnService.isShort('Cute dog dancing #shorts'), isTrue);
