@@ -45,7 +45,11 @@ class _DownloadsCardState extends State<DownloadsCard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
+            Padding(
+              // A little breathing room top and bottom so the header isn't
+              // cramped against the card edges.
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
               children: [
                 const SizedBox(width: 12),
                 Container(
@@ -93,6 +97,7 @@ class _DownloadsCardState extends State<DownloadsCard> {
                 ),
                 const SizedBox(width: 4),
               ],
+            ),
             ),
             if (_open)
               Padding(
