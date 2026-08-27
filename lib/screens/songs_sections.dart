@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/track.dart';
 import '../services/songs_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -28,8 +29,101 @@ class LikedSongsBody extends StatelessWidget {
             line: 'Tap the heart on a song and it lands here.',
           );
         }
-        return SelectableSongs(songs: liked);
+        List<Track> tracks() => [for (final s in liked) s.toTrack()];
+        return SelectableSongs(
+          songs: liked,
+          header: _LikedHeader(
+            count: liked.length,
+            onPlay: () => c.playLiked(tracks()),
+            onShuffle: () {
+              if (!c.shuffle) c.toggleShuffle();
+              c.playLiked(tracks());
+            },
+          ),
+        );
       },
+    );
+  }
+}
+
+/// The Spotify-style detail header over Liked Songs: a gradient card with a
+/// hearted cover, the title and count, and the big Play / Shuffle buttons.
+class _LikedHeader extends StatelessWidget {
+  const _LikedHeader(
+      {required this.count, required this.onPlay, required this.onShuffle});
+  final int count;
+  final VoidCallback onPlay;
+  final VoidCallback onShuffle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Gold.c400.withValues(alpha: 0.30), AppInk.c800],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Gold.c400, Color(0xFF7A5CFF)],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Liked Songs',
+                        style: TextStyle(
+                            color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
+                    const SizedBox(height: 3),
+                    Text('$count ${count == 1 ? 'song' : 'songs'}',
+                        style: const TextStyle(color: Cream.c400, fontSize: 12.5)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Shuffle',
+                onPressed: onShuffle,
+                icon: const Icon(Icons.shuffle_rounded, color: Cream.c200, size: 24),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: onPlay,
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: const BoxDecoration(color: Gold.c400, shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded, color: AppInk.c900, size: 30),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -80,9 +174,13 @@ String _dayLabel(int ms) {
 /// A song list you can long-press into a multi-select, then download the picks.
 /// Handles History's date headers when [groupByDate] is on.
 class SelectableSongs extends StatefulWidget {
-  const SelectableSongs({super.key, required this.songs, this.groupByDate = false});
+  const SelectableSongs(
+      {super.key, required this.songs, this.groupByDate = false, this.header});
   final List<SongEntry> songs;
   final bool groupByDate;
+
+  /// An optional card that scrolls above the list (Liked Songs' gradient header).
+  final Widget? header;
 
   @override
   State<SelectableSongs> createState() => _SelectableSongsState();
@@ -121,6 +219,7 @@ class _SelectableSongsState extends State<SelectableSongs> {
   @override
   Widget build(BuildContext context) {
     final rows = <Widget>[];
+    if (widget.header != null) rows.add(widget.header!);
     if (widget.groupByDate) {
       String? last;
       for (final s in widget.songs) {

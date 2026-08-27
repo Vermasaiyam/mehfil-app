@@ -809,6 +809,18 @@ class PlayerController extends ChangeNotifier {
   /// card), keeping the whole mix as the queue so it plays on from there.
   Future<void> playRecommendedAt(int index) => playRecommended(startIndex: index);
 
+  /// Play the Liked Songs as their own queue, in the order shown, from
+  /// [startIndex]. Like On Repeat it isn't saved as a list — it's rebuilt from
+  /// whatever the Liked view passes in.
+  Future<void> playLiked(List<Track> tracks, {int startIndex = 0}) async {
+    if (tracks.isEmpty) return;
+    _sourceInput = likedId;
+    _listTitle = 'Liked Songs';
+    await handler.setQueue(tracks,
+        startIndex: startIndex.clamp(0, tracks.length - 1));
+    notifyListeners();
+  }
+
   Future<void> seek(Duration to) => handler.seek(to);
   void moveTrack(int from, int to) {
     handler.moveTrack(from, to);
@@ -1083,6 +1095,7 @@ class PlayerController extends ChangeNotifier {
   /// MIXES_ID, so the two share it through sync.
   static const mixesId = 'mehfil:mixes';
   static const onRepeatId = 'mehfil:on-repeat';
+  static const likedId = 'mehfil:liked';
 
   /// Collect a song played on its OWN (a search, or a link holding one track)
   /// into "Mixes", rather than letting it become a one-track playlist. Creates
