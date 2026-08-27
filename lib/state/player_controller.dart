@@ -939,10 +939,15 @@ class PlayerController extends ChangeNotifier {
     if (id == null || id == _lastHistoryId) return;
     _lastHistoryId = id;
     unawaited(songs.record(t!));
-    // A song played on its OWN collects into "Mixes" (web parity). Only a
-    // single-song queue: a real playlist or the On Repeat mix has more tracks,
-    // so their songs are never swept in.
-    if (tracks.length == 1 && _sourceInput != mixesId) unawaited(addToMixes(t));
+    // A song played on its OWN collects into "Mixes" (web parity) — a search
+    // hit, a single-track link, a lone song tapped. NOT a song that happens to
+    // be the only one in a LIST you played: Liked Songs, Mixes itself, or a
+    // saved playlist with one track. Those set _sourceInput to the list's id, so
+    // playing a 1-song Liked list no longer spawns a Mixes copy of it.
+    final src = _sourceInput;
+    final fromList =
+        src == mixesId || src == likedId || savedLists.any((e) => e.id == src);
+    if (tracks.length == 1 && !fromList) unawaited(addToMixes(t));
   }
 
   bool isSongLiked(String? videoId) =>
