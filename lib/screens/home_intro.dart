@@ -452,32 +452,28 @@ class _PlaylistCard extends StatelessWidget {
             ],
           ),
           children: [
-            // Fixed header (the tile above); only the songs scroll, capped so a
-            // long playlist doesn't push the actions off-screen.
+            // The songs flow inline in the page's own scroll — no inner capped
+            // scroll box. A nested scroller trapped the gesture at its top/bottom
+            // (you couldn't scroll the page past a long open playlist), and it's
+            // how Spotify shows a playlist too: one scroll, the whole list.
             if (songs.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 264),
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < songs.length; i++)
-                        _SongRow(
-                          track: songs[i],
-                          index: i,
-                          active: playingHere && songs[i].videoId == curId,
-                          onPlay: () => c.playFromSaved(live, i),
-                          onQueue: () => _queued(context, c, songs[i]),
-                          // Only a playlist you built (Mixes included) can have
-                          // songs removed — a source list's come from its link.
-                          onRemove: live.isOwn
-                              ? () => c.removeFromOwnList(live.id, songs[i])
-                              : null,
-                        ),
-                    ],
-                  ),
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < songs.length; i++)
+                    _SongRow(
+                      track: songs[i],
+                      index: i,
+                      active: playingHere && songs[i].videoId == curId,
+                      onPlay: () => c.playFromSaved(live, i),
+                      onQueue: () => _queued(context, c, songs[i]),
+                      // Only a playlist you built (Mixes included) can have
+                      // songs removed — a source list's come from its link.
+                      onRemove: live.isOwn
+                          ? () => c.removeFromOwnList(live.id, songs[i])
+                          : null,
+                    ),
+                ],
               )
             else if (c.isHydrating(list.id))
               const Padding(
