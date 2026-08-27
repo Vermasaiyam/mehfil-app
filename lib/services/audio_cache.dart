@@ -181,4 +181,24 @@ class AudioCache {
     await _persist();
     if (kDebugMode) debugPrint('Mehfil: audio cache cleared (downloads kept)');
   }
+
+  /// Wipe EVERYTHING — the auto-cache AND the manual downloads (pinned). Used by
+  /// "clear offline" so nothing is left half-cleared: every cached file is gone,
+  /// both id sets are empty. The caller also clears any list badges.
+  Future<void> clearAll() async {
+    await _ensure();
+    try {
+      final dir = await _cacheDir();
+      for (final f in dir.listSync().whereType<File>()) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+    _ids = {};
+    _pinned = {};
+    await _persist();
+    await _persistPinned(); // else the pinned ids reload on restart
+    if (kDebugMode) debugPrint('Mehfil: audio cache fully cleared (downloads too)');
+  }
 }

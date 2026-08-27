@@ -1637,6 +1637,17 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clear ALL offline data in one go — every downloaded/auto-cached song AND the
+  /// playlist download badges — then notify, so every surface (the Downloads
+  /// card, playlist ticks, the queue, offline-mode gating) updates together and
+  /// nothing is left showing "saved" with no file behind it.
+  Future<void> clearAllOffline() async {
+    await handler.audioCache.clearAll();
+    _offlineListIds.clear();
+    await _persistOfflineLists();
+    notifyListeners();
+  }
+
   static String _safeName(String s) {
     final cleaned = s.replaceAll(RegExp(r'[^\w\s-]'), '').trim();
     final capped = cleaned.length > 60 ? cleaned.substring(0, 60) : cleaned;

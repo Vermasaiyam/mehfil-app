@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../services/settings_service.dart';
+import '../state/player_controller.dart';
 import '../theme.dart';
 
 /// The listener's own controls — currently text size, matching the website's
@@ -107,8 +108,11 @@ class _CacheRowState extends State<_CacheRow> {
         const Spacer(),
         if ((_bytes ?? 0) > 0)
           TextButton(
+            // A FULL clear — downloads and auto-cache both — routed through the
+            // controller so the Downloads card, playlist ticks and offline gating
+            // all update together (not left showing "saved" with no file behind).
             onPressed: () async {
-              await audioHandler.audioCache.clear();
+              await context.read<PlayerController>().clearAllOffline();
               await _refresh();
             },
             child: Text('Clear', style: TextStyle(color: Gold.c400, fontSize: 13)),
