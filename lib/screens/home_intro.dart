@@ -103,7 +103,10 @@ class _RecentTile extends StatelessWidget {
     final url = (list.artUrl != null && list.artUrl!.isNotEmpty)
         ? list.artUrl
         : (list.tracks.isNotEmpty ? list.tracks.first.thumbnail : null);
-    return GestureDetector(
+    return OfflineBlock(
+      blocked: c.offlineRestricted && !c.listPlayableOffline(list),
+      message: 'Only your downloads play offline.',
+      child: GestureDetector(
       // Tap plays it (or toggles the one already running), like the home cards.
       onTap: () => active ? c.toggle() : c.openSaved(list),
       child: Container(
@@ -144,6 +147,7 @@ class _RecentTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }
