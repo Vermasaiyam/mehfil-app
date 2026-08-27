@@ -422,25 +422,35 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    // BLUR ONLY — no ink scrim, and that is the whole fix.
+    // A frosted bar: blur PLUS a soft ink scrim.
     //
-    // The scrim was `AppInk.c900` at 0.6, which is what made these rows read as
-    // black blocks: the page between them is the backdrop, and the bars were
-    // that same backdrop with six-tenths of near-black laid over it. Any
-    // opacity above zero is a visible seam, so matching the page means adding
-    // nothing at all and letting the blur stand alone between the bar and
-    // whatever scrolls under it.
-    //
-    // The blur has to do that hiding on its own now, hence the heavier sigma:
-    // at this radius a line of text passing behind the bar is a smear rather
-    // than words, which is how every frosted bar people already use behaves.
+    // Blur alone (the previous version) did not fully hide fast-scrolling or
+    // over-scrolled content — playlists read as sitting ON TOP of the bar. A
+    // scrim was avoided before because a flat 0.6 near-black over the backdrop
+    // showed as a black band; the fix for THAT is a top-to-bottom GRADIENT
+    // (lighter where it meets the page above, stronger over the incoming
+    // content below), so there is no hard seam but nothing bleeds through
+    // either. Over the already-dark artwork backdrop this reads as a gentle
+    // frost, not a block.
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
         // The blur re-samples what scrolls behind it every frame; a
         // RepaintBoundary caches the bar's own text/icons so they aren't
         // re-rastered along with it.
-        child: RepaintBoundary(child: SizedBox(height: height, child: child)),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                AppInk.c900.withValues(alpha: 0.45),
+                AppInk.c900.withValues(alpha: 0.72),
+              ],
+            ),
+          ),
+          child: RepaintBoundary(child: SizedBox(height: height, child: child)),
+        ),
       ),
     );
   }
