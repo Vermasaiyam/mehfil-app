@@ -14,6 +14,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/now_playing_shelf.dart';
 import '../widgets/offline_dialog.dart';
+import '../widgets/recap_card.dart';
 import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 import 'songs_sections.dart';
@@ -38,6 +39,12 @@ class HomeIntro extends StatelessWidget {
           // your recent playlists, one tap to play. Renders nothing until there
           // are lists to show.
           const _RecentGrid(),
+          // Your Recap (Wrapped), right on Home the way Spotify surfaces it.
+          // Hides itself until there is enough listening.
+          const Padding(
+            padding: EdgeInsets.only(bottom: 4),
+            child: RecapCard(),
+          ),
           const _QuoteLine(),
           // What is running, already open. Renders nothing with an empty
           // queue, which is every visit that is not a browse.

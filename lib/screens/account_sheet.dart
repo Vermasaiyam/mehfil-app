@@ -10,6 +10,7 @@ import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
+import '../widgets/recap_card.dart';
 import 'about_screen.dart';
 import 'auth_sheet.dart';
 import 'feedback_sheet.dart';
@@ -86,6 +87,10 @@ class AccountSheet extends StatelessWidget {
             // Combined across your devices when signed in; this device's own
             // until that lands, and for a guest.
             _CombinedStatsCard(stats),
+            const SizedBox(height: 10),
+            // Your Recap (Wrapped) — one tap from here, not buried under
+            // Insights. Hides itself until there is enough listening.
+            const RecapCard(),
             const SizedBox(height: 10),
             InkWell(
               borderRadius: BorderRadius.circular(14),
