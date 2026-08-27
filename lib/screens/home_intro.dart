@@ -167,7 +167,7 @@ class _GeneratedCover extends StatelessWidget {
               color: Gold.c400.withValues(alpha: 0.85),
               fontSize: 20,
               fontWeight: FontWeight.w700,
-              fontFamily: 'Georgia')),
+              fontFamily: 'Montserrat')),
     );
   }
 }
@@ -621,6 +621,15 @@ class _SongRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // This song's OWN cover only — NOT track.thumbnail, which falls back to the
+    // playlist's collage for an unresolved import, so every row showed the same
+    // playlist picture. Its own art, or its video's; else a neutral placeholder
+    // until it resolves.
+    final art = (track.artUrl != null && track.artUrl!.isNotEmpty)
+        ? track.artUrl!
+        : (track.videoId != null && track.videoId!.isNotEmpty
+            ? 'https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg'
+            : null);
     return InkWell(
       onTap: onPlay,
       child: Container(
@@ -643,13 +652,13 @@ class _SongRow extends StatelessWidget {
               child: SizedBox(
                 width: 36,
                 height: 36,
-                child: track.thumbnail.isEmpty
+                child: art == null
                     ? Container(
                         color: AppInk.c600,
                         child: const Icon(Icons.music_note_rounded,
                             color: Cream.c600, size: 16))
                     : CachedNetworkImage(
-                        imageUrl: track.thumbnail,
+                        imageUrl: art,
                         fit: BoxFit.cover,
                         memCacheWidth: 96,
                         fadeInDuration: Duration.zero,
@@ -887,12 +896,12 @@ class _ClockState extends State<Clock> with WidgetsBindingObserver, ForegroundTi
               TextSpan(
                 text: '$h:$m',
                 style: const TextStyle(
-                    color: Cream.c50, fontSize: 38, fontFamily: 'Georgia', height: 1),
+                    color: Cream.c50, fontSize: 38, fontFamily: 'Montserrat', height: 1),
               ),
               TextSpan(
                 text: ' $ampm',
                 style: TextStyle(
-                    color: Cream.c400, fontSize: 18, fontFamily: 'Georgia', height: 1),
+                    color: Cream.c400, fontSize: 18, fontFamily: 'Montserrat', height: 1),
               ),
             ],
           ),
@@ -951,7 +960,7 @@ class _GreetingLineState extends State<GreetingLine>
       children: [
         Text(_g.hello,
             style: const TextStyle(
-                color: Cream.c50, fontSize: 21, fontFamily: 'Georgia')),
+                color: Cream.c50, fontSize: 21, fontFamily: 'Montserrat')),
         const SizedBox(height: 4),
         Text(_g.line,
             style: const TextStyle(color: Cream.c400, fontSize: 12.5, height: 1.4)),
@@ -1008,7 +1017,7 @@ class _QuoteLineState extends State<_QuoteLine>
                 color: Cream.c200,
                 fontSize: 15,
                 height: q.hi ? 1.8 : 1.5,
-                fontFamily: 'Georgia'),
+                fontFamily: 'Montserrat'),
           ),
           if (q.who != null) ...[
             const SizedBox(height: 6),
