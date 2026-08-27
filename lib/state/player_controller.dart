@@ -948,6 +948,15 @@ class PlayerController extends ChangeNotifier {
     final fromList =
         src == mixesId || src == likedId || savedLists.any((e) => e.id == src);
     if (tracks.length == 1 && !fromList) unawaited(addToMixes(t));
+
+    // Pre-warm the NEXT song while this one plays, so the queue advances without
+    // the resolve lag — its audio is ready by the time it's reached (reused via
+    // each source's memo, exactly like the first-track pre-warm on load). In
+    // shuffle the real next is random, so this is a best-effort guess at index+1.
+    final ci = handler.currentIndex;
+    if (online && ci + 1 < tracks.length) {
+      unawaited(handler.prewarm(tracks[ci + 1]));
+    }
   }
 
   bool isSongLiked(String? videoId) =>
