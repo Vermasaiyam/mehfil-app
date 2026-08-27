@@ -5,19 +5,21 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../main.dart' show audioHandler, songsService, statsService, playLog, syncService;
 import '../models/track.dart';
 import '../services/insights.dart';
 import '../services/stats_service.dart';
+import '../state/player_controller.dart';
 import '../theme.dart';
 
-/// MEHFIL Recap — a Spotify-Wrapped / Apple-Replay-style story of your listening.
-/// Bold cards you TAP through (right = next, left = previous), each on its OWN
-/// muted gradient (deep, not neon), with the content centred so it fills the
-/// screen. Each card plays its own top song and can be shared as an image, the
-/// way Spotify's "Share this story" works. Nothing invented (see insights).
+/// MEHFIL Recap — a Spotify-Wrapped / Apple-Replay story of your listening that
+/// plays itself like an Instagram/Status story: each card fills its own timed
+/// progress bar and switches on its own, or tap right/left to move; the last card
+/// is a summary of everything. Deep muted gradients (not neon), a mute toggle,
+/// each card plays its own top song, and any card can be shared as an image.
 class RecapScreen extends StatefulWidget {
   const RecapScreen({super.key});
 
@@ -32,19 +34,34 @@ class _Slide {
   final Track? song;
 }
 
-class _RecapScreenState extends State<RecapScreen> {
-  final _page = PageController();
+class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStateMixin {
+  static const _slideDuration = Duration(seconds: 6);
+
   int _index = 0;
   Insights? _data;
   List<_Slide> _slides = const [];
   List<GlobalKey> _shareKeys = const [];
   String? _playingId;
   bool _capturing = false; // hides the live-only chrome while shooting the image
+  bool _muted = false;
+  late final AnimationController _progress;
+  PlayerController? _c; // captured so dispose can clean up without a context
 
   @override
   void initState() {
     super.initState();
+    _progress = AnimationController(vsync: this, duration: _slideDuration)
+      ..addStatusListener((s) {
+        // When a card's bar fills, move on by itself — the story behaviour.
+        if (s == AnimationStatus.completed) _next(auto: true);
+      });
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _c = context.read<PlayerController>(); // captured for playback + dispose cleanup
   }
 
   Future<void> _load() async {
@@ -61,14 +78,24 @@ class _RecapScreenState extends State<RecapScreen> {
       _shareKeys = List.generate(_slides.length, (_) => GlobalKey());
     });
     if (data.recapReady && _slides.isNotEmpty) {
+      // Warm every distinct song up front so each slide's soundtrack starts
+      // quickly instead of resolving from scratch when the slide arrives.
+      final warmed = <String>{};
+      for (final s in _slides) {
+        final v = s.song?.videoId;
+        if (v != null && warmed.add(v)) unawaited(audioHandler.prewarm(s.song!));
+      }
       await _playForSlide(0);
+      _progress.forward(from: 0);
     }
   }
 
   @override
   void dispose() {
-    unawaited(audioHandler.stop());
-    _page.dispose();
+    _progress.dispose();
+    // Empty the recap's queue and drop its identity — stop() alone left the lone
+    // track behind, mislabelled with whatever list played before the recap.
+    unawaited(_c?.endRecap() ?? audioHandler.stop());
     super.dispose();
   }
 
@@ -80,32 +107,61 @@ class _RecapScreenState extends State<RecapScreen> {
     if (song == null || song.videoId == null || song.videoId!.isEmpty) return;
     if (song.videoId == _playingId) return;
     _playingId = song.videoId;
-    await audioHandler.setQueue([song], startIndex: 0);
+    // Through the controller, so the recap owns its own queue + list identity
+    // (never corrupting the list that was playing before it).
+    await (_c?.playRecapTrack(song) ?? audioHandler.setQueue([song], startIndex: 0));
+    if (_muted) unawaited(audioHandler.setVolume(0));
+    // Warm the NEXT slide's song while this one plays, so the hop is quick.
+    final next = i + 1 < _slides.length ? _slides[i + 1].song : null;
+    if (next != null) unawaited(audioHandler.prewarm(next));
+  }
+
+  void _goTo(int i) {
+    if (i < 0 || i >= _slides.length) return;
+    setState(() => _index = i);
+    unawaited(_playForSlide(i));
+    _progress.forward(from: 0);
+  }
+
+  /// Next card. Auto (a bar filled) STOPS at the end; a manual tap past the end
+  /// closes the story, the way Instagram does.
+  void _next({required bool auto}) {
+    if (_index >= _slides.length - 1) {
+      if (auto) {
+        _progress.stop();
+      } else {
+        Navigator.of(context).maybePop();
+      }
+      return;
+    }
+    _goTo(_index + 1);
   }
 
   void _tapNav(TapUpDetails d) {
     final w = MediaQuery.of(context).size.width;
-    final target = _index + (d.globalPosition.dx > w / 2 ? 1 : -1);
-    if (target < 0) return;
-    if (target >= _slides.length) {
-      Navigator.of(context).maybePop();
-      return;
+    if (d.globalPosition.dx > w / 2) {
+      _next(auto: false);
+    } else {
+      _goTo(_index - 1);
     }
-    _page.animateToPage(target,
-        duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
   }
 
-  /// Share the current card as an image — Spotify's "Share this story". Hides the
-  /// share button and now-playing line (they don't belong in the picture), shoots
-  /// the card's RepaintBoundary, then restores the chrome and opens the sheet.
+  void _toggleMute() {
+    setState(() => _muted = !_muted);
+    unawaited(audioHandler.setVolume(_muted ? 0 : 1));
+  }
+
+  /// Share the current card as an image — Spotify's "Share this story". The share
+  /// sheet lets the listener pick Instagram Stories, WhatsApp, etc. Pauses the
+  /// story timer, hides the chrome from the picture, shoots the card, restores.
   Future<void> _shareCurrent() async {
     if (_index >= _shareKeys.length) return;
+    _progress.stop();
     setState(() => _capturing = true);
     await WidgetsBinding.instance.endOfFrame;
     String? path;
     try {
-      final ctx = _shareKeys[_index].currentContext;
-      final obj = ctx?.findRenderObject();
+      final obj = _shareKeys[_index].currentContext?.findRenderObject();
       if (obj is RenderRepaintBoundary) {
         final image = await obj.toImage(pixelRatio: 3.0);
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -124,8 +180,9 @@ class _RecapScreenState extends State<RecapScreen> {
           files: [XFile(path)],
           text: 'My Mehfil Recap 🎶',
         ));
-      } catch (_) {/* user dismissed / share failed */}
+      } catch (_) {/* dismissed */}
     }
+    if (mounted) _progress.forward(); // resume where the bar left off
   }
 
   static String _thumb(String? videoId) =>
@@ -146,19 +203,30 @@ class _RecapScreenState extends State<RecapScreen> {
                 ? _empty()
                 : Stack(
                     children: [
-                      PageView(
-                        controller: _page,
-                        onPageChanged: (i) {
-                          setState(() => _index = i);
-                          unawaited(_playForSlide(i));
-                        },
-                        children: [
-                          for (var i = 0; i < _slides.length; i++)
-                            RepaintBoundary(key: _shareKeys[i], child: _slides[i].build()),
-                        ],
+                      // One card at a time, cross-fading + sliding as it changes —
+                      // the story animation. Tap navigation drives it, like IG.
+                      Positioned.fill(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 350),
+                          switchInCurve: Curves.easeOut,
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: anim,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                      begin: const Offset(0.05, 0), end: Offset.zero)
+                                  .animate(anim),
+                              child: child,
+                            ),
+                          ),
+                          child: RepaintBoundary(
+                            key: _shareKeys[_index],
+                            child: KeyedSubtree(
+                              key: ValueKey(_index),
+                              child: _slides[_index].build(),
+                            ),
+                          ),
+                        ),
                       ),
-                      // Tap layer for story navigation (taps only; swipes still
-                      // reach the PageView). Below the top bar and share button.
                       Positioned.fill(
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
@@ -185,7 +253,7 @@ class _RecapScreenState extends State<RecapScreen> {
       if (p != null && p.topArtists.isNotEmpty)
         _Slide(() => _topArtists(p), _artistSong(p) ?? topTrack),
       if (p != null && p.hasData) _Slide(() => _habits(d, p), topTrack),
-      _Slide(() => _finale(d), topTrack),
+      _Slide(() => _summary(d), topTrack),
     ];
   }
 
@@ -203,36 +271,57 @@ class _RecapScreenState extends State<RecapScreen> {
     return Positioned(
       top: 8,
       left: 12,
-      right: 12,
-      child: Row(
+      right: 4,
+      child: Column(
         children: [
-          Expanded(
-            child: Row(
-              children: [
-                for (var i = 0; i < count; i++)
-                  Expanded(
-                    child: Container(
-                      height: 3,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(
-                        color: i <= _index ? Colors.white : Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+          // Segmented progress: filled behind, the current one animating, empty
+          // ahead — exactly a story's bar.
+          Row(
+            children: [
+              for (var i = 0; i < count; i++)
+                Expanded(
+                  child: Container(
+                    height: 3,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: i < _index
+                          ? Container(color: Colors.white)
+                          : i > _index
+                              ? Container(color: Colors.white24)
+                              : AnimatedBuilder(
+                                  animation: _progress,
+                                  builder: (_, __) => LinearProgressIndicator(
+                                    value: _progress.value,
+                                    backgroundColor: Colors.white24,
+                                    valueColor: const AlwaysStoppedAnimation(Colors.white),
+                                  ),
+                                ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          IconButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.close_rounded, color: Colors.white),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                onPressed: _toggleMute,
+                tooltip: _muted ? 'Unmute' : 'Mute',
+                icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    color: Colors.white, size: 22),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  /// The "Share this story" pill, bottom-centre — the same place Spotify puts it.
   Widget _shareBar() {
     return Positioned(
       left: 0,
@@ -273,17 +362,13 @@ class _RecapScreenState extends State<RecapScreen> {
         ),
       );
 
-  /// Every card: focal content vertically CENTRED (so nothing crams at the top
-  /// and leaves the screen empty), a now-playing line and the MEHFIL wordmark at
-  /// the foot. `song` drives the now-playing line. Extra bottom room leaves space
-  /// for the floating Share pill.
   Widget _story({required List<Color> grad, required Widget focal, String? nowPlaying}) {
     return Container(
       width: double.infinity,
       height: double.infinity,
       decoration: _grad(grad),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 72, 28, 96),
+        padding: const EdgeInsets.fromLTRB(28, 76, 28, 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -301,7 +386,8 @@ class _RecapScreenState extends State<RecapScreen> {
             if (nowPlaying != null && !_capturing) ...[
               Row(
                 children: [
-                  const Icon(Icons.graphic_eq_rounded, color: Colors.white70, size: 16),
+                  Icon(_muted ? Icons.volume_off_rounded : Icons.graphic_eq_rounded,
+                      color: Colors.white70, size: 16),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text('Now playing · $nowPlaying',
@@ -322,14 +408,13 @@ class _RecapScreenState extends State<RecapScreen> {
     );
   }
 
-  String? _nowPlayingFor(PlayStat? s) => s?.title;
+  String? _np(PlayStats? p) => (p != null && p.topSongs.isNotEmpty) ? p.topSongs.first.title : null;
 
   // ── cards ────────────────────────────────────────────────────────────────────
   Widget _intro(Insights d) {
-    final top = d.plays?.topSongs;
     return _story(
       grad: const [Color(0xFF3A2352), Color(0xFF0C0A12)],
-      nowPlaying: (top != null && top.isNotEmpty) ? top.first.title : null,
+      nowPlaying: _np(d.plays),
       focal: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -349,16 +434,11 @@ class _RecapScreenState extends State<RecapScreen> {
               '${d.allTimeSongs} songs · ${d.uniqueArtists} artists'
               '${(d.plays?.currentStreak ?? 0) > 0 ? " · 🔥 ${d.plays!.currentStreak}-day streak" : ""}',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 15)),
-          const SizedBox(height: 22),
-          Text('Tap to continue →',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 13)),
         ],
       ),
     );
   }
 
-  /// A HEURISTIC tier from the listener's OWN minutes (not a cross-user rank —
-  /// the app has no global data), grounded by the sub-line. Muted, not neon.
   ({String pct, String tier, List<Color> grad}) _levelOf(int seconds) {
     final min = seconds / 60;
     if (min >= 6000) {
@@ -380,8 +460,7 @@ class _RecapScreenState extends State<RecapScreen> {
     final lvl = _levelOf(d.allTimeSeconds);
     return _story(
       grad: lvl.grad,
-      nowPlaying: _nowPlayingFor(
-          (d.plays?.topSongs.isNotEmpty ?? false) ? d.plays!.topSongs.first : null),
+      nowPlaying: _np(d.plays),
       focal: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -452,7 +531,6 @@ class _RecapScreenState extends State<RecapScreen> {
 
   Widget _topSongs(PlayStats p) {
     return _story(
-      // Apple-Replay muted red.
       grad: const [Color(0xFF8E2438), Color(0xFF1A0A10)],
       nowPlaying: p.topSongs.first.title,
       focal: Column(
@@ -473,7 +551,7 @@ class _RecapScreenState extends State<RecapScreen> {
   Widget _topArtists(PlayStats p) {
     return _story(
       grad: const [Color(0xFF1E4E6E), Color(0xFF0A1016)],
-      nowPlaying: (p.topSongs.isNotEmpty) ? p.topSongs.first.title : null,
+      nowPlaying: _np(p),
       focal: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -515,7 +593,7 @@ class _RecapScreenState extends State<RecapScreen> {
   Widget _habits(Insights d, PlayStats p) {
     return _story(
       grad: const [Color(0xFF1E5E44), Color(0xFF0A1610)],
-      nowPlaying: (p.topSongs.isNotEmpty) ? p.topSongs.first.title : null,
+      nowPlaying: _np(p),
       focal: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -532,42 +610,53 @@ class _RecapScreenState extends State<RecapScreen> {
     );
   }
 
-  Widget _finale(Insights d) {
-    final top = d.plays?.topSongs.isNotEmpty == true ? d.plays!.topSongs.first : null;
+  /// The finale: a summary of everything, the last card in the story.
+  Widget _summary(Insights d) {
+    final p = d.plays;
+    final top = (p != null && p.topSongs.isNotEmpty) ? p.topSongs.first : null;
+    final artist = (p != null && p.topArtists.isNotEmpty) ? p.topArtists.first.artist : null;
+    final lvl = _levelOf(d.allTimeSeconds);
     return _story(
       grad: const [Color(0xFF4A2A6E), Color(0xFF140A1E)],
       nowPlaying: top?.title,
       focal: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (top != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Image.network(_thumb(top.videoId),
-                  width: 200, height: 200, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) =>
-                      Container(width: 200, height: 200, color: Colors.white24)),
-            ),
-            const SizedBox(height: 22),
-            Text('My Top Song',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 15, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Text(top.title ?? 'Unknown',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
-            Text(top.artist ?? '',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 16)),
-            const SizedBox(height: 8),
-            Text('${top.count} plays',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13)),
-          ] else
-            const Text('That’s a wrap',
-                style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+          const Text('Your Recap',
+              style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          Text('everything, in one place',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 14)),
+          const SizedBox(height: 22),
+          _summaryRow('Minutes', StatsService.humanTime(d.allTimeSeconds)),
+          if (top != null) _summaryRow('Top song', top.title ?? 'Unknown'),
+          if (artist != null) _summaryRow('Top artist', artist),
+          _summaryRow('Songs · Artists', '${d.allTimeSongs} · ${d.uniqueArtists}'),
+          _summaryRow('Listener level', '${lvl.pct} · ${lvl.tier}'),
         ],
       ),
     );
   }
+
+  Widget _summaryRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label.toUpperCase(),
+                style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 11,
+                    letterSpacing: 1,
+                    fontWeight: FontWeight.w700)),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+          ],
+        ),
+      );
 
   Widget _empty() => Center(
         child: Padding(

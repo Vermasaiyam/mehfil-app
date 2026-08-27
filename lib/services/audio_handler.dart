@@ -217,6 +217,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
   double get speed => _player.speed;
 
+  /// Set the output volume (0..1) — used by the Recap's mute toggle.
+  Future<void> setVolume(double v) => _player.setVolume(v.clamp(0.0, 1.0));
+
   List<Track> get tracks => List.unmodifiable(_queue);
   int get currentIndex => _index;
   Track? get current => _index >= 0 && _index < _queue.length ? _queue[_index] : null;
