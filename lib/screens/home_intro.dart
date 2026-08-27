@@ -1024,7 +1024,7 @@ class _QuoteLineState extends State<_QuoteLine>
                 color: Cream.c200,
                 fontSize: 15,
                 height: q.hi ? 1.8 : 1.5,
-                fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
+                fontFamily: 'Montserrat', fontWeight: FontWeight.w600),
           ),
           if (q.who != null) ...[
             const SizedBox(height: 6),
