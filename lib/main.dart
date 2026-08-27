@@ -343,11 +343,15 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   /// Open a link that launched or was sent to the app, then show the player.
   Future<void> _onDeepLink(String url) async {
     if (url.trim().isEmpty) return;
-    // A "share all playlists" link carries the whole library in a ?bundle= —
+    // A "share all playlists" link carries the whole library — a short ?s=code
+    // (fetched from the account) or a self-contained ?bundle=. Either way,
     // import them all rather than trying to play the link.
+    final code = shareCodeOf(url);
     final bundle = bundleParamOf(url);
-    if (bundle != null && bundle.isNotEmpty) {
-      final n = await _controller.importPlaylistBundle(bundle);
+    if ((code != null && code.isNotEmpty) || (bundle != null && bundle.isNotEmpty)) {
+      final n = code != null && code.isNotEmpty
+          ? await _controller.importShareCode(code)
+          : await _controller.importPlaylistBundle(bundle!);
       scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
           content: Text(n > 0
               ? '$n playlist${n == 1 ? '' : 's'} added to your library'

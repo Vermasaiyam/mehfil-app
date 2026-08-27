@@ -86,3 +86,12 @@ String? bundleParamOf(String url) {
     return null;
   }
 }
+
+/// The `?s=` short-link code from a shared link, or null when there isn't one.
+String? shareCodeOf(String url) {
+  try {
+    return Uri.parse(url).queryParameters['s'];
+  } catch (_) {
+    return null;
+  }
+}

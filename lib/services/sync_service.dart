@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -745,6 +746,39 @@ class SyncService {
           await FirebaseFirestore.instance.collection('users').doc(uid).get();
       final v = snap.data()?['textScale'];
       return (v is num) ? v.toDouble() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ── share bundles (short "copy all my playlists" links) ──────────────────────
+  static const _shareAlphabet = 'abcdefghijkmnpqrstuvwxyz23456789'; // no look-alikes
+
+  /// Store a playlist bundle under a random code and return the code, so the
+  /// share link can be short (`?s=code`) instead of carrying the whole payload.
+  /// Signed-in only (the rule requires it); a guest gets null and the caller
+  /// falls back to the self-contained long link.
+  Future<String?> createShare(String bundle) async {
+    if (_uid == null) return null;
+    try {
+      final rand = Random();
+      final code = List.generate(9, (_) => _shareAlphabet[rand.nextInt(_shareAlphabet.length)]).join();
+      await FirebaseFirestore.instance.collection('shares').doc(code).set({
+        'b': bundle,
+        'at': FieldValue.serverTimestamp(),
+      });
+      return code;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Read a shared bundle back by its code (readable by anyone with the link).
+  Future<String?> fetchShare(String code) async {
+    try {
+      final snap = await FirebaseFirestore.instance.collection('shares').doc(code).get();
+      final b = snap.data()?['b'];
+      return b is String ? b : null;
     } catch (_) {
       return null;
     }

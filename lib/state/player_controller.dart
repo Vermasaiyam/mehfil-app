@@ -1311,17 +1311,31 @@ class PlayerController extends ChangeNotifier {
             ' audio. ${AppConfig.backendUrl}'));
   }
 
-  /// A single link that carries ALL your playlists (see [encodePlaylistBundle]),
-  /// so one tap copies the whole library to whoever opens it. Empty library → an
-  /// empty bundle, still a valid link.
-  String buildShareAllUrl() =>
-      '${AppConfig.backendUrl}/?bundle=${encodePlaylistBundle(savedLists)}';
+  /// A single link that carries ALL your playlists. Signed in, the bundle is
+  /// stored under a short code and the link is `?s=code` (short and tidy);
+  /// otherwise it falls back to the self-contained `?bundle=` link, which works
+  /// with no account but is long.
+  Future<String> buildShareAllUrl() async {
+    final bundle = encodePlaylistBundle(savedLists);
+    final code = await sync?.createShare(bundle);
+    return code != null
+        ? '${AppConfig.backendUrl}/?s=$code'
+        : '${AppConfig.backendUrl}/?bundle=$bundle';
+  }
 
   Future<void> shareAllPlaylists() async {
     final n = savedLists.length;
+    final url = await buildShareAllUrl();
     await SharePlus.instance.share(ShareParams(
         text: 'My $n Mehfil playlist${n == 1 ? '' : 's'} — open this to copy them'
-            ' all in one go: ${buildShareAllUrl()}'));
+            ' all in one go: $url'));
+  }
+
+  /// Import from a short-link code (`?s=`): fetch the bundle, then import it.
+  Future<int> importShareCode(String code) async {
+    final bundle = await sync?.fetchShare(code);
+    if (bundle == null) return 0;
+    return importPlaylistBundle(bundle);
   }
 
   /// Import every playlist from a shared bundle into this library. Source lists
