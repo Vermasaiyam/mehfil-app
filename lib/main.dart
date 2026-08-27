@@ -67,7 +67,8 @@ void _rateLimitedNote() {
 
 /// The dismissible "a new version is available" banner, shown once when an
 /// OPTIONAL update is found (the forced case gets a blocking screen instead).
-void _showUpdateBanner(UpdateService s) {
+/// Public so a manual "Check for updates" can surface it too.
+void showUpdateBanner(UpdateService s) {
   final m = scaffoldMessengerKey.currentState;
   if (m == null) return;
   final v = s.info?.versionName ?? '';
@@ -371,7 +372,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
           // dismissible banner, once. See UpdateService.
           if (update.hasOptionalToShow) {
             update.markOptionalShown();
-            WidgetsBinding.instance.addPostFrameCallback((_) => _showUpdateBanner(update));
+            WidgetsBinding.instance.addPostFrameCallback((_) => showUpdateBanner(update));
           }
           final Widget content;
           if (update.updating) {

@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +8,7 @@ import '../main.dart';
 import '../nav.dart';
 import '../services/auth_service.dart';
 import '../services/firebase_service.dart';
+import '../services/update_service.dart';
 import 'insights_screen.dart';
 import '../services/greeting.dart';
 import '../services/stats_service.dart';
@@ -119,7 +123,14 @@ class AccountSheet extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
+            // Check for a new version by hand — for anyone who dismissed the
+            // launch banner and wants to update now. Android only (the update is
+            // a sideloaded APK).
+            if (!kIsWeb && Platform.isAndroid) ...[
+              const _CheckUpdatesRow(),
+              const SizedBox(height: 16),
+            ],
 
             // Set a password on a Google-only account, so it can ALSO sign in
             // with email + password. Hidden once the account has one.
@@ -412,6 +423,71 @@ class _SetPasswordDialogState extends State<_SetPasswordDialog> {
               : const Text('Set password'),
         ),
       ],
+    );
+  }
+}
+
+/// A manual "Check for updates" row — for anyone who dismissed the launch banner
+/// and wants to update now. Checks the releases manifest and either surfaces the
+/// update banner (the forced gate takes over on its own) or says it's up to date.
+class _CheckUpdatesRow extends StatefulWidget {
+  const _CheckUpdatesRow();
+  @override
+  State<_CheckUpdatesRow> createState() => _CheckUpdatesRowState();
+}
+
+class _CheckUpdatesRowState extends State<_CheckUpdatesRow> {
+  bool _busy = false;
+
+  Future<void> _check() async {
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    await updateService.check();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (updateService.forced) return; // the forced gate takes over the whole app
+    final info = updateService.info;
+    if (info != null && info.status == UpdateStatus.optional) {
+      nav.maybePop(); // close the sheet so the banner shows unobstructed
+      showUpdateBanner(updateService);
+    } else {
+      messenger.showSnackBar(
+          const SnackBar(content: Text("You're on the latest version.")));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: _busy ? null : _check,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+        decoration: BoxDecoration(
+          color: AppInk.c600,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.system_update_rounded, color: Gold.c400, size: 20),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text('Check for updates',
+                  style: TextStyle(
+                      color: Cream.c50,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600)),
+            ),
+            _busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400))
+                : const Icon(Icons.chevron_right_rounded, color: Cream.c400, size: 22),
+          ],
+        ),
+      ),
     );
   }
 }
