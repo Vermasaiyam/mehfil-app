@@ -400,9 +400,12 @@ class _PlaylistCard extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
-          // Keyed by id so the expanded state survives the rebuild that
-          // hydration triggers — without it the tile snapped shut mid-load.
-          key: PageStorageKey('playlist-${list.id}'),
+          // No PageStorageKey here: ExpansionTile stores its expanded state (a
+          // bool) in PageStorage, and the songs SingleChildScrollView below
+          // restores its scroll offset (a double) from the same bucket — a key
+          // made them collide, and the scroll view read the bool as a double
+          // ("bool is not a subtype of double?"). The tile keeps its expanded
+          // state across the hydration rebuild through normal element reuse.
           iconColor: Gold.c400,
           collapsedIconColor: Cream.c600,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
