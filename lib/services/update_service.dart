@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:ota_update/ota_update.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// IN-APP UPDATE for the sideloaded APK.
@@ -61,7 +62,8 @@ class UpdateService extends ChangeNotifier {
   bool _installing = false;
   double _progress = 0.0; // 0..1
   String? _updateError;
-  StreamSubscription<OtaEvent>? _sub;
+  http.Client? _client; // the in-flight download; closing it aborts the stream
+  bool _cancelRequested = false;
 
   /// True while the blocking update flow is running — the whole app is gated on
   /// it so nothing else can be done meanwhile.
@@ -131,65 +133,86 @@ class UpdateService extends ChangeNotifier {
 
   /// Download the new APK IN-APP and install it — the blocking update flow.
   ///
-  /// The download runs through Android's DownloadManager (via ota_update), so it
-  /// keeps going, with a system notification, EVEN IF THE APP IS KILLED partway;
-  /// reopening simply finds the newer build again and can restart. On completion
-  /// Android shows its install confirmation — the one tap no sideloaded app can
-  /// skip (only a system/device-owner app could install silently). The UI blocks
-  /// on [updating] throughout, so nothing else can be done while it happens.
+  /// The APK is streamed straight down the connection with a plain HTTP client,
+  /// which saturates the link — Android's DownloadManager (the old path) is
+  /// throttled and deprioritised by the OS, so a fast line still crawled. The
+  /// `apkUrl` always points at the ROLLING `latest` release, so a phone several
+  /// builds behind still downloads the newest one, never an in-between. On
+  /// completion open_filex hands the file to Android's package installer — the
+  /// one tap no sideloaded app can skip. Cancellable at any point (see
+  /// [dismissUpdating]); the UI blocks on [updating] throughout.
+  ///
+  /// The trade-off vs the old DownloadManager path: this runs in-process, so it
+  /// does NOT survive the app being killed mid-download. Reopening simply finds
+  /// the newer build again and restarts, so nothing is lost — it just starts
+  /// over rather than resuming.
   Future<void> startUpdate() async {
     if (!Platform.isAndroid || _updating) return;
     _updating = true;
     _installing = false;
     _progress = 0.0;
     _updateError = null;
+    _cancelRequested = false;
     notifyListeners();
 
     final url = _info?.apkUrl ?? _apkFallbackUrl;
+    final client = http.Client();
+    _client = client;
     try {
-      await _sub?.cancel();
-      _sub = OtaUpdate()
-          .execute(url, destinationFilename: 'mehfil-latest.apk')
-          .listen(
-        (event) {
-          switch (event.status) {
-            case OtaStatus.DOWNLOADING:
-              final pct = double.tryParse(event.value ?? '') ?? 0;
-              _progress = (pct / 100.0).clamp(0.0, 1.0);
-              notifyListeners();
-            case OtaStatus.INSTALLING:
-              // Download done, Android's installer is up. Keep blocking: if the
-              // listener cancels the install they land back here and can retry.
-              _progress = 1.0;
-              _installing = true;
-              notifyListeners();
-            case OtaStatus.ALREADY_RUNNING_ERROR:
-              break; // a second trigger while one runs — ignore, stay blocking
-            case OtaStatus.CANCELED:
-              // The download was cancelled: leave the blocking flow with no error,
-              // back to the prompt (a forced update simply shows its gate again).
-              _updating = false;
-              _installing = false;
-              notifyListeners();
-            case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
-              _fail('Allow installing apps from Mehfil, then try again.');
-            case OtaStatus.DOWNLOAD_ERROR:
-              _fail('Download failed. Check your connection and try again.');
-            case OtaStatus.CHECKSUM_ERROR:
-              _fail('The downloaded update was corrupted. Try again.');
-            case OtaStatus.INTERNAL_ERROR:
-              _fail('Update failed. Try again, or use the browser download.');
+      // Redirects (the GitHub release → CDN 302) are followed by the client.
+      final res = await client.send(http.Request('GET', Uri.parse(url)));
+      if (res.statusCode != 200) {
+        if (_cancelRequested) return;
+        _fail('Download failed (${res.statusCode}). Try again, or use the browser download.');
+        return;
+      }
+      final total = res.contentLength ?? 0;
+      // App-specific external files dir: no storage permission needed, and the
+      // open_filex FileProvider can hand a file there to the system installer.
+      final dir = await getExternalStorageDirectory() ??
+          await getApplicationSupportDirectory();
+      final file = File('${dir.path}/mehfil-latest.apk');
+      final sink = file.openWrite();
+      var received = 0;
+      try {
+        await for (final chunk in res.stream) {
+          if (_cancelRequested) break;
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) {
+            _progress = (received / total).clamp(0.0, 1.0);
+            notifyListeners();
           }
-        },
-        onError: (Object e) {
-          if (kDebugMode) debugPrint('Mehfil: OTA error: $e');
-          _fail('Update failed. Try again, or use the browser download.');
-        },
-        cancelOnError: true,
+        }
+      } finally {
+        await sink.close();
+      }
+      if (_cancelRequested) {
+        try {
+          await file.delete();
+        } catch (_) {/* best-effort cleanup */}
+        return; // dismissUpdating has already reset the UI
+      }
+
+      _progress = 1.0;
+      _installing = true;
+      notifyListeners();
+
+      final open = await OpenFilex.open(
+        file.path,
+        type: 'application/vnd.android.package-archive',
       );
+      if (open.type != ResultType.done) {
+        if (kDebugMode) debugPrint('Mehfil: installer open: ${open.type} ${open.message}');
+        _fail('Could not open the installer. Try again, or use the browser download.');
+      }
     } catch (e) {
-      if (kDebugMode) debugPrint('Mehfil: could not start the update: $e');
-      _fail('Update failed. Try again, or use the browser download.');
+      if (_cancelRequested) return; // a cancel closed the client mid-stream
+      if (kDebugMode) debugPrint('Mehfil: update download failed: $e');
+      _fail('Download failed. Check your connection and try again.');
+    } finally {
+      client.close();
+      if (identical(_client, client)) _client = null;
     }
   }
 
@@ -203,7 +226,8 @@ class UpdateService extends ChangeNotifier {
   /// Reset and start over — used by "Try again" / "Retry install" after a failed
   /// or cancelled attempt (which is why it clears [updating] before restarting).
   Future<void> retryUpdate() async {
-    await _sub?.cancel();
+    _cancelRequested = true;
+    _client?.close();
     _updating = false;
     _installing = false;
     _updateError = null;
@@ -211,20 +235,24 @@ class UpdateService extends ChangeNotifier {
     await startUpdate();
   }
 
-  /// Leave the blocking flow (an optional update the listener chose not to finish
-  /// after all). Never offered for a forced update. Any DownloadManager download
-  /// already in flight finishes on its own in the background regardless.
+  /// Cancel / leave the blocking flow — the listener stopping an update, or
+  /// choosing not to finish an optional one. Aborts any download in flight
+  /// (closing the client ends the stream) and clears the partial file on the
+  /// next loop turn. Never offered for a forced update.
   Future<void> dismissUpdating() async {
-    await _sub?.cancel();
+    _cancelRequested = true;
+    _client?.close();
     _updating = false;
     _installing = false;
     _updateError = null;
+    _progress = 0.0;
     notifyListeners();
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
+    _cancelRequested = true;
+    _client?.close();
     super.dispose();
   }
 

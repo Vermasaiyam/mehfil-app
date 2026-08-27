@@ -77,11 +77,13 @@ dependencies:
   app_links: ^6.3.2
   # Home-screen "now playing" widget.
   home_widget: ^0.7.0
-  # In-app self-update for the sideloaded APK: downloads the new build through
-  # Android's DownloadManager (so the download keeps going in the background and
-  # SURVIVES the app being killed, with a system notification) and then launches
-  # the install prompt — no browser round-trip. See services/update_service.dart.
+  # In-app self-update for the sideloaded APK. The download is a direct streamed
+  # HTTP pull (saturates the connection — Android's DownloadManager was slow and
+  # throttled), then open_filex hands the file to the system installer. ota_update
+  # is kept only for the install-side FileProvider its manifest entry declares.
+  # See services/update_service.dart.
   ota_update: ^6.0.0
+  open_filex: ^4.5.0
   # On-device "come back" reminder — a local, scheduled notification (no server,
   # no Firebase, no per-message cost) if the app is opened once and then not used
   # for a day. See services/reminder_service.dart.

@@ -87,10 +87,10 @@ class ForceUpdateScreen extends StatelessWidget {
 
 /// The blocking progress screen shown WHILE an update downloads and installs
 /// (UpdateService.updating). Nothing else can be done meanwhile — the whole app
-/// is gated on it. The download runs through Android's DownloadManager, so it
-/// survives the app being killed; this screen just reflects it while the app is
-/// alive. A failed or cancelled attempt offers Retry, a browser fallback, and —
-/// only for a non-forced update — a way out.
+/// is gated on it. The download is a direct streamed pull; this screen reflects
+/// its progress, offers Cancel while it runs (optional updates only), and — on a
+/// failed or finished-downloading state — Retry, a browser fallback, and a way
+/// out for a non-forced update.
 class UpdatingScreen extends StatelessWidget {
   const UpdatingScreen({super.key, required this.service, required this.forced});
 
@@ -154,6 +154,17 @@ class UpdatingScreen extends StatelessWidget {
                         valueColor: const AlwaysStoppedAnimation(Gold.c400),
                       ),
                     ),
+
+                  // While a download is running, let an optional update be
+                  // cancelled outright — a forced one stays a gate.
+                  if (error == null && !installing && !forced) ...[
+                    const SizedBox(height: 18),
+                    TextButton(
+                      onPressed: () => service.dismissUpdating(),
+                      child: const Text('Cancel',
+                          style: TextStyle(color: Cream.c400)),
+                    ),
+                  ],
 
                   // Recovery: retry, a browser fallback, and (optional only) exit.
                   if (error != null || installing) ...[
