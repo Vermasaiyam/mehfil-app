@@ -178,6 +178,9 @@ Future<void> main() async {
 
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;
+    // Warm the offline cache index up front so offline-mode greying is right from
+    // the first frame (the sync cached-checks read an in-memory set).
+    await audioHandler.audioCache.ensureLoaded();
     // Network-quality layer: offline from connectivity, "slow" from buffering —
     // both passive, no extra requests. Kept separate from the player state.
     networkQuality.setOnline(connectivity.online);
@@ -218,6 +221,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     super.initState();
     _controller = PlayerController(audioHandler,
         stats: statsService, songs: songsService, sync: syncService, playLog: playLog);
+    // Feed the graded network state into the player so its offline-mode gating
+    // (Spotify-style: only cached content stays live) tracks the connection.
+    _controller.setNetworkQuality(networkQuality.quality);
+    networkQuality.addListener(
+        () => _controller.setNetworkQuality(networkQuality.quality));
     _jam = JamService(authService, _controller);
     // The jam publishes off the player's own notifications rather than the
     // player knowing anything about jams — `publish` is a no-op outside a room,

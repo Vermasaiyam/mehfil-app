@@ -7,6 +7,7 @@ import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/connectors.dart';
+import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/song_search.dart';
 
@@ -126,7 +127,10 @@ class LibraryBody extends StatelessWidget {
             fit: BoxFit.cover,
             errorWidget: (_, __, ___) => Container(width: 48, height: 48, color: AppInk.c600),
           );
-    return ListTile(
+    return OfflineBlock(
+      blocked: c.offlineRestricted && !c.listPlayableOffline(l),
+      message: 'Only your downloads play offline.',
+      child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       onTap: () {
         if (active) {
@@ -202,6 +206,7 @@ class LibraryBody extends StatelessWidget {
               value: 'remove', child: Text('Remove', style: TextStyle(color: Cream.c50))),
         ],
       ),
+    ),
     );
   }
 

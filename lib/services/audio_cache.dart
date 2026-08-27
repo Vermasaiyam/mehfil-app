@@ -30,6 +30,11 @@ class AudioCache {
     return _dir = dir;
   }
 
+  /// Warm the in-memory id sets from storage, so the SYNC checks
+  /// ([isCachedSync]/[isPinnedSync]) that drive offline-mode greying are correct
+  /// from the first frame rather than empty until an async cache call runs.
+  Future<void> ensureLoaded() => _ensure();
+
   Future<void> _ensure() async {
     if (_loaded) return;
     _loaded = true;

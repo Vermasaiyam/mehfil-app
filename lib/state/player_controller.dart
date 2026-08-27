@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../services/network_quality.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -189,6 +191,36 @@ class PlayerController extends ChangeNotifier {
 
   /// True when the phone is offline (the handler carries the connectivity check).
   bool get online => handler.isOnline();
+
+  // ── offline mode (Spotify-style) ────────────────────────────────────────────
+  // When offline OR the connection is too poor to stream, the app restricts
+  // itself to what plays without the network: the auto-cache (songs you've
+  // played) AND manual "Save offline" downloads, both of which live in the audio
+  // cache. The UI greys out and gates anything not available, so nothing dead is
+  // tappable. `main` feeds the graded network state in via [setNetworkQuality].
+  NetworkQuality _netQuality = NetworkQuality.good;
+  void setNetworkQuality(NetworkQuality q) {
+    if (_netQuality == q) return;
+    _netQuality = q;
+    notifyListeners();
+  }
+
+  /// Restrict to offline content — offline, or a connection too poor to stream.
+  /// Plain "poor" still streams (slowly), so only offline/veryPoor lock down.
+  bool get offlineRestricted =>
+      _netQuality == NetworkQuality.offline || _netQuality == NetworkQuality.veryPoor;
+
+  /// A song plays with no usable network when its audio is in the cache — either
+  /// auto-cached from being played, or pinned by a manual download.
+  bool isSongCached(String? videoId) =>
+      videoId != null && handler.audioCache.isCachedSync(videoId);
+
+  /// A saved list is reachable offline when it was downloaded whole, or any of
+  /// its (loaded) songs are cached — so an auto-cached song keeps its list live
+  /// even if the whole thing was never downloaded.
+  bool listPlayableOffline(SavedList list) =>
+      isListDownloaded(list.id) ||
+      list.tracks.any((t) => isSongCached(t.videoId));
 
   /// Bumped on every open and by [cancelOpen]; a stale open discards its result.
   int _openToken = 0;

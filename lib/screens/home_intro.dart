@@ -13,6 +13,7 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/now_playing_shelf.dart';
+import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
 import 'add_to_playlist_sheet.dart';
@@ -395,7 +396,14 @@ class _PlaylistCard extends StatelessWidget {
     final songs = live.tracks;
     final playingHere = c.currentListId == list.id;
     final curId = c.current?.videoId;
-    return Container(
+    // Offline / too-poor-to-stream: a list with nothing cached is greyed and
+    // locked, the rest stay live (Spotify-style). Auto-cache counts, so a list
+    // you've played is still reachable even if never downloaded.
+    final blocked = c.offlineRestricted && !c.listPlayableOffline(live);
+    return OfflineBlock(
+      blocked: blocked,
+      message: 'Only your downloads play offline.',
+      child: Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: AppInk.c700,
@@ -459,17 +467,24 @@ class _PlaylistCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   for (var i = 0; i < songs.length; i++)
-                    _SongRow(
-                      track: songs[i],
-                      index: i,
-                      active: playingHere && songs[i].videoId == curId,
-                      onPlay: () => c.playFromSaved(live, i),
-                      onQueue: () => _queued(context, c, songs[i]),
-                      // Only a playlist you built (Mixes included) can have
-                      // songs removed — a source list's come from its link.
-                      onRemove: live.isOwn
-                          ? () => c.removeFromOwnList(live.id, songs[i])
-                          : null,
+                    // Inside a reachable list, a song that isn't cached is greyed
+                    // and locked while offline — play it once online and it saves.
+                    OfflineBlock(
+                      blocked: c.offlineRestricted &&
+                          !c.isSongCached(songs[i].videoId),
+                      message: 'Not saved offline yet.',
+                      child: _SongRow(
+                        track: songs[i],
+                        index: i,
+                        active: playingHere && songs[i].videoId == curId,
+                        onPlay: () => c.playFromSaved(live, i),
+                        onQueue: () => _queued(context, c, songs[i]),
+                        // Only a playlist you built (Mixes included) can have
+                        // songs removed — a source list's come from its link.
+                        onRemove: live.isOwn
+                            ? () => c.removeFromOwnList(live.id, songs[i])
+                            : null,
+                      ),
                     ),
                 ],
               )
@@ -519,6 +534,7 @@ class _PlaylistCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 

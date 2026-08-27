@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../services/songs_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'offline_block.dart';
 
 /// One song row — art, title, artist, a like heart — shared by History, Liked,
 /// Search and the home widgets. Tapping the row plays the song; in a selection
@@ -36,7 +37,14 @@ class SongTile extends StatelessWidget {
     // The song playing right now: highlighted, with a Pause over its art, and a
     // tap toggles play/pause instead of restarting it.
     final active = !selecting && c.current?.videoId == song.videoId;
-    return InkWell(
+    // Offline / too poor to stream: a song that isn't cached (neither played
+    // before nor downloaded) greys out and can't be tapped. Not while selecting.
+    final blocked =
+        !selecting && c.offlineRestricted && !c.isSongCached(song.videoId);
+    return OfflineBlock(
+      blocked: blocked,
+      message: 'Not saved offline yet.',
+      child: InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: selecting
           ? onSelectToggle
@@ -88,6 +96,7 @@ class SongTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 
