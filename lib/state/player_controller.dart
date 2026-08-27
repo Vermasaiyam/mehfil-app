@@ -1385,7 +1385,6 @@ class PlayerController extends ChangeNotifier {
   /// while waiting. Polls `online` (which tracks connectivity live).
   Future<bool> _pauseWhileOffline(DownloadManager mgr, DlItem it) async {
     if (online) return true;
-    debugPrint('MEHFIL_DL paused (offline): "${it.track.title}"');
     while (!online) {
       if (mgr.cancelledAll || it.cancel) return false;
       it.status = DlStatus.queued;
@@ -1393,7 +1392,6 @@ class PlayerController extends ChangeNotifier {
       mgr.notify();
       await Future.delayed(const Duration(seconds: 2));
     }
-    debugPrint('MEHFIL_DL resumed (online): "${it.track.title}"');
     it.status = DlStatus.downloading;
     mgr.notify();
     return true;
@@ -1414,8 +1412,6 @@ class PlayerController extends ChangeNotifier {
     try {
       await WakelockPlus.enable();
     } catch (_) {/* unsupported platform — the download just runs unlocked */}
-    debugPrint('MEHFIL_DL start: items=${mgr.items.length} '
-        'forOffline=${mgr.forOffline} video=${mgr.video} online=$online');
     try {
       // Offline is no longer a failure — the run PAUSES per song (see
       // _pauseWhileOffline) and resumes when the connection returns.
@@ -1425,7 +1421,6 @@ class PlayerController extends ChangeNotifier {
       // (a second Download into the same view) are picked up.
       for (var i = 0; i < mgr.items.length; i++) {
         final it = mgr.items[i];
-        debugPrint('MEHFIL_DL item: "${it.track.title}" vid=${it.track.videoId}');
         if (mgr.cancelledAll) break;
         if (it.cancel) {
           it.status = DlStatus.cancelled;
@@ -1447,9 +1442,7 @@ class PlayerController extends ChangeNotifier {
           id = await _resolver
               .ensureVideoId(it.track)
               .timeout(const Duration(seconds: 20), onTimeout: () => null);
-          debugPrint('MEHFIL_DL ensureVideoId "${it.track.title}" -> $id');
           if (id == null) {
-            debugPrint('MEHFIL_DL FAIL: no videoId for "${it.track.title}"');
             it.status = DlStatus.failed;
             mgr.notify();
             continue;
@@ -1470,7 +1463,6 @@ class PlayerController extends ChangeNotifier {
             : File('${dir.path}/${_safeName(it.track.title)}.${it.video ? 'mp4' : 'm4a'}');
         // Already downloaded (in another list, or a re-run)? Skip the fetch.
         if (mgr.forOffline && await handler.audioCache.isCached(id) && await file.exists()) {
-          debugPrint('MEHFIL_DL already cached: "${it.track.title}" -> pin only');
           await handler.audioCache.pin(id);
           it.status = DlStatus.done;
           it.path = file.path;
@@ -1498,8 +1490,6 @@ class PlayerController extends ChangeNotifier {
             final jsUrl = await handler
                 .jioSaavnAudioUrl(it.track)
                 .timeout(const Duration(seconds: 15), onTimeout: () => null);
-            debugPrint('MEHFIL_DL jiosaavn "${it.track.title}" '
-                'url=${jsUrl != null ? 'FOUND' : 'null'}');
             if (jsUrl != null) {
               return _resolver.downloadUrlTo(jsUrl, file,
                   cancelled: isCancelled, onProgress: reportProgress);
@@ -1519,20 +1509,16 @@ class PlayerController extends ChangeNotifier {
             ok = await attempt().timeout(
               Duration(seconds: wantVideo ? 300 : 90),
               onTimeout: () {
-                debugPrint('MEHFIL_DL TIMEOUT "${it.track.title}"');
                 return false;
               },
             );
           } catch (e) {
-            debugPrint('MEHFIL_DL EXCEPTION "${it.track.title}": '
-                '${e.toString().split('\n').first}');
             ok = false;
           }
           if (ok || isCancelled() || online) break;
           // Dropped offline mid-download → wait for reconnect and retry.
           if (!await _pauseWhileOffline(mgr, it)) break;
         }
-        debugPrint('MEHFIL_DL result "${it.track.title}" -> ${ok ? 'OK ${file.path}' : 'FAILED'}');
         if (ok) {
           if (mgr.forOffline) {
             await handler.audioCache.markCached(id);
