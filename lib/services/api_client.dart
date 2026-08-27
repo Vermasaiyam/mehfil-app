@@ -30,10 +30,20 @@ class ApiClient {
   String? _wrappedHeader;
   RSAPublicKey? _publicKey;
 
-  /// Proves the call came from the real app when the backend's origin lock is
-  /// on. Absent when no key was compiled in, so nothing changes by default.
-  Map<String, String> get _appHeader =>
-      AppConfig.apiKey.isEmpty ? const {} : {'X-Mehfil-Key': AppConfig.apiKey};
+  /// Headers every backend call carries.
+  ///
+  /// `Origin` is REQUIRED: the deployment sits behind a Vercel firewall that
+  /// refuses requests without a browser-style origin/referer with a 403 ("Not
+  /// allowed") — which the app read as "That link could not be opened". The
+  /// browser sends it for free; a native HTTP client does not, so we send it
+  /// ourselves, naming the backend as the origin (a same-origin call).
+  ///
+  /// `X-Mehfil-Key` proves the call came from the real app when the backend's
+  /// own origin lock is on; absent when no key was compiled in.
+  Map<String, String> get _appHeader => {
+        'Origin': AppConfig.backendUrl,
+        if (AppConfig.apiKey.isNotEmpty) 'X-Mehfil-Key': AppConfig.apiKey,
+      };
 
   /// Imports a playlist/album/song from a non-YouTube service into a track
   /// list. Throws [ImportException] with a listener-facing message on failure.
