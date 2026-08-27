@@ -17,7 +17,7 @@ import '../widgets/downloads_card.dart';
 import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
-import 'add_to_playlist_sheet.dart';
+import '../widgets/song_menu.dart';
 import 'download_sheet.dart';
 import 'songs_sections.dart';
 
@@ -766,162 +766,12 @@ class _SongRow extends StatelessWidget {
                       fontSize: 13,
                       fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
             ),
-            _SongMenu(track: track, onQueue: onQueue, onRemove: onRemove),
+            SongMenu(track: track, onQueue: onQueue),
           ],
         ),
       ),
     );
   }
-}
-
-/// The per-song "…" menu — a Spotify-style bottom sheet, not a dropdown: it sits
-/// on the app's dark surface, opens from the bottom, and (being modal) closes on
-/// a tap-away or a scroll of the page behind it. Actions: add to queue,
-/// like/unlike, add to a playlist, and (own lists only) remove.
-class _SongMenu extends StatelessWidget {
-  const _SongMenu({required this.track, required this.onQueue, this.onRemove});
-  final Track track;
-  final VoidCallback onQueue;
-  final VoidCallback? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: 'More',
-      visualDensity: VisualDensity.compact,
-      icon: const Icon(Icons.more_vert_rounded, color: Cream.c400, size: 20),
-      onPressed: () => _open(context),
-    );
-  }
-
-  void _open(BuildContext context) {
-    final c = context.read<PlayerController>();
-    final messenger = ScaffoldMessenger.of(context);
-    final liked = c.isSongLiked(track.videoId);
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) => SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: AppInk.c800,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                    color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: track.thumbnail.isEmpty
-                            ? const _GeneratedCover(label: '')
-                            : CachedNetworkImage(
-                                imageUrl: track.thumbnail,
-                                fit: BoxFit.cover,
-                                memCacheWidth: 128,
-                                errorWidget: (_, __, ___) =>
-                                    const _GeneratedCover(label: '')),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(track.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Cream.c50, fontSize: 14.5)),
-                          if (track.artist != null)
-                            Text(track.artist!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Cream.c400, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(color: Colors.white10, height: 1),
-              _row(sheetCtx, Icons.queue_music_rounded, 'Add to queue', () => onQueue()),
-              _row(
-                  sheetCtx,
-                  liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  liked ? 'Remove from liked' : 'Add to liked', () {
-                c.toggleLike(track);
-                messenger.showSnackBar(SnackBar(
-                    content: Text(liked ? 'Removed from liked' : 'Added to liked')));
-              }, tint: liked ? Gold.c400 : null),
-              _row(sheetCtx, Icons.playlist_add_rounded, 'Add to a playlist',
-                  () => showAddToPlaylist(context, track)),
-              // Save offline — pin the song in the cache so it plays with no
-              // connection (the same save a playlist card offers), or note it's
-              // already there.
-              if (c.isSongCached(track.videoId))
-                _row(sheetCtx, Icons.download_done_rounded, 'Saved offline', () {
-                  messenger.showSnackBar(const SnackBar(
-                      content: Text('Already saved for offline.')));
-                }, tint: const Color(0xFF34D399))
-              else
-                _row(sheetCtx, Icons.download_for_offline_outlined, 'Save offline',
-                    () {
-                  if (!c.online) {
-                    messenger.showSnackBar(const SnackBar(
-                        content: Text('Connect once to save this offline.')));
-                    return;
-                  }
-                  final mgr = c.downloadSongOffline(track);
-                  showDownloadsList(context, mgr);
-                }),
-              // Download — export the audio file to the device (the share sheet),
-              // a separate thing from the in-app offline save above.
-              _row(sheetCtx, Icons.file_download_outlined, 'Download to device',
-                  () => downloadFlow(context, [track])),
-              if (onRemove != null)
-                _row(sheetCtx, Icons.remove_circle_outline_rounded,
-                    'Remove from this playlist', () => onRemove!()),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _row(BuildContext sheetCtx, IconData icon, String label, VoidCallback onTap,
-          {Color? tint}) =>
-      InkWell(
-        onTap: () {
-          Navigator.of(sheetCtx).pop();
-          onTap();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-          child: Row(
-            children: [
-              Icon(icon, color: tint ?? Cream.c200, size: 21),
-              const SizedBox(width: 16),
-              Text(label,
-                  style: TextStyle(color: tint ?? Cream.c50, fontSize: 14.5)),
-            ],
-          ),
-        ),
-      );
 }
 
 class _Thumb extends StatelessWidget {

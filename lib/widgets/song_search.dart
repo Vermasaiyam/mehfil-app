@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/track.dart';
 import '../services/song_index.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'song_menu.dart';
 
 /// Search every song from every playlist this device has opened — the website's
 /// "search your songs", on-device. Tapping a hit plays it (jumping into its
@@ -104,6 +106,10 @@ class _SongSearchState extends State<SongSearch> {
                           ],
                         ),
                       ),
+                      // The full song menu on a search hit too.
+                      SongMenu(
+                          track: Track(
+                              videoId: s.videoId, title: s.title, artist: s.artist)),
                     ],
                   ),
                 ),

@@ -6,6 +6,7 @@ import '../services/songs_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'offline_block.dart';
+import 'song_menu.dart';
 
 /// One song row — art, title, artist, a like heart — shared by History, Liked,
 /// Search and the home widgets. Tapping the row plays the song; in a selection
@@ -85,7 +86,7 @@ class SongTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (!selecting)
+            if (!selecting) ...[
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: liked ? 'Unlike' : 'Like',
@@ -93,6 +94,10 @@ class SongTile extends StatelessWidget {
                     color: liked ? Gold.c400 : Cream.c400, size: 20),
                 onPressed: () => c.toggleLike(song.toTrack()),
               ),
+              // The full song menu — queue, playlists, offline, download, remove —
+              // the same one every other song surface shows.
+              SongMenu(track: song.toTrack()),
+            ],
           ],
         ),
       ),

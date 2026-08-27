@@ -9,8 +9,8 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
+import '../widgets/song_menu.dart';
 import '../widgets/song_tile.dart';
-import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 
 /// The Liked-songs tab: every song the listener hearted, newest first. Long-press
@@ -575,8 +575,11 @@ class _Card extends StatelessWidget {
                     Positioned(
                       top: 4,
                       right: 4,
+                      // The full song menu (queue, playlists, offline, download,
+                      // remove) — the same one every song surface shows, opened
+                      // from this compact overlay button.
                       child: GestureDetector(
-                        onTap: () => showAddToPlaylist(context, song.toTrack()),
+                        onTap: () => SongMenu.open(context, song.toTrack()),
                         behavior: HitTestBehavior.opaque,
                         child: Container(
                           width: 26,
@@ -585,7 +588,7 @@ class _Card extends StatelessWidget {
                             color: AppInk.c900.withValues(alpha: 0.7),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.playlist_add_rounded,
+                          child: const Icon(Icons.more_vert_rounded,
                               color: Cream.c200, size: 15),
                         ),
                       ),
