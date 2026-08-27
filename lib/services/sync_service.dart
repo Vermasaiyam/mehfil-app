@@ -719,6 +719,36 @@ class SyncService {
         since: [local.since, remote.since].where((v) => v > 0).fold<int>(
             local.since == 0 ? remote.since : local.since, (a, b) => a < b ? a : b),
       );
+
+  // ── text-size preference (shared with the website) ───────────────────────
+  // Stored as a plain field on the account doc so the listener's choice
+  // (Smaller/Normal/Large/Larger) follows them between this app and the website
+  // — set it once, not again on every device. The web client reads/writes the
+  // same `textScale` field. Fail-open: a guest or a hiccup just keeps the local
+  // choice.
+  Future<void> pushTextScale(double scale) async {
+    final uid = _uid;
+    if (uid == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({'textScale': scale}, SetOptions(merge: true));
+    } catch (_) {/* stays local */}
+  }
+
+  Future<double?> pullTextScale() async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final snap =
+          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final v = snap.data()?['textScale'];
+      return (v is num) ? v.toDouble() : null;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 /// What to do when the phone and the account both already hold playlists.

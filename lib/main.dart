@@ -260,12 +260,23 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       if (ctx == null) return MergeChoice.merge;
       return showMergeChoice(ctx, device, account);
     };
+    // Text size follows the listener across the app and the website: push their
+    // choice to the account, and adopt the account's on sign-in.
+    settings.onScaleChanged = (scale) => unawaited(syncService.pushTextScale(scale));
     authService.onSignedIn = () async {
       final outcome = await syncService.syncOnSignIn();
       if (outcome.accountCount > 0 && outcome.choice != MergeChoice.keepDevice) {
         scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
             content: Text(
                 '${outcome.accountCount} playlist${outcome.accountCount == 1 ? '' : 's'} restored from your account.')));
+      }
+      // Adopt the account's text-size choice (set on the website or another
+      // device); if this device has one but the account doesn't yet, seed it.
+      final remoteScale = await syncService.pullTextScale();
+      if (remoteScale != null) {
+        await settings.applyRemoteScale(remoteScale);
+      } else if (settings.userScale != 1.0) {
+        unawaited(syncService.pushTextScale(settings.userScale));
       }
       // Refresh "On Repeat" from the now-signed-in account's combined log.
       unawaited(_controller.warmRecommendations());

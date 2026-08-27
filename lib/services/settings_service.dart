@@ -19,7 +19,9 @@ class SettingsService extends ChangeNotifier {
   static const double maxDeviceTextScale = 1.3;
 
   /// The listener's in-app steps, on top of the (capped) device scale.
+  /// Smaller (−0.15) mirrors Large/Larger (+0.15 each) around Normal.
   static const Map<String, double> steps = {
+    'Smaller': 0.85,
     'Normal': 1.0,
     'Large': 1.15,
     'Larger': 1.3,
@@ -36,11 +38,27 @@ class SettingsService extends ChangeNotifier {
   double _userScale = 1.0;
   double get userScale => _userScale;
 
+  /// Called when the listener changes the size themselves, so the choice can be
+  /// pushed to their account and picked up on the website / another device. Not
+  /// called for a remote value applied by [applyRemoteScale] (no echo back).
+  void Function(double scale)? onScaleChanged;
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _userScale = prefs.getDouble(_textKey) ?? 1.0;
     _tourSeen = prefs.getBool(_tourKey) ?? false;
     notifyListeners();
+  }
+
+  /// Apply a text scale pulled from the account (set on the website or another
+  /// device). Persists it locally so it survives offline, but does NOT re-push
+  /// it — this value came from the account already.
+  Future<void> applyRemoteScale(double scale) async {
+    if ((_userScale - scale).abs() < 0.001) return;
+    _userScale = scale;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_textKey, scale);
   }
 
   Future<void> markTourSeen() async {
@@ -54,6 +72,7 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_textKey, scale);
+    onScaleChanged?.call(scale); // sync to the account (shared with the website)
   }
 
   /// The final text scale to apply, given the device's requested scale.
