@@ -590,61 +590,88 @@ class _SearchTabState extends State<_SearchTab> {
 
 // ── Library tab ──────────────────────────────────────────────────────────────
 
-class _LibraryTab extends StatelessWidget {
+class _LibraryTab extends StatefulWidget {
   const _LibraryTab();
+  @override
+  State<_LibraryTab> createState() => _LibraryTabState();
+}
+
+class _LibraryTabState extends State<_LibraryTab> {
+  int _tab = 0;
+
+  static const _labels = ['Playlists', 'Liked', 'History'];
 
   @override
   Widget build(BuildContext context) {
     // `SafeArea` here rather than around the whole shell — see the Scaffold.
-    // This tab looks exactly as it did.
     return SafeArea(
       bottom: false,
-      child: DefaultTabController(
-        length: 3,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
-              child: Row(
-                children: [
-                  const Text('Library',
-                      style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
-                  const Spacer(),
-                  const _JamButton(),
-                  const _SyncButton(),
-                ],
-              ),
-            ),
-            const TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelColor: Gold.c400,
-              unselectedLabelColor: Cream.c600,
-              indicatorColor: Gold.c400,
-              indicatorSize: TabBarIndicatorSize.label,
-              indicatorWeight: 2.5,
-              dividerColor: Colors.transparent,
-              labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-              unselectedLabelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-              tabs: [
-                Tab(text: 'Playlists'),
-                Tab(text: 'Liked'),
-                Tab(text: 'History'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+            child: Row(
+              children: [
+                // Same avatar identity entry as Home, top-left — Spotify's
+                // "Your Library" header shape.
+                const Padding(
+                  padding: EdgeInsets.only(right: 12),
+                  child: ProfileAvatar(size: 28),
+                ),
+                const Text('Library',
+                    style: TextStyle(color: Cream.c50, fontSize: 24, fontFamily: 'Georgia')),
+                const Spacer(),
+                const _JamButton(),
+                const _SyncButton(),
               ],
             ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  LibraryBody(
-                    onOpen: () => pushOnce(context, PlayerScreen.route()),
-                  ),
-                  const LikedSongsBody(),
-                  const HistoryBody(),
-                ],
-              ),
+          ),
+          // Pill filter chips instead of an underlined tab bar — the control
+          // Spotify uses to switch what the library shows.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Row(
+              children: [
+                for (var i = 0; i < _labels.length; i++) _chip(_labels[i], i),
+              ],
             ),
-          ],
+          ),
+          Expanded(
+            // IndexedStack keeps all three alive so switching a chip doesn't
+            // rebuild the list or lose scroll — the way tabs behaved.
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                LibraryBody(onOpen: () => pushOnce(context, PlayerScreen.route())),
+                const LikedSongsBody(),
+                const HistoryBody(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label, int i) {
+    final sel = _tab == i;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: () => setState(() => _tab = i),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: sel ? Gold.c400 : AppInk.c700,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  color: sel ? AppInk.c900 : Cream.c200,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600)),
         ),
       ),
     );
