@@ -1363,20 +1363,28 @@ class PlayerController extends ChangeNotifier {
   /// item's status/progress as it goes so any watching UI stays live. Honours
   /// per-item and cancel-all flags, and never hangs (the resolver bounds each
   /// step). Offline marks everything failed rather than pretending to try.
-  // Downloads run ONE AT A TIME, chained. `downloads` is a single field the UI
-  // reads to find the active run, so two overlapping runs (e.g. a playlist backup
-  // and a one-off export) used to clobber each other's state — the backup's ring
-  // vanished and it looked cancelled. Chaining makes a second request wait for
-  // the first, so each run owns `downloads` for its whole life.
-  Future<void> _dlChain = Future.value();
+  // Offline backups and exports are INDEPENDENT and run concurrently on their own
+  // fields (`downloads` vs `exportRun`), so an export isn't stuck behind a long
+  // playlist backup. Within each KIND, runs still chain one-at-a-time so two of
+  // the same kind don't clobber their shared field.
+  Future<void> _offlineChain = Future.value();
+  Future<void> _exportChain = Future.value();
   Future<void> runDownloads(DownloadManager mgr) {
-    final next = _dlChain.then((_) => _runDownloads(mgr));
-    _dlChain = next.catchError((_) {});
+    if (mgr.forOffline) {
+      final next = _offlineChain.then((_) => _runDownloads(mgr));
+      _offlineChain = next.catchError((_) {});
+      return next;
+    }
+    final next = _exportChain.then((_) => _runDownloads(mgr));
+    _exportChain = next.catchError((_) {});
     return next;
   }
 
   Future<void> _runDownloads(DownloadManager mgr) async {
-    downloads = mgr;
+    // Offline runs own `downloads` (the playlist-card ring reads it); exports own
+    // `exportRun` (set by downloadFlow). Keep them apart so neither clobbers the
+    // other's live state.
+    if (mgr.forOffline) downloads = mgr;
     notifyListeners();
     // Set when a download resolved a videoId onto an imported track, so the
     // list is re-saved with those ids for offline playback (see below).
@@ -1534,7 +1542,11 @@ class PlayerController extends ChangeNotifier {
           await _persistOfflineLists();
         }
       }
-      downloads = null;
+      if (mgr.forOffline) {
+        if (identical(downloads, mgr)) downloads = null;
+      } else {
+        if (identical(exportRun, mgr)) exportRun = null;
+      }
       notifyListeners();
       try {
         await WakelockPlus.disable();

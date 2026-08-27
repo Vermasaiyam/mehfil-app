@@ -273,10 +273,36 @@ class _Row extends StatelessWidget {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
       leading: _StatusIcon(item),
-      title: Text(item.track.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Cream.c50, fontSize: 14)),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(item.track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Cream.c50, fontSize: 14)),
+          ),
+          const SizedBox(width: 8),
+          // A small tag so it's clear which is being saved as video and which as
+          // audio, now that both can share one list.
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: Gold.c400.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(item.video ? Icons.videocam_rounded : Icons.music_note_rounded,
+                    color: Gold.c400, size: 11),
+                const SizedBox(width: 3),
+                Text(item.video ? 'Video' : 'Audio',
+                    style: TextStyle(color: Gold.c400, fontSize: 10)),
+              ],
+            ),
+          ),
+        ],
+      ),
       subtitle: Text(_label(item),
           style: const TextStyle(color: Cream.c400, fontSize: 12)),
       // Cancel just this one — only while it can still be stopped, and only when
