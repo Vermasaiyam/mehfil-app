@@ -592,12 +592,18 @@ class _OfflineTrailing extends StatelessWidget {
       // A determinate ring showing how much of the playlist is backed up, with
       // the song count under it — not just an endless spinner. Tap to open the
       // per-song list (each song's own download %).
+      //
+      // ListenableBuilder on the manager: per-song progress fires mgr.notify(),
+      // NOT the controller, so without listening here the ring/count sat frozen
+      // at 0 the whole download — "saving but the count doesn't move".
       return InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: () => showDownloadsList(context, mgr),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Column(
+          child: ListenableBuilder(
+            listenable: mgr,
+            builder: (context, _) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
@@ -613,6 +619,7 @@ class _OfflineTrailing extends StatelessWidget {
               Text('${mgr.doneCount}/${mgr.items.length}',
                   style: TextStyle(color: Cream.c400, fontSize: 9)),
             ],
+          ),
           ),
         ),
       );

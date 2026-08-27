@@ -1330,8 +1330,11 @@ class PlayerController extends ChangeNotifier {
     try {
       await WakelockPlus.enable();
     } catch (_) {/* unsupported platform — the download just runs unlocked */}
+    debugPrint('MEHFIL_DL start: items=${mgr.items.length} '
+        'forOffline=${mgr.forOffline} video=${mgr.video} online=$online');
     try {
       if (!online) {
+        debugPrint('MEHFIL_DL abort: device is offline');
         for (final it in mgr.items) {
           it.status = DlStatus.failed;
         }
@@ -1341,6 +1344,7 @@ class PlayerController extends ChangeNotifier {
       final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
       await dir.create(recursive: true);
       for (final it in mgr.items) {
+        debugPrint('MEHFIL_DL item: "${it.track.title}" vid=${it.track.videoId}');
         if (mgr.cancelledAll) break;
         if (it.cancel) {
           it.status = DlStatus.cancelled;
@@ -1356,7 +1360,9 @@ class PlayerController extends ChangeNotifier {
           id = await _resolver
               .ensureVideoId(it.track)
               .timeout(const Duration(seconds: 20), onTimeout: () => null);
+          debugPrint('MEHFIL_DL ensureVideoId "${it.track.title}" -> $id');
           if (id == null) {
+            debugPrint('MEHFIL_DL FAIL: no videoId for "${it.track.title}"');
             it.status = DlStatus.failed;
             mgr.notify();
             continue;
@@ -1377,6 +1383,7 @@ class PlayerController extends ChangeNotifier {
             : File('${dir.path}/${_safeName(it.track.title)}.${mgr.video ? 'mp4' : 'm4a'}');
         // Already downloaded (in another list, or a re-run)? Skip the fetch.
         if (mgr.forOffline && await handler.audioCache.isCached(id) && await file.exists()) {
+          debugPrint('MEHFIL_DL already cached: "${it.track.title}" -> pin only');
           await handler.audioCache.pin(id);
           it.status = DlStatus.done;
           it.path = file.path;
@@ -1398,6 +1405,7 @@ class PlayerController extends ChangeNotifier {
           // why a Spotify import used to take minutes: every song went through
           // YouTube's throttled download instead of the CDN it plays from).
           final jsUrl = await handler.jioSaavnAudioUrl(it.track);
+          debugPrint('MEHFIL_DL jiosaavn "${it.track.title}" url=${jsUrl != null ? 'FOUND' : 'null'} -> ${jsUrl == null ? 'youtube fallback' : 'cdn'}');
           ok = jsUrl != null
               ? await _resolver.downloadUrlTo(jsUrl, file,
                   cancelled: isCancelled, onProgress: reportProgress)
@@ -1407,6 +1415,7 @@ class PlayerController extends ChangeNotifier {
           ok = await _resolver.downloadTo(id, file,
               video: mgr.video, cancelled: isCancelled, onProgress: reportProgress);
         }
+        debugPrint('MEHFIL_DL result "${it.track.title}" -> ${ok ? 'OK ${file.path}' : 'FAILED'}');
         if (ok) {
           if (mgr.forOffline) {
             await handler.audioCache.markCached(id);
