@@ -100,6 +100,18 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+  # Bundle the app's serif so the look no longer depends on each device's own
+  # serif fallback. Gelasio is metrically compatible with Georgia, and it is
+  # declared UNDER the name 'Georgia' on purpose: every existing
+  # `fontFamily: 'Georgia'` reference (and the theme default) now renders this
+  # bundled font, identically on every phone, with no code change. Variable
+  # weight axis 400–700 covers the app's regular/semibold/bold usage.
+  fonts:
+    - family: Georgia
+      fonts:
+        - asset: assets/fonts/Gelasio.ttf
+        - asset: assets/fonts/Gelasio-Italic.ttf
+          style: italic
 
 # Generated from the source logo — run `dart run flutter_launcher_icons` and
 # `dart run flutter_native_splash:create` after dropping the artwork in
