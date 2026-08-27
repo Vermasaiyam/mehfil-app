@@ -1321,6 +1321,9 @@ class PlayerController extends ChangeNotifier {
   Future<void> runDownloads(DownloadManager mgr) async {
     downloads = mgr;
     notifyListeners();
+    // Set when a download resolved a videoId onto an imported track, so the
+    // list is re-saved with those ids for offline playback (see below).
+    var libDirty = false;
     // Keep the CPU awake for the whole run, so backing up a playlist keeps going
     // with the screen off or the app in the background instead of stalling when
     // the device idles. Released in the finally, whatever the outcome.
@@ -1348,14 +1351,23 @@ class PlayerController extends ChangeNotifier {
         it.progress = 0;
         mgr.notify();
         // Matching a title to a video can hang on a bad network — bound it.
-        final id = it.track.videoId ??
-            await _resolver
-                .ensureVideoId(it.track)
-                .timeout(const Duration(seconds: 20), onTimeout: () => null);
+        var id = it.track.videoId;
         if (id == null) {
-          it.status = DlStatus.failed;
-          mgr.notify();
-          continue;
+          id = await _resolver
+              .ensureVideoId(it.track)
+              .timeout(const Duration(seconds: 20), onTimeout: () => null);
+          if (id == null) {
+            it.status = DlStatus.failed;
+            mgr.notify();
+            continue;
+          }
+          // Write the resolved id back onto the (shared) saved-list track and
+          // persist below, so an imported song — which arrives with no videoId —
+          // can be FOUND in the cache offline. Without this a downloaded Spotify
+          // song had its file keyed by an id the offline track never knew, so it
+          // couldn't play with no connection.
+          it.track.videoId = id;
+          libDirty = true;
         }
         // Offline downloads land in the audio cache (keyed by videoId, no
         // extension) so playback reads them with no network; export downloads
@@ -1371,13 +1383,30 @@ class PlayerController extends ChangeNotifier {
           mgr.notify();
           continue;
         }
-        final ok = await _resolver.downloadTo(id, file,
-            video: mgr.forOffline ? false : mgr.video,
-            cancelled: () => it.cancel || mgr.cancelledAll,
-            onProgress: (p) {
-              it.progress = p;
-              mgr.notify();
-            });
+        void reportProgress(double p) {
+          it.progress = p;
+          mgr.notify();
+        }
+
+        bool isCancelled() => it.cancel || mgr.cancelledAll;
+
+        bool ok;
+        if (mgr.forOffline) {
+          // JioSaavn CDN first — the fast path the play chain uses. Only when the
+          // song isn't in JioSaavn's catalogue do we fall back to the slow
+          // on-device YouTube stream, so a backup is as quick as a play (this is
+          // why a Spotify import used to take minutes: every song went through
+          // YouTube's throttled download instead of the CDN it plays from).
+          final jsUrl = await handler.jioSaavnAudioUrl(it.track);
+          ok = jsUrl != null
+              ? await _resolver.downloadUrlTo(jsUrl, file,
+                  cancelled: isCancelled, onProgress: reportProgress)
+              : await _resolver.downloadTo(id, file,
+                  video: false, cancelled: isCancelled, onProgress: reportProgress);
+        } else {
+          ok = await _resolver.downloadTo(id, file,
+              video: mgr.video, cancelled: isCancelled, onProgress: reportProgress);
+        }
         if (ok) {
           if (mgr.forOffline) {
             await handler.audioCache.markCached(id);
@@ -1391,6 +1420,22 @@ class PlayerController extends ChangeNotifier {
         mgr.notify();
       }
     } finally {
+      // Persist any videoIds the download resolved onto imported tracks, so those
+      // songs are findable in the cache offline (the list is saved with the ids
+      // now filled in). Best-effort — never fail a completed download over this.
+      if (libDirty && mgr.listId != null) {
+        try {
+          final list =
+              savedLists.where((e) => e.id == mgr.listId).cast<SavedList?>().firstWhere(
+                    (e) => true,
+                    orElse: () => null,
+                  );
+          if (list != null) {
+            await _library.save(list.copyWith(tracks: list.tracks));
+            await _loadLibrary();
+          }
+        } catch (_) {/* the ids are still set in memory for this session */}
+      }
       // A list is "downloaded" once all its songs are cached offline. Record it
       // only when the run genuinely completed the set, so a cancelled/partial
       // run doesn't flip the badge on.

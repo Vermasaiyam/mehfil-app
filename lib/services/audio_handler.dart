@@ -543,6 +543,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     } catch (_) {/* best-effort */}
   }
 
+  /// The JioSaavn CDN URL for a track, or null if it's not in the catalogue —
+  /// the same resolution the play path uses, exposed so an offline SAVE can pull
+  /// the fast CDN file instead of the slow on-device YouTube stream.
+  Future<String?> jioSaavnAudioUrl(Track track) => _jiosaavn.audioUrl(
+        track.title,
+        artist: track.artistIsUploader ? null : track.artist,
+        seconds: track.seconds,
+      );
+
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
   /// no match, so the caller falls back to YouTube.
   Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {

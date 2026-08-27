@@ -385,6 +385,56 @@ class Resolver {
   /// Downloads one track to [file]. Returns false on any failure, cancel, or if
   /// it takes too long — NEVER hangs. [cancelled] is polled so the user can stop
   /// mid-download even while the network is stalled and no bytes are arriving.
+  /// Download a direct media URL (a JioSaavn CDN file) straight to [file] — the
+  /// FAST path for an offline save. JioSaavn is a plain CDN with none of
+  /// YouTube's throttling/manifest dance, so this is what the play chain already
+  /// uses; pulling the same file for offline makes a backup as quick as a play,
+  /// instead of the slow on-device YouTube stream. Streamed, with progress and
+  /// cancel, bounded so a stall can't hang forever; cleans up on any failure.
+  Future<bool> downloadUrlTo(String url, File file,
+      {void Function(double)? onProgress, bool Function()? cancelled}) async {
+    final client = http.Client();
+    IOSink? sink;
+    try {
+      final res = await client
+          .send(http.Request('GET', Uri.parse(url)))
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) return false;
+      final total = res.contentLength ?? 0;
+      var received = 0;
+      final out = file.openWrite();
+      sink = out;
+      var cancelledMid = false;
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
+        if (cancelled?.call() ?? false) {
+          cancelledMid = true;
+          break;
+        }
+        out.add(chunk);
+        received += chunk.length;
+        if (total > 0) onProgress?.call((received / total).clamp(0.0, 1.0));
+      }
+      await out.flush();
+      await out.close();
+      sink = null;
+      if (cancelledMid) {
+        if (await file.exists()) await file.delete();
+        return false;
+      }
+      return true;
+    } catch (_) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+      return false;
+    } finally {
+      client.close();
+    }
+  }
+
   Future<bool> downloadTo(String videoId, File file,
       {required bool video,
       void Function(double)? onProgress,
