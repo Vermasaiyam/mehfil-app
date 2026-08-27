@@ -118,6 +118,13 @@ const List<AppScene> _rooms = [
     mean: 28.9,
     edge: 33.6,
   ),
+  AppScene(
+    id: 'diwali',
+    asset: 'assets/images/cover_image7.webp',
+    label: 'Diwali on the ghat',
+    mean: 29.1,
+    edge: 18.0,
+  ),
 ];
 
 /// THE GENTLEST CYCLE THROUGH THE ROOMS.

@@ -85,7 +85,7 @@ void main() {
     // Both sides derive the shown order from the same measurements, so this
     // pins the DERIVED sequence — if either table's numbers drift, it moves.
     expect(appScenes.map((s) => s.id).toList(),
-        ['baithak', 'taare', 'riyaz', 'maidan', 'chhat', 'dawat']);
+        ['baithak', 'taare', 'chhat', 'maidan', 'riyaz', 'diwali', 'dawat']);
     final byId = {for (final s in appScenes) s.id: s};
     expect(byId['baithak']!.mean, 21.3);
     expect(byId['chhat']!.mean, 32.5);
@@ -93,6 +93,7 @@ void main() {
     expect(byId['maidan']!.mean, 66.3);
     expect(byId['dawat']!.mean, 27.7);
     expect(byId['taare']!.mean, 28.9);
+    expect(byId['diwali']!.mean, 29.1);
   });
 
   test('one rotation is shared, and starting twice starts one timer', () {
