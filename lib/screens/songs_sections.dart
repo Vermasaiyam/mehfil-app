@@ -32,11 +32,16 @@ class LikedSongsBody extends StatelessWidget {
           );
         }
         List<Track> tracks() => [for (final s in liked) s.toTrack()];
+        // The gold button mirrors the list's state, like the playlist cards: a
+        // Pause when Liked Songs is the playing list, and it toggles rather than
+        // restarting from the top.
+        final active = c.currentListId == PlayerController.likedId;
         return SelectableSongs(
           songs: liked,
           header: _LikedHeader(
             count: liked.length,
-            onPlay: () => c.playLiked(tracks()),
+            playing: active && c.playing,
+            onPlay: () => active ? c.toggle() : c.playLiked(tracks()),
             onShuffle: () {
               if (!c.shuffle) c.toggleShuffle();
               c.playLiked(tracks());
@@ -52,7 +57,11 @@ class LikedSongsBody extends StatelessWidget {
 /// hearted cover, the title and count, and the big Play / Shuffle buttons.
 class _LikedHeader extends StatelessWidget {
   const _LikedHeader(
-      {required this.count, required this.onPlay, required this.onShuffle});
+      {required this.count,
+      required this.onPlay,
+      required this.onShuffle,
+      this.playing = false});
+  final bool playing;
   final int count;
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
@@ -119,7 +128,8 @@ class _LikedHeader extends StatelessWidget {
                   width: 52,
                   height: 52,
                   decoration: const BoxDecoration(color: Gold.c400, shape: BoxShape.circle),
-                  child: const Icon(Icons.play_arrow_rounded, color: AppInk.c900, size: 30),
+                  child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: AppInk.c900, size: 30),
                 ),
               ),
             ],
