@@ -10,6 +10,7 @@ import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
+import '../widgets/why_mehfil.dart';
 import 'about_screen.dart';
 import 'auth_sheet.dart';
 import 'feedback_sheet.dart';
@@ -33,7 +34,10 @@ class AccountSheet extends StatelessWidget {
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: Column(
+        // Scrollable: with the guest pitch card added, the content can outrun a
+        // short screen. A bottom sheet won't scroll on its own.
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -54,6 +58,32 @@ class AccountSheet extends StatelessWidget {
               Text(user.email, style: const TextStyle(color: Cream.c400, fontSize: 12.5)),
             ],
             const SizedBox(height: 18),
+
+            // A guest's first need is to log in — so it sits right under the
+            // greeting, not below the stats, and reads as one short word the
+            // way Spotify's does.
+            if (user == null && FirebaseService.enabled) ...[
+              FilledButton(
+                onPressed: () {
+                  if (blockedOffline(context,
+                      'Signing in needs a connection. Come back online to link your account.')) {
+                    return;
+                  }
+                  _open(context, const AuthSheet());
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: Cream.c50,
+                  foregroundColor: AppInk.c900,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Log in'),
+              ),
+              const SizedBox(height: 14),
+              const WhyMehfil(),
+              const SizedBox(height: 16),
+            ],
 
             // ── your listening ──
             // Combined across your devices when signed in; this device's own
@@ -121,25 +151,7 @@ class AccountSheet extends StatelessWidget {
             ],
 
             if (FirebaseService.enabled) ...[
-              if (user == null)
-                FilledButton(
-                  onPressed: () {
-                    if (blockedOffline(context,
-                        'Signing in needs a connection. Come back online to link your account.')) {
-                      return;
-                    }
-                    _open(context, const AuthSheet());
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Cream.c50,
-                    foregroundColor: AppInk.c900,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Sign in — carry your library between devices'),
-                )
-              else
+              if (user != null)
                 OutlinedButton(
                   onPressed: () {
                     if (blockedOffline(context,
@@ -185,6 +197,7 @@ class AccountSheet extends StatelessWidget {
               ],
             ),
           ],
+        ),
         ),
       ),
     );

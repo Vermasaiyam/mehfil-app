@@ -19,8 +19,8 @@ import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/offline_dialog.dart';
+import '../widgets/profile_avatar.dart';
 import '../widgets/song_search.dart';
-import 'account_sheet.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
 import 'player_screen.dart';
@@ -320,19 +320,19 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _titleRow(PlayerController c) => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 8, 10, 0),
+        padding: const EdgeInsets.fromLTRB(20, 8, 10, 0),
         child: Row(
           children: [
+            // Identity lives here now — a round avatar top-left, the way Spotify
+            // puts it. Same "You" sheet the old person-icon opened.
+            Padding(
+              key: widget.accountKey,
+              padding: const EdgeInsets.only(right: 12),
+              child: const ProfileAvatar(),
+            ),
             const Text('महफ़िल',
                 style: TextStyle(fontSize: 26, color: Cream.c50, height: 1)),
             const Spacer(),
-            IconButton(
-              key: widget.accountKey,
-              tooltip: 'You',
-              onPressed: () => _sheet(const AccountSheet()),
-              icon: const Icon(Icons.person_outline_rounded, color: Gold.c400),
-              visualDensity: VisualDensity.compact,
-            ),
             IconButton(
               tooltip: 'Text size',
               onPressed: () => _sheet(const SettingsSheet()),

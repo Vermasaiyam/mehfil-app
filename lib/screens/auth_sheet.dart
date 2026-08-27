@@ -121,7 +121,7 @@ class _AuthSheetState extends State<AuthSheet> {
                       color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
               const SizedBox(height: 4),
               const Text(
-                'Sign in and your playlists follow you between your phone and the website. Everything works without it too.',
+                'Your library follows you everywhere.',
                 style: TextStyle(color: Cream.c400, fontSize: 12.5, height: 1.4),
               ),
               const SizedBox(height: 18),
