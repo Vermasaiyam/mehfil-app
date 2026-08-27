@@ -1388,7 +1388,11 @@ class PlayerController extends ChangeNotifier {
   }
 
   static final _mixListRe = RegExp(r'[?&]list=(RD[A-Za-z0-9_-]+)');
-  static final _rdSeedRe = RegExp(r'^RD([A-Za-z0-9_-]{11})$');
+  // A YouTube "My Mix" is `RDMM` + the 11-char seed video; a plain auto-mix is
+  // `RD` + the seed. Accept the optional `MM` so a stored My-Mix id (which keeps
+  // only the RD id, no `v=`) still yields its seed instead of falling through to
+  // a text search — the "Nothing was found" a re-opened My Mix used to give.
+  static final _rdSeedRe = RegExp(r'^RD(?:MM)?([A-Za-z0-9_-]{11})$');
 
   /// A mix needs its RD id and the seed video it's built around. The seed is the
   /// v= param, or — for an `RD`+videoId auto-mix — the id embedded in the list.
