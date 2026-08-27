@@ -100,17 +100,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-  # Bundle the app's serif so the look no longer depends on each device's own
-  # serif fallback. Gelasio is metrically compatible with Georgia, and it is
-  # declared UNDER the name 'Georgia' on purpose: every existing
-  # `fontFamily: 'Georgia'` reference (and the theme default) now renders this
-  # bundled font, identically on every phone, with no code change. Variable
-  # weight axis 400–700 covers the app's regular/semibold/bold usage.
+  # The app's typeface — Montserrat, the widely-used stand-in for Spotify's
+  # proprietary "Circular": the same geometric sans, so the whole app reads like
+  # Spotify. Bundled (not a device fallback) so it looks identical on every
+  # phone. Variable weight axis covers the app's regular/semibold/bold usage.
   fonts:
-    - family: Georgia
+    - family: Montserrat
       fonts:
-        - asset: assets/fonts/Gelasio.ttf
-        - asset: assets/fonts/Gelasio-Italic.ttf
+        - asset: assets/fonts/Montserrat.ttf
+        - asset: assets/fonts/Montserrat-Italic.ttf
           style: italic
 
 # Generated from the source logo — run `dart run flutter_launcher_icons` and

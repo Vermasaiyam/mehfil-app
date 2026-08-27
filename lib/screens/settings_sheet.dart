@@ -36,7 +36,7 @@ class SettingsSheet extends StatelessWidget {
           const SizedBox(height: 20),
           Text('Text size',
               style: TextStyle(
-                  color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+                  color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
           const SizedBox(height: 4),
           Text('Larger text, across the whole app.',
               style: TextStyle(color: Cream.c400, fontSize: 13)),
@@ -58,7 +58,7 @@ class SettingsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text('Offline music',
-              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
           const SizedBox(height: 4),
           Text('Songs you play are kept on this device so they can play again with no connection.',
               style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.4)),

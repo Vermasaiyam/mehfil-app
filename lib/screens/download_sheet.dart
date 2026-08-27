@@ -151,7 +151,7 @@ class _DownloadsSheet extends StatelessWidget {
                             children: [
                               const Text('Downloading',
                                   style: TextStyle(
-                                      color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
+                                      color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
                               Text('${mgr.doneCount} of ${mgr.items.length} done',
                                   style: const TextStyle(color: Cream.c400, fontSize: 12)),
                             ],
@@ -307,7 +307,7 @@ Future<bool?> _pickFormat(BuildContext context, int count) {
             const SizedBox(height: 16),
             Text('Download $what',
                 style: const TextStyle(
-                    color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+                    color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
             const SizedBox(height: 4),
             Text('Saved to your device — pick a format.',
                 style: TextStyle(color: Cream.c400, fontSize: 12.5)),

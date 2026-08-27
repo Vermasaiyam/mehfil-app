@@ -68,7 +68,7 @@ ThemeData mehfilTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: AppInk.c900,
-    fontFamily: 'Georgia',
+    fontFamily: 'Montserrat',
     sliderTheme: const SliderThemeData(
       trackHeight: 3,
       activeTrackColor: Gold.c400,

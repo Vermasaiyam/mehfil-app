@@ -24,7 +24,7 @@ Future<MergeChoice?> showMergeChoice(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Welcome back',
-                style: TextStyle(color: Cream.c50, fontSize: 22, fontFamily: 'Georgia')),
+                style: TextStyle(color: Cream.c50, fontSize: 22, fontFamily: 'Montserrat')),
             const SizedBox(height: 8),
             Text(
               'Your account already has ${_lists(accountCount)}, and this phone has '

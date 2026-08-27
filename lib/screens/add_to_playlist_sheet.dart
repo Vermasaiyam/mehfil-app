@@ -91,7 +91,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Add to a playlist',
-                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
             const SizedBox(height: 2),
             Text(widget.track.title,
                 maxLines: 1,

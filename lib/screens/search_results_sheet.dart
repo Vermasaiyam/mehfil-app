@@ -83,7 +83,7 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
                 child: Text('Results for “${widget.query}”',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Georgia')),
+                    style: const TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat')),
               ),
               // Dismissing the sheet stops the search — this is the explicit stop.
               TextButton(

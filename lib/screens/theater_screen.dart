@@ -264,7 +264,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
               track?.title ?? '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Cream.c50, fontSize: 15, fontFamily: 'Georgia'),
+              style: const TextStyle(color: Cream.c50, fontSize: 15, fontFamily: 'Montserrat'),
             ),
           ),
           TextButton.icon(
@@ -372,7 +372,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: Cream.c50, fontSize: 15, fontFamily: 'Georgia'),
+                              color: Cream.c50, fontSize: 15, fontFamily: 'Montserrat'),
                         ),
                       ),
                     ],

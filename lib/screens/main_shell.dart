@@ -503,7 +503,7 @@ class _SearchTabState extends State<_SearchTab> {
           child: Padding(
             padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Text('Search',
-                style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Georgia')),
+                style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Montserrat')),
           ),
         ),
         SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _searchBar())),
@@ -627,7 +627,7 @@ class _LibraryTabState extends State<_LibraryTab> {
                   child: ProfileAvatar(size: 28),
                 ),
                 const Text('Library',
-                    style: TextStyle(color: Cream.c50, fontSize: 24, fontFamily: 'Georgia')),
+                    style: TextStyle(color: Cream.c50, fontSize: 24, fontFamily: 'Montserrat')),
                 const Spacer(),
                 const _JamButton(),
                 const _SyncButton(),

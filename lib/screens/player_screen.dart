@@ -245,7 +245,7 @@ class _TitleBlock extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                    color: Cream.c50, fontSize: 24, height: 1.15, fontFamily: 'Georgia'),
+                    color: Cream.c50, fontSize: 24, height: 1.15, fontFamily: 'Montserrat'),
               ),
               if (t?.artist != null) ...[
                 const SizedBox(height: 6),
@@ -521,7 +521,7 @@ class SpeedSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Playback speed',
-                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
             const SizedBox(height: 14),
             Wrap(
               spacing: 8,

@@ -17,7 +17,7 @@ Future<void> showOfflineDialog(BuildContext context, String message) {
           const Icon(Icons.wifi_off_rounded, color: Gold.c400, size: 20),
           const SizedBox(width: 10),
           const Text("You're offline",
-              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
         ],
       ),
       content: Text(message,

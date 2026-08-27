@@ -112,7 +112,7 @@ class _JamSheetState extends State<_JamSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Jam',
-                style: TextStyle(color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
+                style: TextStyle(color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
             const SizedBox(height: 2),
             const Text('One song, every device, at the same moment',
                 style: TextStyle(color: Cream.c600, fontSize: 12)),
