@@ -102,7 +102,7 @@ class _MainShellState extends State<MainShell> {
       const TourStep(
         title: 'Welcome to Mehfil',
         body:
-            'A quiet place to play the playlists you already have — and it keeps every song playing with your screen off. A quick tour; leave any time.',
+            'Every app’s premium, free, in one place — your playlists from six services, audio or video, offline downloads, and jams with friends. If you know Spotify, you already know your way around. A quick tour; leave any time.',
       ),
       TourStep(
         target: _pasteKey,
@@ -120,7 +120,7 @@ class _MainShellState extends State<MainShell> {
         target: _accountKey,
         title: 'You',
         body:
-            'Sign in (optional), see your listening, and send a word to us. Signing in makes your library follow you to every device.',
+            'Your picture, top-left — tap it to log in (optional), see your listening, and read what makes Mehfil different. Signing in makes your library follow you to every device.',
       ),
       const TourStep(
         title: 'Search & Library',
@@ -130,7 +130,7 @@ class _MainShellState extends State<MainShell> {
       const TourStep(
         title: 'The full player',
         body:
-            'Whatever is playing sits in the bar above the tabs — tap it for the big player, with lyrics, speed and Watch video. That is everything. Enjoy.',
+            'Whatever is playing sits in the bar above the tabs — tap it for the big player. The heart likes the song; the “⋯” holds add-to-playlist, lyrics, speed, video and share, right where Spotify keeps them. Enjoy.',
       ),
     ]);
   }
