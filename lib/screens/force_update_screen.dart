@@ -186,13 +186,13 @@ class UpdatingScreen extends StatelessWidget {
                     const SizedBox(height: 8),
                     TextButton(
                       onPressed: () async {
-                        final ok = await service.openUpdate();
+                        final ok = await service.openWebsiteDownload();
                         if (!ok && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                              content: Text('Could not open the download. Try again.')));
+                              content: Text('Could not open the website. Try again.')));
                         }
                       },
-                      child: const Text('Download in browser instead',
+                      child: const Text('Get the app from the website',
                           style: TextStyle(color: Cream.c400)),
                     ),
                     if (!forced)

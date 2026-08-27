@@ -10,6 +10,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
+
 /// IN-APP UPDATE for the sideloaded APK.
 ///
 /// The app is built by hand and published to the public `mehfil-releases` repo
@@ -348,6 +350,19 @@ class UpdateService extends ChangeNotifier {
       return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not open the update: $e');
+      return false;
+    }
+  }
+
+  /// Open the website's "Get the app" page in the browser — the download page
+  /// with the button and the one-time install steps, rather than a raw APK link.
+  /// The friendlier fallback: it lands somewhere that explains what to do.
+  Future<bool> openWebsiteDownload() async {
+    final url = '${AppConfig.backendUrl}/download';
+    try {
+      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: could not open the download page: $e');
       return false;
     }
   }
