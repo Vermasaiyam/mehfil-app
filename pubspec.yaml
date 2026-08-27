@@ -106,10 +106,13 @@ flutter:
   # value, so everything came out spidery and hard to read. With real weight
   # files each FontWeight renders as the actual cut, so Regular reads solid and
   # Bold reads bold — the clean, legible look Spotify has.
+  # Baseline is MEDIUM, not Regular: at Regular the app read far lighter than
+  # Spotify (which runs medium body and bold headings). Unweighted text maps to
+  # the 500 cut so everything is solid; headings ask for w700 (Bold) explicitly.
   fonts:
     - family: Montserrat
       fonts:
-        - asset: assets/fonts/Montserrat-400.ttf
+        - asset: assets/fonts/Montserrat-500.ttf
           weight: 400
         - asset: assets/fonts/Montserrat-500.ttf
           weight: 500

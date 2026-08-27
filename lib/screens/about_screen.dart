@@ -66,7 +66,7 @@ class AboutScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         title: const Text('About Mehfil',
-            style: TextStyle(color: Cream.c50, fontFamily: 'Montserrat')),
+            style: TextStyle(color: Cream.c50, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
         iconTheme: const IconThemeData(color: Cream.c200),
       ),
       body: SafeArea(
@@ -89,7 +89,7 @@ class AboutScreen extends StatelessWidget {
                 children: [
                   Text(c.$1,
                       style: const TextStyle(
-                          color: Cream.c50, fontSize: 17, fontFamily: 'Montserrat')),
+                          color: Cream.c50, fontSize: 17, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   Text(c.$2,
                       style: const TextStyle(color: Cream.c200, fontSize: 13, height: 1.5)),
@@ -137,7 +137,7 @@ class AboutScreen extends StatelessWidget {
           _eyebrow('Get in touch'),
           const SizedBox(height: 4),
           Text('Saiyam Verma',
-              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat')),
+              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
           for (final l in _links)
             InkWell(

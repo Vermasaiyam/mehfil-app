@@ -43,7 +43,7 @@ class QueueSheet extends StatelessWidget {
                   children: [
                     const Text('Queue',
                         style: TextStyle(
-                            color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
+                            color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                     const SizedBox(height: 2),
                     Text(
                       c.tracks.isEmpty

@@ -56,7 +56,7 @@ class AccountSheet extends StatelessWidget {
             const SizedBox(height: 18),
             Text(user == null ? hello : '$hello, ${user.name}',
                 style: const TextStyle(
-                    color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
+                    color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
             if (user != null && user.email.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(user.email, style: const TextStyle(color: Cream.c400, fontSize: 12.5)),

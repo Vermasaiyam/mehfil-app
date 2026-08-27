@@ -903,12 +903,12 @@ class _ClockState extends State<Clock> with WidgetsBindingObserver, ForegroundTi
               TextSpan(
                 text: '$h:$m',
                 style: const TextStyle(
-                    color: Cream.c50, fontSize: 38, fontFamily: 'Montserrat', height: 1),
+                    color: Cream.c50, fontSize: 38, fontFamily: 'Montserrat', fontWeight: FontWeight.w700, height: 1),
               ),
               TextSpan(
                 text: ' $ampm',
                 style: TextStyle(
-                    color: Cream.c400, fontSize: 18, fontFamily: 'Montserrat', height: 1),
+                    color: Cream.c400, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700, height: 1),
               ),
             ],
           ),
@@ -967,7 +967,7 @@ class _GreetingLineState extends State<GreetingLine>
       children: [
         Text(_g.hello,
             style: const TextStyle(
-                color: Cream.c50, fontSize: 21, fontFamily: 'Montserrat')),
+                color: Cream.c50, fontSize: 21, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Text(_g.line,
             style: const TextStyle(color: Cream.c400, fontSize: 12.5, height: 1.4)),
@@ -1024,7 +1024,7 @@ class _QuoteLineState extends State<_QuoteLine>
                 color: Cream.c200,
                 fontSize: 15,
                 height: q.hi ? 1.8 : 1.5,
-                fontFamily: 'Montserrat'),
+                fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
           ),
           if (q.who != null) ...[
             const SizedBox(height: 6),

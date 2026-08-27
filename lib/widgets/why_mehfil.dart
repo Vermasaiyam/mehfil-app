@@ -38,7 +38,7 @@ class WhyMehfil extends StatelessWidget {
               Expanded(
                 child: Text('Every app’s premium — free, in one place',
                     style: const TextStyle(
-                        color: Cream.c50, fontSize: 14.5, fontFamily: 'Montserrat')),
+                        color: Cream.c50, fontSize: 14.5, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
               ),
             ],
           ),

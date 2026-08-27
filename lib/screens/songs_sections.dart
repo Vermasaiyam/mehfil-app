@@ -95,7 +95,7 @@ class _LikedHeader extends StatelessWidget {
                   children: [
                     const Text('Liked Songs',
                         style: TextStyle(
-                            color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
+                            color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                     const SizedBox(height: 3),
                     Text('$count ${count == 1 ? 'song' : 'songs'}',
                         style: const TextStyle(color: Cream.c400, fontSize: 12.5)),
@@ -613,7 +613,7 @@ class _BrowseAllGridState extends State<BrowseAllGrid> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Browse all',
-                style: TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat')),
+                style: TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             GridView.count(
               shrinkWrap: true,

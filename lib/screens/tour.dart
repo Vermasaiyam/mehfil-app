@@ -131,7 +131,7 @@ class _TourOverlayState extends State<_TourOverlay> {
             const SizedBox(height: 8),
             Text(step.title,
                 style: const TextStyle(
-                    color: Cream.c50, fontSize: 19, fontFamily: 'Montserrat')),
+                    color: Cream.c50, fontSize: 19, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Text(step.body,
                 style: const TextStyle(color: Cream.c200, fontSize: 13.5, height: 1.5)),

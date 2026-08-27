@@ -55,7 +55,7 @@ class _ChangePlaylistSheet extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text('Change playlist',
-                      style: TextStyle(color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
+                      style: TextStyle(color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                 ),
               ),
               // Opening a list closes the sheet, landing back on the player.

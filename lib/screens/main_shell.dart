@@ -331,7 +331,8 @@ class _HomeTabState extends State<_HomeTab> {
               child: const ProfileAvatar(),
             ),
             const Text('महफ़िल',
-                style: TextStyle(fontSize: 26, color: Cream.c50, height: 1)),
+                style: TextStyle(
+                    fontSize: 26, color: Cream.c50, height: 1, fontWeight: FontWeight.w700)),
             const Spacer(),
             IconButton(
               tooltip: 'Text size',
@@ -513,7 +514,7 @@ class _SearchTabState extends State<_SearchTab> {
           child: Padding(
             padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Text('Search',
-                style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Montserrat')),
+                style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
           ),
         ),
         SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _searchBar())),
@@ -637,7 +638,7 @@ class _LibraryTabState extends State<_LibraryTab> {
                   child: ProfileAvatar(size: 28),
                 ),
                 const Text('Library',
-                    style: TextStyle(color: Cream.c50, fontSize: 24, fontFamily: 'Montserrat')),
+                    style: TextStyle(color: Cream.c50, fontSize: 24, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                 const Spacer(),
                 const _JamButton(),
                 const _SyncButton(),

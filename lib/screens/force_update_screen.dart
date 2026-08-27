@@ -33,7 +33,7 @@ class ForceUpdateScreen extends StatelessWidget {
                     'Time to update Mehfil',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        color: Cream.c50, fontSize: 22, fontFamily: 'Montserrat'),
+                        color: Cream.c50, fontSize: 22, fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -135,7 +135,7 @@ class UpdatingScreen extends StatelessWidget {
                   const SizedBox(height: 22),
                   Text(title,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Cream.c50, fontSize: 21, fontFamily: 'Montserrat')),
+                      style: const TextStyle(color: Cream.c50, fontSize: 21, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                   const SizedBox(height: 12),
                   Text(subtitle,
                       textAlign: TextAlign.center,

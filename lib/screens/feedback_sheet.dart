@@ -79,7 +79,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
               const SizedBox(height: 18),
               const Text('Tell us what you think',
                   style: TextStyle(
-                      color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
+                      color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
               const SizedBox(height: 14),
               Row(
                 children: [

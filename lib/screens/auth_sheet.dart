@@ -118,7 +118,7 @@ class _AuthSheetState extends State<AuthSheet> {
               const SizedBox(height: 18),
               Text(title,
                   style: const TextStyle(
-                      color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat')),
+                      color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
               const Text(
                 'Your library follows you everywhere.',
