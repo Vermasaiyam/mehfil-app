@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../services/songs_service.dart';
+import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/offline_dialog.dart';
 import '../widgets/song_tile.dart';
 import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
@@ -573,6 +575,113 @@ class _Card extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     color: active ? Gold.c400 : Cream.c200, fontSize: 12, height: 1.25)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Browse all" — the console-set stations as a grid of colourful category
+/// cards, the way Spotify fills its Search page. One tap plays the station.
+/// Renders nothing until stations are configured (same as the home strip).
+class BrowseAllGrid extends StatefulWidget {
+  const BrowseAllGrid({super.key});
+  @override
+  State<BrowseAllGrid> createState() => _BrowseAllGridState();
+}
+
+class _BrowseAllGridState extends State<BrowseAllGrid> {
+  late final Future<List<Station>> _future = StationsService().fetch();
+
+  // Deep, warm tones that sit on ink without fighting the cream palette — the
+  // Spotify "category card" look, tuned to this theme. Picked by index.
+  static const _palette = [
+    Color(0xFF5B3A29), Color(0xFF2E4A4A), Color(0xFF4A2E43),
+    Color(0xFF3A4A2E), Color(0xFF2E3A5B), Color(0xFF5B4A2E),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Station>>(
+      future: _future,
+      builder: (context, snap) {
+        final stations = snap.data ?? const <Station>[];
+        if (stations.isEmpty) return const SizedBox.shrink();
+        final c = context.read<PlayerController>();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Browse all',
+                style: TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Georgia')),
+            const SizedBox(height: 12),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.6,
+              children: [
+                for (var i = 0; i < stations.length; i++)
+                  _BrowseCard(
+                    station: stations[i],
+                    color: _palette[i % _palette.length],
+                    onTap: () {
+                      if (blockedOffline(context,
+                          'Stations load fresh from the internet — connect to play one.')) {
+                        return;
+                      }
+                      c.open(stations[i].list);
+                    },
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BrowseCard extends StatelessWidget {
+  const _BrowseCard(
+      {required this.station, required this.color, required this.onTap});
+  final Station station;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Text(station.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15)),
+            // The tilted note in the corner — Spotify's category-card motif.
+            Positioned(
+              right: -8,
+              bottom: -6,
+              child: Transform.rotate(
+                angle: 0.4,
+                child: Icon(Icons.music_note_rounded,
+                    color: Colors.black.withValues(alpha: 0.22), size: 46),
+              ),
+            ),
           ],
         ),
       ),

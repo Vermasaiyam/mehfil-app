@@ -513,6 +513,10 @@ class _SearchTabState extends State<_SearchTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const SizedBox(height: 18),
+                // "Browse all" — the colourful station grid Spotify fills its
+                // Search page with. Hides itself when no stations are set.
+                const BrowseAllGrid(),
                 const Divider(color: Colors.white10, height: 34),
                 Text('Your songs',
                     style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
