@@ -112,15 +112,14 @@ class _JamSheetState extends State<_JamSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Jam',
-                style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Georgia')),
+                style: TextStyle(color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
             const SizedBox(height: 2),
             const Text('One song, every device, at the same moment',
                 style: TextStyle(color: Cream.c600, fontSize: 12)),
             const SizedBox(height: 16),
             if (!signedIn)
               const Text(
-                'Sign in first. A jam needs to know who is who — both to keep the room yours '
-                'and to say who changed the song.',
+                'Sign in first — a jam needs to know who is who.',
                 style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.5),
               )
             else if (jam.room != null)
@@ -135,8 +134,7 @@ class _JamSheetState extends State<_JamSheet> {
 
   List<Widget> _startOrJoin(JamService jam) => [
         const Text(
-          'Start a room and read out the code. Everyone who joins hears the same song at the '
-          'same second — several phones in one room is the point of it.',
+          'Start a room and read out the code. Everyone who joins hears the same song, together.',
           style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.5),
         ),
         const SizedBox(height: 14),
