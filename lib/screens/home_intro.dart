@@ -214,10 +214,15 @@ class _OnRepeatState extends State<_OnRepeat> {
     return FutureBuilder<List<RecTrack>>(
       future: _future,
       builder: (context, snap) {
-        final recs = snap.data ?? const <RecTrack>[];
-        if (recs.length < 4) return const SizedBox.shrink();
         // watch so the playing-song highlight follows the queue.
         final c = context.watch<PlayerController>();
+        final all = snap.data ?? const <RecTrack>[];
+        // Offline: On Repeat can only offer what's cached, like every other
+        // surface — so filter to backed-up songs (and hide if too few remain).
+        final recs = c.offlineRestricted
+            ? all.where((r) => c.isSongCached(r.videoId)).toList()
+            : all;
+        if (recs.length < 4) return const SizedBox.shrink();
         final playingHere = c.currentListId == PlayerController.onRepeatId;
         final curId = c.current?.videoId;
         final first = recs.first;

@@ -37,44 +37,37 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   // Show the live list. Dismissible: the run continues if it's swiped away.
   if (context.mounted) await _showList(context, mgr);
 
-  // Closed early while still working → a banner to reopen the list or stop.
-  if (mgr.active) {
-    messenger.showMaterialBanner(MaterialBanner(
-      backgroundColor: AppInk.c800,
+  // Closed early while still working → a BOTTOM strip to reopen the list, not a
+  // MaterialBanner (which Material pins to the top and covered the app). Stays up
+  // until the run ends; tapping View opens the list and, if it's still going when
+  // that's dismissed, the strip comes back so there's always a way in.
+  void showProgress() {
+    if (!mgr.active) return;
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(days: 1),
+      backgroundColor: AppInk.c700,
       content: AnimatedBuilder(
         animation: mgr,
-        builder: (_, __) => Row(children: [
-          const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text('Downloading ${mgr.doneCount}/${mgr.items.length}…',
-                style: const TextStyle(color: Cream.c200, fontSize: 13.5)),
-          ),
-        ]),
+        builder: (_, __) => Text('Downloading ${mgr.doneCount}/${mgr.items.length}…',
+            style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
       ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            messenger.hideCurrentMaterialBanner();
-            final ctx = navigatorKey.currentContext;
-            if (ctx != null) _showList(ctx, mgr);
-          },
-          child: const Text('View', style: TextStyle(color: Cream.c200)),
-        ),
-        TextButton(
-          onPressed: mgr.cancelAll,
-          child: const Text('Cancel all', style: TextStyle(color: Cream.c200)),
-        ),
-      ],
+      action: SnackBarAction(
+        label: 'View',
+        textColor: Gold.c400,
+        onPressed: () async {
+          final ctx = navigatorKey.currentContext;
+          if (ctx != null) await _showList(ctx, mgr);
+          showProgress(); // reopen affordance persists while it's still working
+        },
+      ),
     ));
   }
 
-  // Wait for the run to finish, then clear the banner, offer the files, report.
+  showProgress();
+
+  // Wait for the run to finish, then clear the strip, offer the files, report.
   await run;
-  messenger.hideCurrentMaterialBanner();
+  messenger.hideCurrentSnackBar();
   await _share(mgr); // no-op if the sheet's Save already shared them
   messenger.showSnackBar(SnackBar(content: Text(_resultMessage(mgr))));
 }
