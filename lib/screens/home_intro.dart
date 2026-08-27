@@ -149,30 +149,33 @@ class _OnRepeatState extends State<_OnRepeat> {
                 children: [
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 264),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
+                    child: SingleChildScrollView(
                       physics: const ClampingScrollPhysics(),
-                      itemCount: recs.length,
-                      itemBuilder: (_, i) {
-                        final r = recs[i];
-                        final t = Track(
-                            videoId: r.videoId,
-                            title: r.title ?? 'Unknown',
-                            artist: r.artist,
-                            artUrl: r.art);
-                        return _SongRow(
-                          track: t,
-                          index: i,
-                          active: playingHere && r.videoId == curId,
-                          onPlay: () => c.playRecommendedAt(i),
-                          onQueue: () {
-                            c.addTrackToQueue(t);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Added to the queue')));
-                          },
-                        );
-                      },
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < recs.length; i++)
+                            Builder(builder: (context) {
+                              final r = recs[i];
+                              final t = Track(
+                                  videoId: r.videoId,
+                                  title: r.title ?? 'Unknown',
+                                  artist: r.artist,
+                                  artUrl: r.art);
+                              return _SongRow(
+                                track: t,
+                                index: i,
+                                active: playingHere && r.videoId == curId,
+                                onPlay: () => c.playRecommendedAt(i),
+                                onQueue: () {
+                                  c.addTrackToQueue(t);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Added to the queue')));
+                                },
+                              );
+                            }),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -227,7 +230,7 @@ class _SavedPlaylists extends StatelessWidget {
     // web behaviour). Mixes always shows; an explicitly pinned single stays.
     final lists = c.savedLists
         .where((l) =>
-            l.id == PlayerController.mixesId || l.tracks.length > 1 || l.pinned)
+            l.id == PlayerController.mixesId || l.count > 1 || l.pinned)
         .toList();
     if (lists.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -271,13 +274,17 @@ class _PlaylistCard extends StatelessWidget {
           collapsedIconColor: Cream.c600,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           childrenPadding: const EdgeInsets.only(bottom: 6),
+          // A synced playlist is a stub (a count, no songs) until it's opened —
+          // load its songs the first time the card is expanded so they show.
+          onExpansionChanged: (open) {
+            if (open && songs.isEmpty) c.ensureListTracks(list);
+          },
           leading: _Thumb(url: list.artUrl),
           title: Text(list.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Cream.c50, fontSize: 14)),
-          subtitle: Text(
-              songs.isEmpty ? 'Tap play to open' : '${songs.length} songs',
+          subtitle: Text('${list.count} songs',
               style: const TextStyle(color: Cream.c400, fontSize: 11.5)),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -297,23 +304,43 @@ class _PlaylistCard extends StatelessWidget {
             if (songs.isNotEmpty)
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 264),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.zero,
+                child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
-                  itemCount: songs.length,
-                  itemBuilder: (_, i) => _SongRow(
-                    track: songs[i],
-                    index: i,
-                    active: playingHere && songs[i].videoId == curId,
-                    onPlay: () => c.playFromSaved(list, i),
-                    onQueue: () => _queued(context, c, songs[i]),
-                    // Only a playlist you built (Mixes included) can have songs
-                    // removed — a source playlist's songs come from its link.
-                    onRemove:
-                        list.isOwn ? () => c.removeFromOwnList(list.id, songs[i]) : null,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < songs.length; i++)
+                        _SongRow(
+                          track: songs[i],
+                          index: i,
+                          active: playingHere && songs[i].videoId == curId,
+                          onPlay: () => c.playFromSaved(list, i),
+                          onQueue: () => _queued(context, c, songs[i]),
+                          // Only a playlist you built (Mixes included) can have
+                          // songs removed — a source list's come from its link.
+                          onRemove: list.isOwn
+                              ? () => c.removeFromOwnList(list.id, songs[i])
+                              : null,
+                        ),
+                    ],
                   ),
                 ),
+              )
+            else if (c.isHydrating(list.id))
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Center(
+                  child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text('Tap play to load its songs.',
+                    style: TextStyle(color: Cream.c600, fontSize: 12.5)),
               ),
             Wrap(
               spacing: 4,

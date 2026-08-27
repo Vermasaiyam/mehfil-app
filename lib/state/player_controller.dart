@@ -488,6 +488,43 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lists whose songs are being fetched for their card (see [ensureListTracks]),
+  /// so the UI can show a spinner instead of an empty body.
+  final Set<String> _hydratingLists = {};
+  bool isHydrating(String id) => _hydratingLists.contains(id);
+
+  /// Load a stub list's songs so its card can SHOW them — a playlist pulled from
+  /// the account carries only a count until it is opened. This fills the tracks
+  /// in place WITHOUT playing it and WITHOUT bumping its play count (unlike
+  /// opening it). Own lists / already-filled lists / offline are no-ops, and it
+  /// fails open — a hiccup just leaves the card to say it has nothing yet.
+  Future<void> ensureListTracks(SavedList entry) async {
+    if (entry.tracks.isNotEmpty || entry.isOwn || !online) return;
+    if (!_hydratingLists.add(entry.id)) return; // already in flight
+    notifyListeners();
+    try {
+      final resolved = await _resolveInput(entry.id);
+      if (resolved.error != null || resolved.tracks.isEmpty) return;
+      SavedList? existing;
+      for (final e in savedLists) {
+        if (e.id == entry.id) {
+          existing = e;
+          break;
+        }
+      }
+      if (existing == null) return;
+      await _library.save(existing.copyWith(tracks: resolved.tracks));
+      await _loadLibrary();
+      unawaited(songIndex.record(resolved.tracks,
+          listTitle: entry.label, listId: entry.id));
+    } catch (_) {
+      // fail open — the card simply shows it has no songs loaded yet
+    } finally {
+      _hydratingLists.remove(entry.id);
+      notifyListeners();
+    }
+  }
+
   /// Stop and clear the whole queue — swiping the mini player away. The bar
   /// disappears, the now-playing highlight clears everywhere, and the session is
   /// forgotten so nothing resumes on next launch.
