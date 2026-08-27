@@ -86,6 +86,11 @@ class UpdateService extends ChangeNotifier {
   void markOptionalShown() => _optionalShown = true;
 
   Future<void> check() async {
+    // A debug build's versionCode is a placeholder (1), not the CI run number a
+    // release APK carries — so it always reads as "behind latest" and nags for
+    // an update that would only replace it with a release build. Never check on
+    // debug; the update flow is for the sideloaded release APK only.
+    if (kDebugMode) return;
     // Sideloaded APK updates are Android-only; iOS cannot install one this way.
     if (!Platform.isAndroid) return;
     try {
