@@ -184,14 +184,17 @@ class _OverflowMenu extends StatelessWidget {
                   context: context,
                   backgroundColor: Colors.transparent,
                   isScrollControlled: true,
-                  builder: (_) => ChangeNotifierProvider.value(
-                      value: c, child: const LyricsSheet()),
+                  builder: (_) => SafeArea(
+                      top: false,
+                      child: ChangeNotifierProvider.value(
+                          value: c, child: const LyricsSheet())),
                 ));
           case 'speed':
             openOnce('speed', () => showModalBottomSheet(
                   context: context,
                   backgroundColor: Colors.transparent,
-                  builder: (_) => SpeedSheet(controller: c),
+                  builder: (_) => SafeArea(
+                      top: false, child: SpeedSheet(controller: c)),
                 ));
           case 'save':
             if (c.current != null) downloadFlow(context, [c.current!]);

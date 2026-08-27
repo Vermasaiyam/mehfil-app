@@ -53,7 +53,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-      body: FutureBuilder<(List<SongEntry>, List<PlayEvent>, Stats)>(
+      // top: false — the AppBar already clears the status bar; this keeps the
+      // scrolling content off the bottom gesture bar / home indicator.
+      body: SafeArea(
+        top: false,
+        child: FutureBuilder<(List<SongEntry>, List<PlayEvent>, Stats)>(
         future: _data,
         builder: (context, snap) {
           final songs = snap.data?.$1 ?? const <SongEntry>[];
@@ -145,6 +149,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ],
           );
         },
+      ),
       ),
     );
   }
