@@ -522,10 +522,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // searched for "<title> <artist>", so "Kesariya T-Series" finds nothing,
       // and scoring a hit against a channel name reads every real result as a
       // wrong-artist cover. The title alone resolves it. See Track.
+      // A lone searched song (a YouTube music video: artistIsUploader) has a
+      // runtime that routinely differs from JioSaavn's album audio — intros,
+      // outros, "full video" padding. JioSaavn's hard length gate then REFUSES
+      // the otherwise-correct match and we fall through to on-device YouTube,
+      // which is unreliable, so a single searched song plays nothing. In a
+      // playlist the gate is fine (skip to the next song that resolves), but for
+      // a 1-song queue there is nothing to skip to — so drop the length gate
+      // there and let the best-titled match play. See jiosaavn length gate.
+      final dropLengthGate = _queue.length <= 1 && track.artistIsUploader;
       final url = await _jiosaavn.audioUrl(
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
-        seconds: track.seconds,
+        seconds: dropLengthGate ? null : track.seconds,
       );
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
