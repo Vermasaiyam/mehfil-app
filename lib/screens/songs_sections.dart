@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../main.dart';
 import '../models/track.dart';
 import '../services/songs_service.dart';
 import '../services/stations_service.dart';
@@ -34,13 +35,15 @@ class LikedSongsBody extends StatelessWidget {
         List<Track> tracks() => [for (final s in liked) s.toTrack()];
         // The gold button mirrors the list's state, like the playlist cards: a
         // Pause when Liked Songs is the playing list, and it toggles rather than
-        // restarting from the top.
+        // restarting from the top. The play/pause glyph itself rides the playback
+        // stream inside the header, so it stays in sync with a pause from the mini
+        // bar, the lock screen or anywhere else.
         final active = c.currentListId == PlayerController.likedId;
         return SelectableSongs(
           songs: liked,
           header: _LikedHeader(
             count: liked.length,
-            playing: active && c.playing,
+            active: active,
             onPlay: () => active ? c.toggle() : c.playLiked(tracks()),
             onShuffle: () {
               if (!c.shuffle) c.toggleShuffle();
@@ -60,8 +63,11 @@ class _LikedHeader extends StatelessWidget {
       {required this.count,
       required this.onPlay,
       required this.onShuffle,
-      this.playing = false});
-  final bool playing;
+      this.active = false});
+
+  /// Whether Liked Songs is the currently-playing list — the glyph then follows
+  /// the playback stream (Pause while it plays, Play when paused).
+  final bool active;
   final int count;
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
@@ -128,8 +134,17 @@ class _LikedHeader extends StatelessWidget {
                   width: 52,
                   height: 52,
                   decoration: const BoxDecoration(color: Gold.c400, shape: BoxShape.circle),
-                  child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      color: AppInk.c900, size: 30),
+                  child: StreamBuilder<bool>(
+                    stream:
+                        audioHandler.playbackState.map((s) => s.playing).distinct(),
+                    builder: (context, snap) {
+                      final showPause = active && (snap.data ?? false);
+                      return Icon(
+                          showPause ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          color: AppInk.c900,
+                          size: 30);
+                    },
+                  ),
                 ),
               ),
             ],
