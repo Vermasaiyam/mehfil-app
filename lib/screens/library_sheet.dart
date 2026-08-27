@@ -111,10 +111,16 @@ class LibraryBody extends StatelessWidget {
     // The running playlist: gold title, a Pause over its art, and a tap toggles
     // play/pause rather than reopening it.
     final active = c.currentListId == l.id;
-    final cover = (l.artUrl == null || l.artUrl!.isEmpty)
+    // The list's own cover, or its first song's when it has none — a synced list
+    // or a mix arrives without an artUrl, exactly as Home's playlist card does,
+    // so the Library shows real covers instead of a music-note for every one.
+    final art = (l.artUrl != null && l.artUrl!.isNotEmpty)
+        ? l.artUrl!
+        : (l.tracks.isNotEmpty ? l.tracks.first.thumbnail : null);
+    final cover = (art == null || art.isEmpty)
         ? Container(width: 48, height: 48, color: AppInk.c600, child: Icon(Icons.music_note, color: Gold.c400.withValues(alpha: 0.5), size: 20))
         : CachedNetworkImage(
-            imageUrl: l.artUrl!,
+            imageUrl: art,
             width: 48,
             height: 48,
             fit: BoxFit.cover,
