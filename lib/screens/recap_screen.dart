@@ -131,7 +131,10 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
   void _next({required bool auto}) {
     if (_index >= _slides.length - 1) {
       if (auto) {
+        // The story has finished on the summary card — stop the soundtrack
+        // rather than looping the last song forever (Spotify ends here too).
         _progress.stop();
+        unawaited(audioHandler.pause());
       } else {
         Navigator.of(context).maybePop();
       }
