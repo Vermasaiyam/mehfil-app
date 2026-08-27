@@ -85,6 +85,10 @@ class _RecentGrid extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: GridView.count(
+        // Zero, explicitly: a GridView with null padding inherits the ambient
+        // MediaQuery safe-area insets (status-bar + nav-bar), which showed as big
+        // empty gaps above and below this grid.
+        padding: EdgeInsets.zero,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: 2,

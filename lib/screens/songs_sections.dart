@@ -644,6 +644,7 @@ class _BrowseAllGridState extends State<BrowseAllGrid> {
                 style: TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             GridView.count(
+              padding: EdgeInsets.zero, // else it inherits MediaQuery safe-area insets
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               crossAxisCount: 2,
