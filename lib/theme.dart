@@ -76,5 +76,18 @@ ThemeData mehfilTheme() {
       thumbColor: Cream.c50,
       overlayShape: RoundSliderOverlayShape(overlayRadius: 14),
     ),
+    // Every "…" / overflow menu, on one dark rounded surface. `surfaceTintColor`
+    // transparent kills the Material-3 elevation tint that was washing menus
+    // purple over a coloured card.
+    popupMenuTheme: PopupMenuThemeData(
+      color: AppInk.c700,
+      surfaceTintColor: Colors.transparent,
+      elevation: 10,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      textStyle: const TextStyle(color: Cream.c50, fontSize: 13.5),
+    ),
   );
 }

@@ -142,31 +142,30 @@ class _RecentTile extends StatelessWidget {
   }
 }
 
-/// A cover for a playlist that has no art and no loaded songs yet — a coloured
-/// tile with its initial, the way Spotify draws a playlist you made. Deterministic
-/// colour so the same list always looks the same. No network, so it's free on
-/// low-end devices.
+/// A cover for a playlist that has no art and no loaded songs yet — a warm dark
+/// tile with its initial in gold serif, on the app's own palette (no off-theme
+/// colours). No network, so it's free on low-end devices.
 class _GeneratedCover extends StatelessWidget {
   const _GeneratedCover({required this.label});
   final String label;
-
-  static const _palette = [
-    Color(0xFF5B3A29), Color(0xFF2E4A4A), Color(0xFF4A2E43),
-    Color(0xFF3A4A2E), Color(0xFF2E3A5B), Color(0xFF5B4A2E),
-  ];
 
   @override
   Widget build(BuildContext context) {
     final trimmed = label.trim();
     final ch = trimmed.isEmpty ? '♪' : trimmed.characters.first.toUpperCase();
-    final color = _palette[label.hashCode.abs() % _palette.length];
     return Container(
-      color: color,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppInk.c600, AppInk.c800],
+        ),
+      ),
       alignment: Alignment.center,
       child: Text(ch,
-          style: const TextStyle(
-              color: Colors.white,
-              fontSize: 18,
+          style: TextStyle(
+              color: Gold.c400.withValues(alpha: 0.85),
+              fontSize: 20,
               fontWeight: FontWeight.w700,
               fontFamily: 'Georgia')),
     );
@@ -666,8 +665,10 @@ class _SongRow extends StatelessWidget {
   }
 }
 
-/// The per-song "…" menu — the Spotify-style handful of actions on every row:
-/// add to queue, like/unlike, add to a playlist, and (own lists only) remove.
+/// The per-song "…" menu — a Spotify-style bottom sheet, not a dropdown: it sits
+/// on the app's dark surface, opens from the bottom, and (being modal) closes on
+/// a tap-away or a scroll of the page behind it. Actions: add to queue,
+/// like/unlike, add to a playlist, and (own lists only) remove.
 class _SongMenu extends StatelessWidget {
   const _SongMenu({required this.track, required this.onQueue, this.onRemove});
   final Track track;
@@ -676,50 +677,117 @@ class _SongMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.read<PlayerController>();
-    final liked = c.isSongLiked(track.videoId);
-    return PopupMenuButton<String>(
+    return IconButton(
       tooltip: 'More',
+      visualDensity: VisualDensity.compact,
       icon: const Icon(Icons.more_vert_rounded, color: Cream.c400, size: 20),
-      color: AppInk.c700,
-      onSelected: (v) {
-        switch (v) {
-          case 'queue':
-            onQueue();
-            break;
-          case 'like':
-            c.toggleLike(track);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(liked ? 'Removed from liked' : 'Added to liked')));
-            break;
-          case 'playlist':
-            showAddToPlaylist(context, track);
-            break;
-          case 'remove':
-            onRemove?.call();
-            break;
-        }
-      },
-      itemBuilder: (_) => [
-        _item('queue', Icons.queue_music_rounded, 'Add to queue'),
-        _item('like', liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            liked ? 'Remove from liked' : 'Add to liked'),
-        _item('playlist', Icons.playlist_add_rounded, 'Add to playlist'),
-        if (onRemove != null)
-          _item('remove', Icons.remove_circle_outline_rounded, 'Remove from this playlist'),
-      ],
+      onPressed: () => _open(context),
     );
   }
 
-  PopupMenuItem<String> _item(String value, IconData icon, String label) =>
-      PopupMenuItem<String>(
-        value: value,
-        child: Row(
-          children: [
-            Icon(icon, color: Cream.c200, size: 19),
-            const SizedBox(width: 12),
-            Text(label, style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
-          ],
+  void _open(BuildContext context) {
+    final c = context.read<PlayerController>();
+    final messenger = ScaffoldMessenger.of(context);
+    final liked = c.isSongLiked(track.videoId);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppInk.c800,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: track.thumbnail.isEmpty
+                            ? const _GeneratedCover(label: '')
+                            : CachedNetworkImage(
+                                imageUrl: track.thumbnail,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 128,
+                                errorWidget: (_, __, ___) =>
+                                    const _GeneratedCover(label: '')),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Cream.c50, fontSize: 14.5)),
+                          if (track.artist != null)
+                            Text(track.artist!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Cream.c400, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(color: Colors.white10, height: 1),
+              _row(sheetCtx, Icons.queue_music_rounded, 'Add to queue', () => onQueue()),
+              _row(
+                  sheetCtx,
+                  liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  liked ? 'Remove from liked' : 'Add to liked', () {
+                c.toggleLike(track);
+                messenger.showSnackBar(SnackBar(
+                    content: Text(liked ? 'Removed from liked' : 'Added to liked')));
+              }, tint: liked ? Gold.c400 : null),
+              _row(sheetCtx, Icons.playlist_add_rounded, 'Add to a playlist',
+                  () => showAddToPlaylist(context, track)),
+              if (onRemove != null)
+                _row(sheetCtx, Icons.remove_circle_outline_rounded,
+                    'Remove from this playlist', () => onRemove!()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext sheetCtx, IconData icon, String label, VoidCallback onTap,
+          {Color? tint}) =>
+      InkWell(
+        onTap: () {
+          Navigator.of(sheetCtx).pop();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+          child: Row(
+            children: [
+              Icon(icon, color: tint ?? Cream.c200, size: 21),
+              const SizedBox(width: 16),
+              Text(label,
+                  style: TextStyle(color: tint ?? Cream.c50, fontSize: 14.5)),
+            ],
+          ),
         ),
       );
 }
