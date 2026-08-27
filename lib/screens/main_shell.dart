@@ -539,9 +539,12 @@ class _SearchTabState extends State<_SearchTab> {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
         child: GlassPanel(
           radius: 30,
-          padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
           child: Row(
             children: [
+              // A leading search glyph, the way Spotify's search field opens.
+              const Icon(Icons.search_rounded, color: Cream.c400, size: 22),
+              const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _input,
@@ -550,7 +553,7 @@ class _SearchTabState extends State<_SearchTab> {
                   textInputAction: TextInputAction.go,
                   onSubmitted: (_) => _play(),
                   decoration: const InputDecoration(
-                    hintText: 'Play a link, or find a new song',
+                    hintText: 'What do you want to listen to?',
                     hintStyle: TextStyle(color: Cream.c600),
                     border: InputBorder.none,
                     isDense: true,
