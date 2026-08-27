@@ -101,14 +101,24 @@ flutter:
   assets:
     - assets/images/
   # The app's typeface — Montserrat, the widely-used stand-in for Spotify's
-  # proprietary "Circular": the same geometric sans, so the whole app reads like
-  # Spotify. Bundled (not a device fallback) so it looks identical on every
-  # phone. Variable weight axis covers the app's regular/semibold/bold usage.
+  # proprietary "Circular". STATIC weight instances (400/500/600/700), NOT the
+  # variable font: Flutter rendered the variable Montserrat at its thinnest axis
+  # value, so everything came out spidery and hard to read. With real weight
+  # files each FontWeight renders as the actual cut, so Regular reads solid and
+  # Bold reads bold — the clean, legible look Spotify has.
   fonts:
     - family: Montserrat
       fonts:
-        - asset: assets/fonts/Montserrat.ttf
-        - asset: assets/fonts/Montserrat-Italic.ttf
+        - asset: assets/fonts/Montserrat-400.ttf
+          weight: 400
+        - asset: assets/fonts/Montserrat-500.ttf
+          weight: 500
+        - asset: assets/fonts/Montserrat-600.ttf
+          weight: 600
+        - asset: assets/fonts/Montserrat-700.ttf
+          weight: 700
+        - asset: assets/fonts/Montserrat-Italic-400.ttf
+          weight: 400
           style: italic
 
 # Generated from the source logo — run `dart run flutter_launcher_icons` and
