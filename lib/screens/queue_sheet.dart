@@ -84,23 +84,46 @@ class QueueSheet extends StatelessWidget {
                             key: ValueKey('$i-${t.videoId ?? t.title}'),
                             onTap: t.missing ? null : () => c.playAt(i),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                            // The playing row gets a clear gold wash, not just a
+                            // gold title — so which song is playing reads at a
+                            // glance, like the now-playing rows elsewhere.
+                            tileColor:
+                                active ? Gold.c400.withValues(alpha: 0.12) : null,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
                             leading: ClipRRect(
                               borderRadius: BorderRadius.circular(6),
-                              // An imported song has no cover until it is
-                              // matched to a video, which happens only as the
-                              // queue reaches it — a flat grey square for all
-                              // that time reads as "there is no picture", not
-                              // as "one is coming".
-                              child: t.thumbnail.isEmpty
-                                  ? const Shimmer(width: 46, height: 46, radius: 6)
-                                  : CachedNetworkImage(
-                                      imageUrl: t.thumbnail,
-                                      width: 46,
-                                      height: 46,
-                                      fit: BoxFit.cover,
-                                      errorWidget: (_, __, ___) =>
-                                          Container(width: 46, height: 46, color: AppInk.c600),
-                                    ),
+                              child: SizedBox(
+                                width: 46,
+                                height: 46,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    // An imported song has no cover until it is
+                                    // matched to a video, which happens only as
+                                    // the queue reaches it — a flat grey square
+                                    // for all that time reads as "there is no
+                                    // picture", not as "one is coming".
+                                    if (t.thumbnail.isEmpty)
+                                      const Shimmer(width: 46, height: 46, radius: 6)
+                                    else
+                                      CachedNetworkImage(
+                                        imageUrl: t.thumbnail,
+                                        fit: BoxFit.cover,
+                                        errorWidget: (_, __, ___) =>
+                                            Container(color: AppInk.c600),
+                                      ),
+                                    // A playing badge over the art of the current
+                                    // song — the unmistakable "this one" marker.
+                                    if (active)
+                                      Container(
+                                        color: Colors.black.withValues(alpha: 0.45),
+                                        child: const Icon(Icons.equalizer_rounded,
+                                            color: Gold.c400, size: 22),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
                             title: Text(t.title,
                                 maxLines: 1,
