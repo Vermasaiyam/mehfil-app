@@ -36,9 +36,11 @@ class ProfileAvatar extends StatelessWidget {
     } else if (letter != null) {
       inner = _monogram(letter);
     } else {
+      // A guest: a quiet grey disc with a muted glyph, like Spotify's. No bright
+      // ring or cream icon — that read as a harsh white badge on the dark header.
       inner = Container(
-        color: AppInk.c700,
-        child: const Icon(Icons.person_outline_rounded, color: Gold.c400, size: 19),
+        color: AppInk.c600,
+        child: const Icon(Icons.person_rounded, color: Cream.c400, size: 18),
       );
     }
 
@@ -58,7 +60,8 @@ class ProfileAvatar extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: Gold.c400.withValues(alpha: 0.35), width: 1),
+            // A hairline, not a bright ring — barely there on ink.
+            border: Border.all(color: Colors.white.withValues(alpha: 0.10), width: 1),
           ),
           clipBehavior: Clip.antiAlias,
           child: inner,
