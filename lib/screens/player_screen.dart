@@ -98,9 +98,9 @@ class PlayerScreen extends StatelessWidget {
                   const _Seek(),
                   const SizedBox(height: 8),
                   _Transport(controller: c),
-                  const SizedBox(height: 6),
-                  _Volume(controller: c),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 10),
+                  // No in-app volume slider — the phone's own volume buttons do
+                  // that, and Spotify's phone player leaves it off too.
                   _BottomBar(controller: c),
                   const SizedBox(height: 8),
                 ],
@@ -434,45 +434,6 @@ class _Transport extends StatelessWidget {
           onPressed: controller.cycleRepeat,
           icon: Icon(repeatIcon,
               color: controller.repeat == RepeatMode.off ? Cream.c400 : Gold.c400, size: 24),
-        ),
-      ],
-    );
-  }
-}
-
-class _Volume extends StatelessWidget {
-  const _Volume({required this.controller});
-  final PlayerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final v = controller.volume;
-    return Row(
-      children: [
-        GestureDetector(
-          onTap: () => controller.setVolume(v > 0 ? 0 : 1),
-          child: Icon(
-            v == 0
-                ? Icons.volume_off_rounded
-                : v < 0.5
-                    ? Icons.volume_down_rounded
-                    : Icons.volume_up_rounded,
-            color: Cream.c400,
-            size: 20,
-          ),
-        ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-            ),
-            child: Slider(
-              value: v.clamp(0.0, 1.0),
-              onChanged: controller.setVolume,
-            ),
-          ),
         ),
       ],
     );
