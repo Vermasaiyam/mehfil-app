@@ -347,6 +347,12 @@ class _HomeTabState extends State<_HomeTab> {
                     fontSize: 26, color: Cream.c50, height: 1, fontWeight: FontWeight.w700)),
             const Spacer(),
             IconButton(
+              tooltip: 'Take a tour',
+              onPressed: () => replayTour?.call(),
+              icon: const Icon(Icons.help_outline_rounded, color: Gold.c400),
+              visualDensity: VisualDensity.compact,
+            ),
+            IconButton(
               tooltip: 'Text size',
               onPressed: () => _sheet(const SettingsSheet()),
               icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
