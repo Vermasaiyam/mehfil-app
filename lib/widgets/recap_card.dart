@@ -21,7 +21,7 @@ class RecapCard extends StatelessWidget {
     // A little breathing room above and below — but only when the card actually
     // shows, so a hidden recap leaves no empty gap on Home.
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.only(top: 12, bottom: 16),
       child: InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () {

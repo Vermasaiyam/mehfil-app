@@ -182,7 +182,7 @@ class _VersionLine extends StatelessWidget {
       future: PackageInfo.fromPlatform(),
       builder: (context, snap) {
         final v = snap.data;
-        final text = v == null ? 'Mehfil' : 'Mehfil v${v.version} (${v.buildNumber})';
+        final text = v == null ? 'Mehfil' : 'Mehfil v${v.version}';
         return Text(text,
             style: TextStyle(color: Cream.c600.withValues(alpha: 0.7), fontSize: 11));
       },
