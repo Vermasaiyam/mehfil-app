@@ -41,14 +41,18 @@ class QueueSheet extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Up next',
+                    const Text('Queue',
                         style: TextStyle(
                             color: Cream.c50, fontSize: 20, fontFamily: 'Georgia')),
                     const SizedBox(height: 2),
                     Text(
                       c.tracks.isEmpty
                           ? 'Nothing queued yet'
-                          : '${c.listTitle} · ${c.tracks.length} songs · hold & drag to reorder',
+                          : c.current != null
+                              ? 'Now playing · ${c.current!.title}'
+                              : '${c.listTitle} · ${c.tracks.length} songs',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Cream.c400, fontSize: 12),
                     ),
                     const SizedBox(height: 12),
@@ -63,6 +67,14 @@ class QueueSheet extends StatelessWidget {
                         scrollController: scroll,
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
                         buildDefaultDragHandles: false,
+                        // A non-reorderable section label, Spotify-style. Hold &
+                        // drag any row to reorder, as before.
+                        header: const Padding(
+                          padding: EdgeInsets.fromLTRB(6, 0, 6, 6),
+                          child: Text('NEXT UP · hold & drag to reorder',
+                              style: TextStyle(
+                                  color: Cream.c400, fontSize: 11, letterSpacing: 1.2)),
+                        ),
                         onReorder: c.moveTrack,
                         itemCount: c.tracks.length,
                         itemBuilder: (context, i) {
