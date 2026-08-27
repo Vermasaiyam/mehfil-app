@@ -53,6 +53,12 @@ class Resolver {
   int _preferred = 0; // index of the last client that worked
   String? _playbackUa; // UA of the winning client, replayed to the media player
 
+  /// A short-lived memo of the last first-attempt audio candidates per video, so
+  /// [prewarm] and the play that follows share one resolve. See audioCandidates.
+  final Map<String,
+          ({DateTime at, List<({String url, Map<String, String> headers, String client})> cands})>
+      _audioMemo = {};
+
   /// Headers the media player MUST send so the stream URL is served the same
   /// way the resolver fetched it — the same UA that produced the URL. Without
   /// this the player's default UA gets a 403 mid-load ("Source error").
@@ -118,6 +124,21 @@ class Resolver {
   Future<List<({String url, Map<String, String> headers, String client})>>
       audioCandidates(String videoId, {Set<String> skip = const {}}) async {
     rateLimited = false;
+    // Reuse a very recent resolution of the SAME video's first-attempt
+    // candidates. This is what makes [prewarm] free: expanding a list resolves
+    // its first track, and tapping it moments later hits this memo instead of a
+    // second network round-trip — so pre-warming adds NO traffic when the song
+    // is actually played, only moves the one resolve earlier. Skipped on a
+    // retry (skip non-empty), which deliberately wants a fresh client, and the
+    // TTL is far shorter than a googlevideo URL's ~6h expiry, so a hit is always
+    // still playable; a stale one would fall to the handler's existing retry.
+    if (skip.isEmpty) {
+      final m = _audioMemo[videoId];
+      if (m != null && DateTime.now().difference(m.at) < const Duration(minutes: 2)) {
+        _playbackUa = m.cands.first.headers['User-Agent'];
+        return m.cands;
+      }
+    }
     final out = <({String url, Map<String, String> headers, String client})>[];
 
     // Backend server-side stream first, if configured. It extracts on the
@@ -128,7 +149,9 @@ class Resolver {
       final server = await _serverStreamUrl(videoId);
       if (server != null) {
         mlog('resolve', 'candidate id=$videoId via backend /api/stream');
-        return [(url: server, headers: const {}, client: 'backend')];
+        final cands = [(url: server, headers: const <String, String>{}, client: 'backend')];
+        _audioMemo[videoId] = (at: DateTime.now(), cands: cands);
+        return cands;
       }
     }
 
@@ -147,6 +170,7 @@ class Resolver {
         }
         mlog('resolve',
             'candidates id=$videoId via "$name": ${ranked.map((s) => "${s.container.name}/${s.bitrate.kiloBitsPerSecond.round()}k/${s.audioCodec}").join(", ")}');
+        if (skip.isEmpty) _audioMemo[videoId] = (at: DateTime.now(), cands: out);
         return out;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
@@ -165,6 +189,18 @@ class Resolver {
 
   /// A single best audio URL (for the cold-start restore path, which only cues
   /// one source). Sets [playbackHeaders] to match. Null if nothing resolved.
+  /// Resolve [videoId]'s audio ahead of the tap and stash it in the memo, so
+  /// playing it moments later is instant. Best-effort: never resolves while
+  /// rate-limited (an extra request only deepens the limit) and swallows every
+  /// error — a failed pre-warm just means the play path resolves as it always
+  /// did.
+  Future<void> prewarm(String videoId) async {
+    if (rateLimited) return;
+    try {
+      await audioCandidates(videoId);
+    } catch (_) {/* best-effort */}
+  }
+
   Future<String?> audioUrl(String videoId) async {
     final c = await audioCandidates(videoId);
     if (c.isEmpty) return null;

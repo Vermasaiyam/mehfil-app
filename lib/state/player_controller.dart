@@ -517,6 +517,10 @@ class PlayerController extends ChangeNotifier {
       await _loadLibrary();
       unawaited(songIndex.record(resolved.tracks,
           listTitle: entry.label, listId: entry.id));
+      // Pre-warm the first song so the first tap plays instantly — the play path
+      // reuses this resolve via each source's memo, so it adds no work when the
+      // list is actually played (only when a browsed one never is).
+      if (online) unawaited(handler.prewarm(resolved.tracks.first));
     } catch (_) {
       // fail open — the card simply shows it has no songs loaded yet
     } finally {

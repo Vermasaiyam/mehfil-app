@@ -514,6 +514,35 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   /// Resolve the track on JioSaavn and play its direct CDN URL (starting
   /// playback unless [play] is false, or Theater owns the sound). Returns true
+  /// Resolve a track's audio AHEAD of the tap, so playing it is instant. Mirrors
+  /// the play path's order — JioSaavn first (the primary), YouTube only on a miss
+  /// — and populates each source's memo, so the actual play reuses this one
+  /// resolve instead of doing its own. It therefore adds no work when the song is
+  /// played; only when a browsed list is never opened. Best-effort and silent:
+  /// offline, already-cached, or any failure just leaves the play path to resolve
+  /// as it always did.
+  Future<void> prewarm(Track track) async {
+    try {
+      final videoId = track.videoId;
+      if (videoId != null &&
+          await audioCache.isCached(videoId) &&
+          await (await audioCache.fileFor(videoId)).exists()) {
+        return; // bytes already on disk — the play is instant anyway
+      }
+      // Primary: JioSaavn (memoised). A hit means YouTube is never used, so stop.
+      final dropLengthGate = track.artistIsUploader; // no queue yet; be lenient
+      final js = await _jiosaavn.audioUrl(
+        track.title,
+        artist: track.artistIsUploader ? null : track.artist,
+        seconds: dropLengthGate ? null : track.seconds,
+      );
+      if (js != null) return;
+      // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
+      final vid = videoId ?? await _resolver.ensureVideoId(track);
+      if (vid != null) await _resolver.prewarm(vid);
+    } catch (_) {/* best-effort */}
+  }
+
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
   /// no match, so the caller falls back to YouTube.
   Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {
