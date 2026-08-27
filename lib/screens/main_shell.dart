@@ -17,6 +17,7 @@ import '../theme.dart';
 import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
+import '../services/network_quality.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/profile_avatar.dart';
@@ -138,6 +139,11 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
+    // The offline/poor-network strip takes the status-bar inset itself; when
+    // it's showing, the tabs must NOT also add it, or the page (and its pinned
+    // title) slid down by a whole extra inset — the "app bar slides down".
+    final bannerShowing =
+        context.watch<NetworkQualityService>().quality != NetworkQuality.good;
     return Scaffold(
       // NO TOP INSET HERE ANY MORE.
       //
@@ -162,13 +168,19 @@ class _MainShellState extends State<MainShell> {
             // The banner takes the inset itself, only when it is actually on.
             const OfflineBanner(),
             Expanded(
-              child: IndexedStack(
-                index: _index,
-                children: [
-                  _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
-                  const _SearchTab(),
-                  const _LibraryTab(),
-                ],
+              // When the banner is up it already consumed the status-bar inset,
+              // so strip the top inset from the tabs to stop the double gap.
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: bannerShowing,
+                child: IndexedStack(
+                  index: _index,
+                  children: [
+                    _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
+                    const _SearchTab(),
+                    const _LibraryTab(),
+                  ],
+                ),
               ),
             ),
           ],
