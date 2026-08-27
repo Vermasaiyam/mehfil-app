@@ -73,10 +73,9 @@ double sceneSolid(double edge) {
   return raw.clamp(28.0, 60.0) / 100;
 }
 
-/// Ordered to alternate night and day rather than by number or brightness: two
-/// daylit rooms in a row read as the app having simply got brighter, which is
-/// the one way this should never feel.
-const List<AppScene> appScenes = [
+/// The rooms, in the order the files are numbered. NOT the order they are shown
+/// in — [appScenes] decides that, from the measurements.
+const List<AppScene> _rooms = [
   AppScene(
     id: 'baithak',
     asset: 'assets/images/cover_image1.webp',
@@ -85,18 +84,18 @@ const List<AppScene> appScenes = [
     edge: 8.1,
   ),
   AppScene(
+    id: 'chhat',
+    asset: 'assets/images/cover_image2.webp',
+    label: 'A rooftop, city below',
+    mean: 32.5,
+    edge: 24.8,
+  ),
+  AppScene(
     id: 'riyaz',
     asset: 'assets/images/cover_image3.webp',
     label: 'The practice room',
     mean: 46.4,
     edge: 59.3,
-  ),
-  AppScene(
-    id: 'taare',
-    asset: 'assets/images/cover_image6.webp',
-    label: 'Counting stars',
-    mean: 28.9,
-    edge: 33.6,
   ),
   AppScene(
     id: 'maidan',
@@ -113,18 +112,55 @@ const List<AppScene> appScenes = [
     edge: 22.7,
   ),
   AppScene(
-    id: 'chhat',
-    asset: 'assets/images/cover_image2.webp',
-    label: 'A rooftop, city below',
-    mean: 32.5,
-    edge: 24.8,
+    id: 'taare',
+    asset: 'assets/images/cover_image6.webp',
+    label: 'Counting stars',
+    mean: 28.9,
+    edge: 33.6,
   ),
 ];
+
+/// THE GENTLEST CYCLE THROUGH THE ROOMS.
+///
+/// Rotation is a LOOP, so every room has two neighbours and the jump from the
+/// last back to the first counts as much as any other. What tires eyes is a big
+/// jump in brightness, so the order that matters is the one whose largest single
+/// step is as small as possible.
+///
+/// Sorting by brightness is the obvious answer and it is wrong: it climbs
+/// gently then falls off a cliff at the wrap, dimmest straight after brightest.
+/// Alternating dark and bright — which this used to do, so consecutive rooms
+/// felt distinct — is worse still, and is exactly the flicker being avoided.
+///
+/// So: sort by brightness, deal the rooms alternately onto two paths, and walk
+/// up one and back down the other. The cycle rises and falls once instead of
+/// sawtoothing. For the six rooms today that is a worst step of 33.8 against
+/// 45.0 sorted-and-wrapped and 38.6 alternating — and 33.8 is the true optimum,
+/// confirmed against all 720 possible orders in the tests.
+///
+/// It also starts on the dimmest room, which is the right thing to open on.
+List<AppScene> soothingOrder(List<AppScene> rooms) {
+  final sorted = [...rooms]..sort((a, b) => a.mean.compareTo(b.mean));
+  final up = <AppScene>[];
+  final down = <AppScene>[];
+  for (var i = 0; i < sorted.length; i++) {
+    (i.isEven ? up : down).add(sorted[i]);
+  }
+  return [...up, ...down.reversed];
+}
+
+/// The rooms in the order they are actually shown.
+final List<AppScene> appScenes = soothingOrder(_rooms);
 
 /// Long on purpose: this is a room, not a slideshow. Noticing it change should
 /// feel like looking up and finding the light has moved.
 const Duration kSceneHold = Duration(seconds: 45);
-const Duration kSceneFade = Duration(milliseconds: 2500);
+/// The cross-fade itself.
+///
+/// Four seconds, not two and a half: the slower the dissolve, the less there is
+/// for an eye to catch. At this length the change is something you notice having
+/// happened rather than something you watch happen.
+const Duration kSceneFade = Duration(milliseconds: 4000);
 
 /// The app is only ever a phone, where the crop puts the painting's lamplight
 /// behind the faintest text. The website applies the same factor below its `md`

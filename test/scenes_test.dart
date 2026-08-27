@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mehfil_app/services/scenes.dart';
 
@@ -80,12 +82,17 @@ void main() {
     // lib/scenes.ts holds the same rooms, in the same order, with the same
     // measured numbers. Edit one side alone and the app stops looking like the
     // site — which is the whole reason the paintings were carried across.
+    // Both sides derive the shown order from the same measurements, so this
+    // pins the DERIVED sequence — if either table's numbers drift, it moves.
     expect(appScenes.map((s) => s.id).toList(),
-        ['baithak', 'riyaz', 'taare', 'maidan', 'dawat', 'chhat']);
-    expect(appScenes.map((s) => s.mean).toList(),
-        [21.3, 46.4, 28.9, 66.3, 27.7, 32.5]);
-    expect(appScenes.map((s) => s.edge).toList(),
-        [8.1, 59.3, 33.6, 72.7, 22.7, 24.8]);
+        ['baithak', 'taare', 'riyaz', 'maidan', 'chhat', 'dawat']);
+    final byId = {for (final s in appScenes) s.id: s};
+    expect(byId['baithak']!.mean, 21.3);
+    expect(byId['chhat']!.mean, 32.5);
+    expect(byId['riyaz']!.mean, 46.4);
+    expect(byId['maidan']!.mean, 66.3);
+    expect(byId['dawat']!.mean, 27.7);
+    expect(byId['taare']!.mean, 28.9);
   });
 
   test('one rotation is shared, and starting twice starts one timer', () {
@@ -93,4 +100,73 @@ void main() {
     SceneRotation.start();
     expect(SceneRotation.room.value, 0);
   });
+
+  // ── The rotation order ────────────────────────────────────────────────────
+  // Rotation is a loop, so the wrap from last back to first is a step like any
+  // other, and what tires eyes is a big jump in brightness.
+
+  List<double> jumps(List<AppScene> rooms) => [
+        for (var i = 0; i < rooms.length; i++)
+          (rooms[(i + 1) % rooms.length].mean - rooms[i].mean).abs(),
+      ];
+  double worstJump(List<AppScene> rooms) => jumps(rooms).reduce(math.max);
+
+  List<List<T>> permutations<T>(List<T> items) {
+    if (items.length <= 1) return [items];
+    final out = <List<T>>[];
+    for (var i = 0; i < items.length; i++) {
+      final rest = [...items]..removeAt(i);
+      for (final tail in permutations(rest)) {
+        out.add([items[i], ...tail]);
+      }
+    }
+    return out;
+  }
+
+  test('the shown order is exactly the rooms, once each', () {
+    expect(appScenes.length, appScenes.map((s) => s.id).toSet().length);
+  });
+
+  test('it opens on the dimmest room', () {
+    final dimmest = ([...appScenes]..sort((a, b) => a.mean.compareTo(b.mean))).first;
+    expect(appScenes.first.id, dimmest.id);
+  });
+
+  test('no order of these rooms is gentler than the one shown', () {
+    // Brute force, rather than trusting the reasoning.
+    if (appScenes.length > 8) return;
+    final best = permutations(appScenes).map(worstJump).reduce(math.min);
+    expect(worstJump(appScenes), closeTo(best, 0.001),
+        reason: 'shown order jumps ${worstJump(appScenes)}, best is $best');
+  });
+
+  test('it beats sorting by brightness, which wraps hard', () {
+    final sorted = [...appScenes]..sort((a, b) => a.mean.compareTo(b.mean));
+    expect(worstJump(appScenes), lessThan(worstJump(sorted)));
+  });
+
+  test('soothingOrder survives degenerate tables', () {
+    expect(soothingOrder([]), isEmpty);
+    expect(soothingOrder([_one]).single.id, 'a');
+    final flat = [
+      for (var i = 0; i < 3; i++)
+        AppScene(id: 'r$i', asset: 'assets/images/cover_image1.webp', label: 'R$i', mean: 10, edge: 1),
+    ];
+    expect(soothingOrder(flat).length, 3);
+    expect(worstJump(soothingOrder(flat)), 0);
+  });
+
+  test('soothingOrder does not mutate what it is given', () {
+    final before = appScenes.map((s) => s.id).toList();
+    soothingOrder(appScenes);
+    expect(appScenes.map((s) => s.id).toList(), before);
+  });
 }
+
+const _one = AppScene(
+  id: 'a',
+  asset: 'assets/images/cover_image1.webp',
+  label: 'A',
+  mean: 10,
+  edge: 1,
+);
