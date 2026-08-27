@@ -27,7 +27,11 @@ class SettingsService extends ChangeNotifier {
 
   /// The absolute ceiling on the combined scale, so even Larger on a big OS
   /// setting stays within what the layout can take.
-  static const double maxCombinedScale = 1.5;
+  static const double maxCombinedScale = 1.55;
+
+  /// Every text runs a touch larger than the device default, everywhere — the
+  /// base type was reading small. Normal mode is this; Large/Larger stack on top.
+  static const double baseScale = 1.05;
 
   double _userScale = 1.0;
   double get userScale => _userScale;
@@ -56,6 +60,6 @@ class SettingsService extends ChangeNotifier {
   /// `min(device, cap) × user`, bounded by the combined ceiling.
   double effectiveScale(double deviceScale) {
     final capped = deviceScale.clamp(0.0, maxDeviceTextScale);
-    return (capped * _userScale).clamp(0.0, maxCombinedScale);
+    return (baseScale * capped * _userScale).clamp(0.0, maxCombinedScale);
   }
 }
