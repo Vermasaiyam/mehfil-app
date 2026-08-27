@@ -387,16 +387,27 @@ class _SavedPlaylists extends StatelessWidget {
           Text('Your playlists',
               style: TextStyle(color: Cream.c600, fontSize: 12)),
           const SizedBox(height: 8),
-          for (final l in lists) _PlaylistCard(list: l),
+          for (final l in lists) PlaylistCard(list: l),
         ],
       ),
     );
   }
 }
 
-class _PlaylistCard extends StatelessWidget {
-  const _PlaylistCard({required this.list});
+/// A saved playlist as an expandable card — the header shows its cover, name and
+/// controls, and tapping it drops down the songs (loaded on first open) with
+/// per-song play/queue/remove, plus Share/Export. Used on Home and in the
+/// Library so the "dropdown" is the same wherever a playlist appears.
+class PlaylistCard extends StatelessWidget {
+  const PlaylistCard({super.key, required this.list, this.onOpen, this.trailingMenu});
   final SavedList list;
+
+  /// Called when a play action actually starts (so a host sheet can close).
+  final VoidCallback? onOpen;
+
+  /// An extra control on the header, right of the expand chevron — the Library
+  /// passes its pin/rename/remove menu here; Home passes nothing.
+  final Widget? trailingMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -450,10 +461,20 @@ class _PlaylistCard extends StatelessWidget {
               url: (live.artUrl != null && live.artUrl!.isNotEmpty)
                   ? live.artUrl
                   : (songs.isNotEmpty ? songs.first.thumbnail : null)),
-          title: Text(list.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Cream.c50, fontSize: 14)),
+          title: Row(
+            children: [
+              if (live.pinned) ...[
+                Icon(Icons.push_pin, color: Gold.c400, size: 13),
+                const SizedBox(width: 5),
+              ],
+              Expanded(
+                child: Text(list.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: playingHere ? Gold.c400 : Cream.c50, fontSize: 14)),
+              ),
+            ],
+          ),
           subtitle: Text('${list.count} songs',
               style: const TextStyle(color: Cream.c400, fontSize: 11.5)),
           trailing: Row(
@@ -466,9 +487,13 @@ class _PlaylistCard extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.play_circle_fill_rounded,
                     color: Cream.c50, size: 30),
-                onPressed: () => c.openSaved(live),
+                onPressed: () {
+                  c.openSaved(live);
+                  onOpen?.call();
+                },
               ),
               const Icon(Icons.expand_more_rounded, color: Cream.c600),
+              if (trailingMenu != null) trailingMenu!,
             ],
           ),
           children: [
@@ -491,7 +516,10 @@ class _PlaylistCard extends StatelessWidget {
                         track: songs[i],
                         index: i,
                         active: playingHere && songs[i].videoId == curId,
-                        onPlay: () => c.playFromSaved(live, i),
+                        onPlay: () {
+                          c.playFromSaved(live, i);
+                          onOpen?.call();
+                        },
                         onQueue: () => _queued(context, c, songs[i]),
                         // Only a playlist you built (Mixes included) can have
                         // songs removed — a source list's come from its link.
