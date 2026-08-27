@@ -172,7 +172,7 @@ const Duration kSceneFade = Duration(milliseconds: 4000);
 /// The app is only ever a phone, where the crop puts the painting's lamplight
 /// behind the faintest text. The website applies the same factor below its `md`
 /// breakpoint (`--room-dim`), so both tables can hold the measured numbers.
-const double kSceneDim = 0.78;
+const double kSceneDim = 0.62;
 
 int nextSceneIndex(int current, [int total = -1]) {
   final n = total < 0 ? appScenes.length : total;
