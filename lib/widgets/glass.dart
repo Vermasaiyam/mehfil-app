@@ -130,7 +130,12 @@ class ArtworkBackdrop extends StatelessWidget {
                 center: const Alignment(0, -0.35),
                 radius: 1.1,
                 colors: [
-                  Lamp.flame.withValues(alpha: 0.09),
+                  // A whisper, not a wash: at 0.09 this gold glow sat right
+                  // behind the clock and read as a warm band between the two
+                  // dark pinned bars (logo row + search) — a visible seam. Kept
+                  // faint so the whole top reads as one uniform ink, like the
+                  // bars, with only a trace of the room's warmth.
+                  Lamp.flame.withValues(alpha: 0.035),
                   Colors.transparent,
                 ],
               ),
