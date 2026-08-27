@@ -575,8 +575,10 @@ class SpeedSheet extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       decoration: BoxDecoration(
-                        color: (controller.speed - s).abs() < 0.01 ? Cream.c50 : AppInk.c700,
-                        borderRadius: BorderRadius.circular(12),
+                        // Same pill shape/colour as the Library filter chips, so
+                        // every pill control in the app reads alike.
+                        color: (controller.speed - s).abs() < 0.01 ? Gold.c400 : AppInk.c700,
+                        borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(s == 1.0 ? '1×' : '$s×',
                           style: TextStyle(
