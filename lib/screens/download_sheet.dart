@@ -224,33 +224,9 @@ class _DownloadsSheet extends StatelessWidget {
                       itemBuilder: (_, i) => _Row(mgr: mgr, item: mgr.items[i], showCancel: many),
                     ),
                   ),
-                  if (!mgr.active && mgr.doneCount > 0)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Cream.c50,
-                            foregroundColor: AppInk.c900,
-                            shape:
-                                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          icon: const Icon(Icons.download_rounded, size: 18),
-                          label: Text(mgr.doneCount == 1
-                              ? 'Save to Downloads'
-                              : 'Save ${mgr.doneCount} to Downloads'),
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            final msg = await _saveToDownloads(mgr);
-                            if (msg != null) {
-                              messenger
-                                  .showSnackBar(SnackBar(content: Text(msg)));
-                            }
-                          },
-                        ),
-                      ),
-                    ),
+                  // No "Save to Downloads" button: an export lands in Downloads
+                  // on its own when it finishes, and an offline save is already
+                  // kept in the app — the button did nothing either case needed.
                 ],
               );
             },
