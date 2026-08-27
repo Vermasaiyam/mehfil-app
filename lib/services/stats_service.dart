@@ -121,14 +121,14 @@ class StatsService extends ChangeNotifier {
 
   Future<void> clear() => _write(const Stats());
 
-  /// "3 hours 12 minutes", "12 minutes", "under a minute".
+  /// Compact: "4 hr 51 min", "12 min", "under a minute". The long form
+  /// ("4 hours, 51 minutes") ran too wide wherever a total is shown.
   static String humanTime(int seconds) {
     if (seconds < 60) return 'under a minute';
     final mins = seconds ~/ 60;
-    if (mins < 60) return '$mins minute${mins == 1 ? '' : 's'}';
+    if (mins < 60) return '$mins min';
     final hours = mins ~/ 60;
     final rest = mins % 60;
-    final h = '$hours hour${hours == 1 ? '' : 's'}';
-    return rest == 0 ? h : '$h $rest minute${rest == 1 ? '' : 's'}';
+    return rest == 0 ? '$hours hr' : '$hours hr $rest min';
   }
 }
