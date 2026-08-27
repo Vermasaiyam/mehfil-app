@@ -89,6 +89,37 @@ class AccountSheet extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
+            // Set a password on a Google-only account, so it can ALSO sign in
+            // with email + password. Hidden once the account has one.
+            if (user != null && FirebaseService.enabled && !auth.hasPassword) ...[
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _setPassword(context, auth),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: AppInk.c600,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.password_rounded, color: Gold.c400, size: 20),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text('Set a password',
+                            style: TextStyle(
+                                color: Cream.c50,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: Cream.c400, size: 22),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
             if (FirebaseService.enabled) ...[
               if (user == null)
                 FilledButton(
@@ -247,4 +278,125 @@ class _StatsCard extends StatelessWidget {
           Text(label, style: const TextStyle(color: Cream.c400, fontSize: 11)),
         ],
       );
+}
+
+/// Ask for a new password and link it to the signed-in (Google) account, so it
+/// can also sign in with email + password. Shows the outcome as a snackbar.
+Future<void> _setPassword(BuildContext context, AuthService auth) async {
+  final result = await showDialog<AuthResult>(
+    context: context,
+    builder: (_) => _SetPasswordDialog(
+      email: auth.user?.email ?? '',
+      auth: auth,
+    ),
+  );
+  if (result != null && result.message != null && context.mounted) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(result.message!)));
+  }
+}
+
+class _SetPasswordDialog extends StatefulWidget {
+  const _SetPasswordDialog({required this.email, required this.auth});
+  final String email;
+  final AuthService auth;
+
+  @override
+  State<_SetPasswordDialog> createState() => _SetPasswordDialogState();
+}
+
+class _SetPasswordDialogState extends State<_SetPasswordDialog> {
+  final _controller = TextEditingController();
+  bool _obscure = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pass = _controller.text;
+    if (pass.trim().length < 6) {
+      setState(() => _error = 'At least six characters.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final result = await widget.auth.linkPassword(pass);
+    if (!mounted) return;
+    if (result.ok) {
+      Navigator.of(context).pop(result);
+    } else {
+      setState(() {
+        _busy = false;
+        _error = result.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppInk.c700,
+      title: const Text('Set a password',
+          style: TextStyle(color: Cream.c50, fontSize: 18)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.email.isEmpty
+                ? 'Choose a password for your account.'
+                : 'Choose a password for ${widget.email}. You can then sign in with your email too.',
+            style: const TextStyle(color: Cream.c400, fontSize: 12.5),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _controller,
+            obscureText: _obscure,
+            autofocus: true,
+            enabled: !_busy,
+            onSubmitted: (_) => _submit(),
+            style: const TextStyle(color: Cream.c50),
+            decoration: InputDecoration(
+              hintText: 'New password',
+              hintStyle: const TextStyle(color: Cream.c600),
+              errorText: _error,
+              enabledBorder: const OutlineInputBorder(
+                  borderSide: BorderSide(color: Colors.white24)),
+              focusedBorder: const OutlineInputBorder(
+                  borderSide: BorderSide(color: Gold.c400)),
+              suffixIcon: IconButton(
+                icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                    color: Cream.c600, size: 20),
+                onPressed: () => setState(() => _obscure = !_obscure),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text('Cancel', style: TextStyle(color: Cream.c400)),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          style: FilledButton.styleFrom(
+              backgroundColor: Cream.c50, foregroundColor: AppInk.c900),
+          child: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Set password'),
+        ),
+      ],
+    );
+  }
 }

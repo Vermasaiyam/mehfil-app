@@ -118,6 +118,71 @@ class AuthService extends ChangeNotifier {
     }
   }
 
+  /// Whether the signed-in account already has an email+password to sign in with
+  /// (vs Google only) — drives the "Set a password" option's visibility.
+  bool get hasPassword =>
+      FirebaseAuth.instance.currentUser?.providerData
+          .any((p) => p.providerId == 'password') ??
+      false;
+
+  /// Add an email+password to a Google-signed-in account, so it can ALSO sign in
+  /// with email and password. The email is the account's own (Google) email —
+  /// this links a credential to the SAME account, it does not make a second one.
+  Future<AuthResult> linkPassword(String password) async {
+    if (!FirebaseService.enabled) return _off();
+    final user = FirebaseAuth.instance.currentUser;
+    final email = user?.email;
+    if (user == null || email == null || email.isEmpty) {
+      return const AuthResult.failure('Sign in first, then set a password.');
+    }
+    if (password.trim().length < 6) {
+      return const AuthResult.failure(
+          'Pick a longer password — at least six characters.');
+    }
+    final cred = EmailAuthProvider.credential(email: email, password: password);
+    try {
+      await user.linkWithCredential(cred);
+      FirebaseService.track('link_password');
+      notifyListeners();
+      return const AuthResult.success(
+          'Password set. You can now sign in with your email too.');
+    } on FirebaseAuthException catch (e) {
+      // Linking a password needs a recent login — re-auth with Google, retry.
+      if (e.code == 'requires-recent-login') {
+        if (!await _reauthGoogle(user)) {
+          return const AuthResult.failure(
+              'Please sign in with Google again, then set your password.');
+        }
+        try {
+          await user.linkWithCredential(cred);
+          notifyListeners();
+          return const AuthResult.success(
+              'Password set. You can now sign in with your email too.');
+        } catch (e2) {
+          return AuthResult.failure(_message(e2));
+        }
+      }
+      return AuthResult.failure(_message(e));
+    } catch (e) {
+      return AuthResult.failure(_message(e));
+    }
+  }
+
+  Future<bool> _reauthGoogle(User user) async {
+    try {
+      final gUser = await GoogleSignIn().signIn();
+      if (gUser == null) return false;
+      final gAuth = await gUser.authentication;
+      await user.reauthenticateWithCredential(GoogleAuthProvider.credential(
+        accessToken: gAuth.accessToken,
+        idToken: gAuth.idToken,
+      ));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> signOut() async {
     if (!FirebaseService.enabled) return;
     // Send this session's last changes up WHILE still signed in.
@@ -160,7 +225,10 @@ class AuthService extends ChangeNotifier {
       case 'invalid-credential':
         return 'That email and password do not match.';
       case 'email-already-in-use':
-        return 'There is already an account with that email. Try signing in.';
+      case 'credential-already-in-use':
+        return 'That email already has its own password sign-in. Try signing in with it.';
+      case 'provider-already-linked':
+        return 'This account already has a password.';
       case 'weak-password':
         return 'Pick a longer password — at least six characters.';
       case 'too-many-requests':
