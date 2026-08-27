@@ -205,10 +205,11 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Restrict to offline content — offline, or a connection too poor to stream.
-  /// Plain "poor" still streams (slowly), so only offline/veryPoor lock down.
-  bool get offlineRestricted =>
-      _netQuality == NetworkQuality.offline || _netQuality == NetworkQuality.veryPoor;
+  /// Restrict to offline content, the way Spotify does it: ONLY when there is no
+  /// connection at all. A weak/slow connection stays "online" and keeps trying to
+  /// stream (the banner explains it's slow) — Spotify never greys your library
+  /// out for a poor signal, only for a genuinely absent one.
+  bool get offlineRestricted => _netQuality == NetworkQuality.offline;
 
   /// A song plays with no usable network when its audio is in the cache — either
   /// auto-cached from being played, or pinned by a manual download.
