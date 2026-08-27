@@ -112,20 +112,14 @@ class _RecentTile extends StatelessWidget {
               width: 52,
               height: double.infinity,
               child: (url == null || url.isEmpty)
-                  ? Container(
-                      color: AppInk.c600,
-                      child: const Icon(Icons.queue_music_rounded,
-                          color: Cream.c600, size: 20))
+                  ? _GeneratedCover(label: list.label)
                   : CachedNetworkImage(
                       imageUrl: url,
                       fit: BoxFit.cover,
                       memCacheWidth: 128,
                       fadeInDuration: Duration.zero,
-                      placeholder: (_, __) => Container(color: AppInk.c600),
-                      errorWidget: (_, __, ___) => Container(
-                          color: AppInk.c600,
-                          child: const Icon(Icons.queue_music_rounded,
-                              color: Cream.c600, size: 20)),
+                      placeholder: (_, __) => _GeneratedCover(label: list.label),
+                      errorWidget: (_, __, ___) => _GeneratedCover(label: list.label),
                     ),
             ),
             Expanded(
@@ -144,6 +138,37 @@ class _RecentTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A cover for a playlist that has no art and no loaded songs yet — a coloured
+/// tile with its initial, the way Spotify draws a playlist you made. Deterministic
+/// colour so the same list always looks the same. No network, so it's free on
+/// low-end devices.
+class _GeneratedCover extends StatelessWidget {
+  const _GeneratedCover({required this.label});
+  final String label;
+
+  static const _palette = [
+    Color(0xFF5B3A29), Color(0xFF2E4A4A), Color(0xFF4A2E43),
+    Color(0xFF3A4A2E), Color(0xFF2E3A5B), Color(0xFF5B4A2E),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = label.trim();
+    final ch = trimmed.isEmpty ? '♪' : trimmed.characters.first.toUpperCase();
+    final color = _palette[label.hashCode.abs() % _palette.length];
+    return Container(
+      color: color,
+      alignment: Alignment.center,
+      child: Text(ch,
+          style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              fontFamily: 'Georgia')),
     );
   }
 }
@@ -191,8 +216,13 @@ class _OnRepeatState extends State<_OnRepeat> {
           padding: const EdgeInsets.only(top: 24),
           child: Container(
             decoration: BoxDecoration(
+              // Muted, not neon — the old pink→purple fought the warm/ink
+              // palette. A deep, restrained violet that still reads as its own
+              // featured card.
               gradient: const LinearGradient(
-                  colors: [Color(0xFFFF2D55), Color(0xFF6A00F4)]),
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF3E2F58), Color(0xFF1C1826)]),
               borderRadius: BorderRadius.circular(16),
             ),
             clipBehavior: Clip.antiAlias,
@@ -354,7 +384,11 @@ class _PlaylistCard extends StatelessWidget {
     // watch (not read) so the playing-song highlight follows the queue. Notifies
     // are already filtered to meaningful changes, so this isn't per-tick churn.
     final c = context.watch<PlayerController>();
-    final songs = list.tracks;
+    // Read the LIVE list by id, not the stub captured when this card was built:
+    // hydration replaces the saved list with a filled copy, and reading the old
+    // reference is why the songs never appeared after loading.
+    final live = c.savedLists.firstWhere((e) => e.id == list.id, orElse: () => list);
+    final songs = live.tracks;
     final playingHere = c.currentListId == list.id;
     final curId = c.current?.videoId;
     return Container(
@@ -367,20 +401,25 @@ class _PlaylistCard extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+          // Keyed by id so the expanded state survives the rebuild that
+          // hydration triggers — without it the tile snapped shut mid-load.
+          key: PageStorageKey('playlist-${list.id}'),
           iconColor: Gold.c400,
           collapsedIconColor: Cream.c600,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           childrenPadding: const EdgeInsets.only(bottom: 6),
           // A synced playlist is a stub (a count, no songs) until it's opened —
-          // load its songs the first time the card is expanded so they show.
+          // load its songs the first time the card is expanded so they show,
+          // WITHOUT playing it, so you can add one song to the queue on its own.
           onExpansionChanged: (open) {
-            if (open && songs.isEmpty) c.ensureListTracks(list);
+            if (open && songs.isEmpty) c.ensureListTracks(live);
           },
           // The list's own cover, or its first song's when it has none (a mix
           // or a synced list often arrives without one).
           leading: _Thumb(
-              url: (list.artUrl != null && list.artUrl!.isNotEmpty)
-                  ? list.artUrl
+              label: live.label,
+              url: (live.artUrl != null && live.artUrl!.isNotEmpty)
+                  ? live.artUrl
                   : (songs.isNotEmpty ? songs.first.thumbnail : null)),
           title: Text(list.label,
               maxLines: 1,
@@ -395,7 +434,7 @@ class _PlaylistCard extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.play_circle_fill_rounded,
                     color: Cream.c50, size: 30),
-                onPressed: () => c.openSaved(list),
+                onPressed: () => c.openSaved(live),
               ),
               const Icon(Icons.expand_more_rounded, color: Cream.c600),
             ],
@@ -416,12 +455,12 @@ class _PlaylistCard extends StatelessWidget {
                           track: songs[i],
                           index: i,
                           active: playingHere && songs[i].videoId == curId,
-                          onPlay: () => c.playFromSaved(list, i),
+                          onPlay: () => c.playFromSaved(live, i),
                           onQueue: () => _queued(context, c, songs[i]),
                           // Only a playlist you built (Mixes included) can have
                           // songs removed — a source list's come from its link.
-                          onRemove: list.isOwn
-                              ? () => c.removeFromOwnList(list.id, songs[i])
+                          onRemove: live.isOwn
+                              ? () => c.removeFromOwnList(live.id, songs[i])
                               : null,
                         ),
                     ],
@@ -439,22 +478,29 @@ class _PlaylistCard extends StatelessWidget {
                 ),
               )
             else
+              // Not a dead-end any more: load the songs in place (no play, no
+              // play-count bump) so you can add one to the queue on its own.
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text('Tap play to load its songs.',
-                    style: TextStyle(color: Cream.c600, fontSize: 12.5)),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: TextButton.icon(
+                  onPressed: c.online ? () => c.ensureListTracks(live) : null,
+                  icon: const Icon(Icons.playlist_add_check_rounded,
+                      color: Gold.c400, size: 18),
+                  label: Text(c.online ? 'Load its songs' : 'Offline — connect to load',
+                      style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+                ),
               ),
             Wrap(
               spacing: 4,
               children: [
                 TextButton.icon(
-                  onPressed: () => c.shareList(list),
+                  onPressed: () => c.shareList(live),
                   icon: const Icon(Icons.ios_share_rounded,
                       color: Gold.c400, size: 16),
                   label: Text('Share',
                       style: TextStyle(color: Gold.c400, fontSize: 12.5)),
                 ),
-                if (songs.isNotEmpty) _OfflineButton(list: list, songs: songs),
+                if (songs.isNotEmpty) _OfflineButton(list: live, songs: songs),
                 if (songs.isNotEmpty)
                   TextButton.icon(
                     onPressed: () => downloadFlow(context, songs),
@@ -679,31 +725,27 @@ class _SongMenu extends StatelessWidget {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({this.url});
+  const _Thumb({this.url, this.label = ''});
   final String? url;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
+    final fallback = _GeneratedCover(label: label);
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(
         width: 42,
         height: 42,
         child: (url == null || url!.isEmpty)
-            ? Container(
-                color: AppInk.c600,
-                child: const Icon(Icons.queue_music_rounded,
-                    color: Cream.c600, size: 20))
+            ? fallback
             : CachedNetworkImage(
                 imageUrl: url!,
                 fit: BoxFit.cover,
                 memCacheWidth: 128, // 42px slot; disk-cached, no re-download
                 fadeInDuration: Duration.zero,
-                placeholder: (_, __) => Container(color: AppInk.c600),
-                errorWidget: (_, __, ___) => Container(
-                    color: AppInk.c600,
-                    child: const Icon(Icons.queue_music_rounded,
-                        color: Cream.c600, size: 20))),
+                placeholder: (_, __) => fallback,
+                errorWidget: (_, __, ___) => fallback),
       ),
     );
   }
