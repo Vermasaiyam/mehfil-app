@@ -34,6 +34,10 @@ class HomeIntro extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Spotify's home opens on a 2-column grid of quick-launch shortcuts —
+          // your recent playlists, one tap to play. Renders nothing until there
+          // are lists to show.
+          const _RecentGrid(),
           const _QuoteLine(),
           // What is running, already open. Renders nothing with an empty
           // queue, which is every visit that is not a browse.
@@ -47,6 +51,98 @@ class HomeIntro extends StatelessWidget {
           const _Stations(),
           if (!hasLists) const _EmptyHint(),
         ],
+      ),
+    );
+  }
+}
+
+/// The home shortcuts grid — your recent playlists as a 2-column grid of
+/// compact tiles, one tap to play, exactly where Spotify's home opens. Hidden
+/// until there are lists worth showing.
+class _RecentGrid extends StatelessWidget {
+  const _RecentGrid();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final lists = c.savedLists
+        .where((l) =>
+            l.id == PlayerController.mixesId || l.count > 1 || l.pinned)
+        .take(6)
+        .toList();
+    if (lists.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 2,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 2.9,
+        children: [for (final l in lists) _RecentTile(list: l)],
+      ),
+    );
+  }
+}
+
+class _RecentTile extends StatelessWidget {
+  const _RecentTile({required this.list});
+  final SavedList list;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final active = c.currentListId == list.id;
+    final url = (list.artUrl != null && list.artUrl!.isNotEmpty)
+        ? list.artUrl
+        : (list.tracks.isNotEmpty ? list.tracks.first.thumbnail : null);
+    return GestureDetector(
+      // Tap plays it (or toggles the one already running), like the home cards.
+      onTap: () => active ? c.toggle() : c.openSaved(list),
+      child: Container(
+        decoration: BoxDecoration(
+          color: active ? Gold.c400.withValues(alpha: 0.16) : AppInk.c700,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 52,
+              height: double.infinity,
+              child: (url == null || url.isEmpty)
+                  ? Container(
+                      color: AppInk.c600,
+                      child: const Icon(Icons.queue_music_rounded,
+                          color: Cream.c600, size: 20))
+                  : CachedNetworkImage(
+                      imageUrl: url,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 128,
+                      fadeInDuration: Duration.zero,
+                      placeholder: (_, __) => Container(color: AppInk.c600),
+                      errorWidget: (_, __, ___) => Container(
+                          color: AppInk.c600,
+                          child: const Icon(Icons.queue_music_rounded,
+                              color: Cream.c600, size: 20)),
+                    ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(list.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: active ? Gold.c400 : Cream.c200,
+                        fontSize: 12.5,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
