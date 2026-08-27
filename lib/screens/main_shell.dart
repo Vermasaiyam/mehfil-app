@@ -375,9 +375,13 @@ class _HomeTabState extends State<_HomeTab> {
         child: GlassPanel(
           key: widget.pasteKey,
           radius: 30,
-          padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
           child: Row(
             children: [
+              // A leading search glyph, matching the Search tab's bar so the two
+              // hero search fields read the same.
+              const Icon(Icons.search_rounded, color: Cream.c400, size: 22),
+              const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _input,

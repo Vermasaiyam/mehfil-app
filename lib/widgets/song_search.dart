@@ -44,17 +44,17 @@ class _SongSearchState extends State<SongSearch> {
         TextField(
           controller: _input,
           onChanged: _run,
-          style: const TextStyle(color: Cream.c50, fontSize: 13),
+          style: const TextStyle(color: Cream.c50, fontSize: 14),
           decoration: InputDecoration(
             hintText: 'Search your songs',
-            hintStyle: const TextStyle(color: Cream.c600, fontSize: 13),
-            prefixIcon: const Icon(Icons.search_rounded, color: Cream.c600, size: 20),
+            hintStyle: const TextStyle(color: Cream.c600, fontSize: 14),
+            prefixIcon: const Icon(Icons.search_rounded, color: Cream.c600, size: 22),
             filled: true,
             fillColor: AppInk.c700,
             isDense: true,
             border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            contentPadding: const EdgeInsets.symmetric(vertical: 14),
           ),
         ),
         if (_query.isNotEmpty) ...[
