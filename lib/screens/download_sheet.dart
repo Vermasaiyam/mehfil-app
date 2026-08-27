@@ -1,4 +1,7 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:media_store_plus/media_store_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -80,19 +83,40 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   await run;
   if (identical(c.exportRun, mgr)) c.exportRun = null; // this run is done
   messenger.hideCurrentSnackBar();
-  await _share(mgr); // no-op if the sheet's Save already shared them
-  messenger.showSnackBar(SnackBar(content: Text(_resultMessage(mgr))));
+  final saved = await _saveToDownloads(mgr);
+  messenger.showSnackBar(SnackBar(content: Text(saved ?? _resultMessage(mgr))));
 }
 
-/// Hands the finished files to the system share sheet, once. Safe to call from
-/// both the sheet's Save button and the flow's completion — [DownloadManager.shared]
-/// dedupes.
-Future<void> _share(DownloadManager mgr) async {
-  if (mgr.shared) return;
+/// Save the finished files straight into the phone's Downloads folder
+/// (Download/Mehfil, via MediaStore), once. On non-Android there's no MediaStore,
+/// so it falls back to the share sheet. Returns a result message to show, or null
+/// when there was nothing to save (the caller reports the download result then).
+Future<String?> _saveToDownloads(DownloadManager mgr) async {
+  if (mgr.shared) return null;
   final paths = mgr.donePaths;
-  if (paths.isEmpty) return;
+  if (paths.isEmpty) return null;
   mgr.shared = true;
-  await SharePlus.instance.share(ShareParams(files: paths.map((p) => XFile(p)).toList()));
+
+  if (!Platform.isAndroid) {
+    await SharePlus.instance
+        .share(ShareParams(files: paths.map((p) => XFile(p)).toList()));
+    return null;
+  }
+
+  final store = MediaStore();
+  var saved = 0;
+  for (final p in paths) {
+    try {
+      final info = await store.saveFile(
+        tempFilePath: p,
+        dirType: DirType.download,
+        dirName: DirName.download,
+      );
+      if (info != null) saved++;
+    } catch (_) {/* one file failed to save — keep going */}
+  }
+  if (saved == 0) return 'Could not save to Downloads.';
+  return saved == 1 ? 'Saved to Downloads.' : '$saved files saved to Downloads.';
 }
 
 String _resultMessage(DownloadManager mgr) {
@@ -212,11 +236,18 @@ class _DownloadsSheet extends StatelessWidget {
                             shape:
                                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
-                          icon: const Icon(Icons.save_alt_rounded, size: 18),
+                          icon: const Icon(Icons.download_rounded, size: 18),
                           label: Text(mgr.doneCount == 1
-                              ? 'Save file'
-                              : 'Save ${mgr.doneCount} files'),
-                          onPressed: () => _share(mgr),
+                              ? 'Save to Downloads'
+                              : 'Save ${mgr.doneCount} to Downloads'),
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final msg = await _saveToDownloads(mgr);
+                            if (msg != null) {
+                              messenger
+                                  .showSnackBar(SnackBar(content: Text(msg)));
+                            }
+                          },
                         ),
                       ),
                     ),

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:media_store_plus/media_store_plus.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -181,6 +183,12 @@ Future<void> main() async {
     // Warm the offline cache index up front so offline-mode greying is right from
     // the first frame (the sync cached-checks read an in-memory set).
     await audioHandler.audioCache.ensureLoaded();
+    // Android MediaStore, so "Download to device" can drop the file straight into
+    // the public Downloads/Mehfil folder. Android-only; a no-op elsewhere.
+    if (Platform.isAndroid) {
+      MediaStore.appFolder = 'Mehfil';
+      await MediaStore.ensureInitialized();
+    }
     // Network-quality layer: offline from connectivity, "slow" from buffering —
     // both passive, no extra requests. Kept separate from the player state.
     networkQuality.setOnline(connectivity.online);

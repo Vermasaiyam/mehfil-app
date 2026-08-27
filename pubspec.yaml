@@ -71,6 +71,10 @@ dependencies:
   # playlist keeps going with the screen off / the app in the background instead
   # of stalling when the device idles. WAKE_LOCK is already in the manifest.
   wakelock_plus: ^1.2.8
+  # Saves an exported song file straight into the phone's public Downloads
+  # folder via Android MediaStore (scoped-storage safe), instead of only opening
+  # the share sheet. See screens/download_sheet.dart.
+  media_store_plus: ^0.1.3
   # Long-press-the-icon launcher shortcuts (Play, Search, Library).
   quick_actions: ^1.1.0
   # App version, shown in About.
