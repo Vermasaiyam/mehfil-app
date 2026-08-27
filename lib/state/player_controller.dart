@@ -863,6 +863,44 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The synthetic "Downloads" collection: every song available with no network
+  /// — pinned downloads AND auto-cached plays — gathered from across the saved
+  /// lists, deduped, newest lists first. It's not a saved list you can edit; it's
+  /// a live view of what's on the device, so it surfaces when offline and never
+  /// needs syncing. See [downloadsId].
+  static const downloadsId = 'mehfil:downloads';
+  List<Track> get offlineTracks {
+    final seen = <String>{};
+    final out = <Track>[];
+    // Pinned lists first so a downloaded playlist's own order/metadata wins, then
+    // the rest (Mixes, history-backed lists) for auto-cached one-offs.
+    final lists = [
+      ...savedLists.where((l) => _offlineListIds.contains(l.id)),
+      ...savedLists.where((l) => !_offlineListIds.contains(l.id)),
+    ];
+    for (final l in lists) {
+      for (final t in l.tracks) {
+        final id = t.videoId;
+        if (id == null || !seen.add(id)) continue;
+        if (handler.audioCache.isCachedSync(id)) out.add(t);
+      }
+    }
+    return out;
+  }
+
+  bool get hasOffline => offlineTracks.isNotEmpty;
+
+  /// Play the whole Downloads collection as the queue, from [startIndex].
+  Future<void> playOffline({int startIndex = 0}) async {
+    final tracks = offlineTracks;
+    if (tracks.isEmpty) return;
+    _sourceInput = downloadsId;
+    _listTitle = 'Downloads';
+    await handler.setQueue(tracks,
+        startIndex: startIndex.clamp(0, tracks.length - 1));
+    notifyListeners();
+  }
+
   Future<void> seek(Duration to) => handler.seek(to);
   void moveTrack(int from, int to) {
     handler.moveTrack(from, to);
@@ -1318,7 +1356,19 @@ class PlayerController extends ChangeNotifier {
   /// item's status/progress as it goes so any watching UI stays live. Honours
   /// per-item and cancel-all flags, and never hangs (the resolver bounds each
   /// step). Offline marks everything failed rather than pretending to try.
-  Future<void> runDownloads(DownloadManager mgr) async {
+  // Downloads run ONE AT A TIME, chained. `downloads` is a single field the UI
+  // reads to find the active run, so two overlapping runs (e.g. a playlist backup
+  // and a one-off export) used to clobber each other's state — the backup's ring
+  // vanished and it looked cancelled. Chaining makes a second request wait for
+  // the first, so each run owns `downloads` for its whole life.
+  Future<void> _dlChain = Future.value();
+  Future<void> runDownloads(DownloadManager mgr) {
+    final next = _dlChain.then((_) => _runDownloads(mgr));
+    _dlChain = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _runDownloads(DownloadManager mgr) async {
     downloads = mgr;
     notifyListeners();
     // Set when a download resolved a videoId onto an imported track, so the

@@ -13,6 +13,7 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/now_playing_shelf.dart';
+import '../widgets/downloads_card.dart';
 import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
@@ -36,6 +37,10 @@ class HomeIntro extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Downloads — everything available with no connection, in one place.
+          // At the very top so it's the first thing offline (when the rest greys
+          // out); hides itself when nothing is saved. See DownloadsCard.
+          const DownloadsCard(),
           // Spotify's home opens on a 2-column grid of quick-launch shortcuts —
           // your recent playlists, one tap to play. Renders nothing until there
           // are lists to show.

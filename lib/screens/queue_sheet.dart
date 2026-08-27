@@ -253,6 +253,57 @@ class _EmptyQueueState extends State<_EmptyQueue> {
 
   @override
   Widget build(BuildContext context) {
+    // Offline with nothing playing: On Repeat would only offer songs that can't
+    // stream, so show the Downloads collection instead — what you CAN play now.
+    final co = context.watch<PlayerController>();
+    if (co.offlineRestricted && co.hasOffline) {
+      final tracks = co.offlineTracks;
+      return ListView.builder(
+        controller: widget.scroll,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        itemCount: tracks.length + 1,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6, left: 4),
+              child: Text('DOWNLOADS · AVAILABLE OFFLINE',
+                  style: TextStyle(
+                      color: Cream.c400, fontSize: 11, letterSpacing: 1.4)),
+            );
+          }
+          final t = tracks[i - 1];
+          return ListTile(
+            onTap: () => co.playOffline(startIndex: i - 1),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: t.thumbnail.isEmpty
+                  ? const Shimmer(width: 46, height: 46, radius: 6)
+                  : CachedNetworkImage(
+                      imageUrl: t.thumbnail,
+                      width: 46,
+                      height: 46,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, __, ___) =>
+                          Container(width: 46, height: 46, color: AppInk.c600),
+                    ),
+            ),
+            title: Text(t.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Cream.c50, fontSize: 14)),
+            subtitle: t.artist == null
+                ? null
+                : Text(t.artist!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Cream.c400, fontSize: 12)),
+            trailing: const Icon(Icons.download_done_rounded,
+                color: Color(0xFF34D399), size: 16),
+          );
+        },
+      );
+    }
     // Recompute only when the recommendation source changes (a cross-device
     // warm resolved), so the On Repeat mix appears once the account log arrives.
     final version = context.select<PlayerController, int>((c) => c.recVersion);
