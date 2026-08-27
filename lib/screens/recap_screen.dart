@@ -35,7 +35,7 @@ class _Slide {
 }
 
 class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStateMixin {
-  static const _slideDuration = Duration(seconds: 6);
+  static const _slideDuration = Duration(seconds: 9);
 
   int _index = 0;
   Insights? _data;
@@ -78,6 +78,10 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
       _shareKeys = List.generate(_slides.length, (_) => GlobalKey());
     });
     if (data.recapReady && _slides.isNotEmpty) {
+      // Start the story timer IMMEDIATELY — not after the first song resolves.
+      // Awaiting playback first meant the bar sat still for seconds and the
+      // auto-advance looked broken.
+      _progress.forward(from: 0);
       // Warm every distinct song up front so each slide's soundtrack starts
       // quickly instead of resolving from scratch when the slide arrives.
       final warmed = <String>{};
@@ -85,8 +89,7 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
         final v = s.song?.videoId;
         if (v != null && warmed.add(v)) unawaited(audioHandler.prewarm(s.song!));
       }
-      await _playForSlide(0);
-      _progress.forward(from: 0);
+      unawaited(_playForSlide(0));
     }
   }
 
@@ -610,52 +613,91 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
     );
   }
 
-  /// The finale: a summary of everything, the last card in the story.
+  /// The finale — a Spotify-Wrapped-style summary card with EVERYTHING in one
+  /// place, in two columns (Top Artists | Top Songs) over Minutes + level. This
+  /// is the card most worth sharing, so it's the last one and the one the Share
+  /// button most often shoots.
   Widget _summary(Insights d) {
     final p = d.plays;
-    final top = (p != null && p.topSongs.isNotEmpty) ? p.topSongs.first : null;
-    final artist = (p != null && p.topArtists.isNotEmpty) ? p.topArtists.first.artist : null;
+    final artists = p?.topArtists ?? const <ArtistCount>[];
+    final songs = p?.topSongs ?? const <PlayStat>[];
     final lvl = _levelOf(d.allTimeSeconds);
     return _story(
       grad: const [Color(0xFF4A2A6E), Color(0xFF140A1E)],
-      nowPlaying: top?.title,
+      nowPlaying: songs.isNotEmpty ? songs.first.title : null,
       focal: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text('Your Recap',
-              style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 4),
-          Text('everything, in one place',
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 14)),
+              style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                  child: _rankColumn('Top Artists',
+                      [for (final a in artists.take(5)) a.artist])),
+              const SizedBox(width: 16),
+              Expanded(
+                  child: _rankColumn('Top Songs',
+                      [for (final s in songs.take(5)) s.title ?? 'Unknown'])),
+            ],
+          ),
           const SizedBox(height: 22),
-          _summaryRow('Minutes', StatsService.humanTime(d.allTimeSeconds)),
-          if (top != null) _summaryRow('Top song', top.title ?? 'Unknown'),
-          if (artist != null) _summaryRow('Top artist', artist),
-          _summaryRow('Songs · Artists', '${d.allTimeSongs} · ${d.uniqueArtists}'),
-          _summaryRow('Listener level', '${lvl.pct} · ${lvl.tier}'),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _bigStat('Minutes Listened', StatsService.humanTime(d.allTimeSeconds))),
+              const SizedBox(width: 16),
+              Expanded(child: _bigStat('Listener Level', '${lvl.pct} · ${lvl.tier}')),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _summaryRow(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label.toUpperCase(),
-                style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.7),
-                    fontSize: 11,
-                    letterSpacing: 1,
-                    fontWeight: FontWeight.w700)),
-            Text(value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
-          ],
-        ),
+  Widget _rankColumn(String title, List<String> items) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(title,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85), fontSize: 14, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          for (var i = 0; i < items.length; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${i + 1}  ',
+                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
+                  Expanded(
+                    child: Text(items[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+
+  Widget _bigStat(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.75), fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, height: 1.1)),
+        ],
       );
 
   Widget _empty() => Center(
