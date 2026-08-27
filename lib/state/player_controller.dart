@@ -1018,8 +1018,11 @@ class PlayerController extends ChangeNotifier {
     // saved playlist with one track. Those set _sourceInput to the list's id, so
     // playing a 1-song Liked list no longer spawns a Mixes copy of it.
     final src = _sourceInput;
-    final fromList =
-        src == mixesId || src == likedId || savedLists.any((e) => e.id == src);
+    final fromList = src == mixesId ||
+        src == likedId ||
+        src == downloadsId ||
+        src == onRepeatId ||
+        savedLists.any((e) => e.id == src);
     if (tracks.length == 1 && !fromList) unawaited(addToMixes(t));
 
     // Pre-warm the NEXT song while this one plays, so the queue advances without
