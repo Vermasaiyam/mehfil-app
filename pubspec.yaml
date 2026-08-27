@@ -67,6 +67,10 @@ dependencies:
   url_launcher: ^6.3.1
   # Where cached audio lives, so songs you've played can replay offline.
   path_provider: ^2.1.5
+  # Holds a CPU wake lock while an offline download runs, so backing up a
+  # playlist keeps going with the screen off / the app in the background instead
+  # of stalling when the device idles. WAKE_LOCK is already in the manifest.
+  wakelock_plus: ^1.2.8
   # Long-press-the-icon launcher shortcuts (Play, Search, Library).
   quick_actions: ^1.1.0
   # App version, shown in About.

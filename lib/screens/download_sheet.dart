@@ -100,6 +100,12 @@ String _resultMessage(DownloadManager mgr) {
   return '$done saved, $failed could not be downloaded.';
 }
 
+/// Open the live per-song download list for an in-flight run — used by the
+/// offline "Save offline" ring on a playlist card, which otherwise shows only
+/// the overall progress. Same sheet the export flow opens.
+Future<void> showDownloadsList(BuildContext context, DownloadManager mgr) =>
+    _showList(context, mgr);
+
 Future<void> _showList(BuildContext context, DownloadManager mgr) {
   return showModalBottomSheet<void>(
     context: context,
@@ -166,6 +172,21 @@ class _DownloadsSheet extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // One overall bar for the whole run — how much of the playlist
+                  // is backed up so far — above the per-song list.
+                  if (mgr.active)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: mgr.overallProgress,
+                          minHeight: 6,
+                          backgroundColor: AppInk.c600,
+                          valueColor: const AlwaysStoppedAnimation(Gold.c400),
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: ListView.builder(
                       controller: scroll,

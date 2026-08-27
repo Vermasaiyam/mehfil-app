@@ -6,6 +6,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' show ProcessingState;
 import 'package:path_provider/path_provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -1286,6 +1287,12 @@ class PlayerController extends ChangeNotifier {
   Future<void> runDownloads(DownloadManager mgr) async {
     downloads = mgr;
     notifyListeners();
+    // Keep the CPU awake for the whole run, so backing up a playlist keeps going
+    // with the screen off or the app in the background instead of stalling when
+    // the device idles. Released in the finally, whatever the outcome.
+    try {
+      await WakelockPlus.enable();
+    } catch (_) {/* unsupported platform — the download just runs unlocked */}
     try {
       if (!online) {
         for (final it in mgr.items) {
@@ -1361,6 +1368,9 @@ class PlayerController extends ChangeNotifier {
       }
       downloads = null;
       notifyListeners();
+      try {
+        await WakelockPlus.disable();
+      } catch (_) {/* nothing acquired, or already released */}
     }
   }
 
@@ -1566,6 +1576,23 @@ class DownloadManager extends ChangeNotifier {
   bool get active =>
       items.any((i) => i.status == DlStatus.queued || i.status == DlStatus.downloading);
   int get doneCount => items.where((i) => i.status == DlStatus.done).length;
+
+  /// 0..1 across the whole run, so the UI can show one "this much is backed up"
+  /// bar: a finished song counts as full, the one in flight by its own progress,
+  /// everything else as nothing yet.
+  double get overallProgress {
+    if (items.isEmpty) return 0;
+    var sum = 0.0;
+    for (final i in items) {
+      if (i.status == DlStatus.done) {
+        sum += 1;
+      } else if (i.status == DlStatus.downloading) {
+        sum += i.progress;
+      }
+    }
+    return (sum / items.length).clamp(0.0, 1.0);
+  }
+
   List<String> get donePaths =>
       items.where((i) => i.status == DlStatus.done && i.path != null).map((i) => i.path!).toList();
 

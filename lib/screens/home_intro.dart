@@ -569,12 +569,32 @@ class _OfflineTrailing extends StatelessWidget {
     final saving = mgr != null && mgr.forOffline && mgr.listId == list.id && mgr.active;
 
     if (saving) {
-      return const Padding(
-        padding: EdgeInsets.all(10),
-        child: SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+      // A determinate ring showing how much of the playlist is backed up, with
+      // the song count under it — not just an endless spinner. Tap to open the
+      // per-song list (each song's own download %).
+      return InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: () => showDownloadsList(context, mgr),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: Gold.c400,
+                    backgroundColor: AppInk.c600,
+                    value: mgr.overallProgress),
+              ),
+              const SizedBox(height: 3),
+              Text('${mgr.doneCount}/${mgr.items.length}',
+                  style: TextStyle(color: Cream.c400, fontSize: 9)),
+            ],
+          ),
+        ),
       );
     }
     if (c.isListDownloaded(list.id)) {
