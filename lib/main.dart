@@ -127,6 +127,12 @@ Future<void> main() async {
     // the app's backdrop instead of a black strip.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
+    // Portrait only, like Spotify's phone app — the whole UI (home grids, the
+    // player, the recap story) is designed as a tall single column, and Spotify
+    // itself doesn't rotate to landscape, so neither do we.
+    unawaited(SystemChrome.setPreferredOrientations(
+        const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]));
+
     if (_sentryDsn.isNotEmpty) {
       await SentryFlutter.init((o) {
         o.dsn = _sentryDsn;
