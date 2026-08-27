@@ -1380,6 +1380,25 @@ class PlayerController extends ChangeNotifier {
     return next;
   }
 
+  /// Hold while offline so a download PAUSES and resumes when the connection
+  /// returns, rather than failing. Returns false if the run/song was cancelled
+  /// while waiting. Polls `online` (which tracks connectivity live).
+  Future<bool> _pauseWhileOffline(DownloadManager mgr, DlItem it) async {
+    if (online) return true;
+    debugPrint('MEHFIL_DL paused (offline): "${it.track.title}"');
+    while (!online) {
+      if (mgr.cancelledAll || it.cancel) return false;
+      it.status = DlStatus.queued;
+      it.progress = 0;
+      mgr.notify();
+      await Future.delayed(const Duration(seconds: 2));
+    }
+    debugPrint('MEHFIL_DL resumed (online): "${it.track.title}"');
+    it.status = DlStatus.downloading;
+    mgr.notify();
+    return true;
+  }
+
   Future<void> _runDownloads(DownloadManager mgr) async {
     // Offline runs own `downloads` (the playlist-card ring reads it); exports own
     // `exportRun` (set by downloadFlow). Keep them apart so neither clobbers the
@@ -1398,14 +1417,8 @@ class PlayerController extends ChangeNotifier {
     debugPrint('MEHFIL_DL start: items=${mgr.items.length} '
         'forOffline=${mgr.forOffline} video=${mgr.video} online=$online');
     try {
-      if (!online) {
-        debugPrint('MEHFIL_DL abort: device is offline');
-        for (final it in mgr.items) {
-          it.status = DlStatus.failed;
-        }
-        mgr.notify();
-        return;
-      }
+      // Offline is no longer a failure — the run PAUSES per song (see
+      // _pauseWhileOffline) and resumes when the connection returns.
       final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
       await dir.create(recursive: true);
       // Index-based, and re-reads length each turn, so songs appended mid-run
@@ -1415,6 +1428,12 @@ class PlayerController extends ChangeNotifier {
         debugPrint('MEHFIL_DL item: "${it.track.title}" vid=${it.track.videoId}');
         if (mgr.cancelledAll) break;
         if (it.cancel) {
+          it.status = DlStatus.cancelled;
+          mgr.notify();
+          continue;
+        }
+        // Wait here if we're offline before even starting this song.
+        if (!await _pauseWhileOffline(mgr, it)) {
           it.status = DlStatus.cancelled;
           mgr.notify();
           continue;
@@ -1490,18 +1509,28 @@ class PlayerController extends ChangeNotifier {
               video: wantVideo, cancelled: isCancelled, onProgress: reportProgress);
         }
 
-        try {
-          ok = await attempt().timeout(
-            Duration(seconds: wantVideo ? 300 : 90),
-            onTimeout: () {
-              debugPrint('MEHFIL_DL TIMEOUT "${it.track.title}"');
-              return false;
-            },
-          );
-        } catch (e) {
-          debugPrint('MEHFIL_DL EXCEPTION "${it.track.title}": '
-              '${e.toString().split('\n').first}');
-          ok = false;
+        // Attempt, retrying when the failure was a lost connection: pause until
+        // it's back, then try this same song again (a download that dropped
+        // mid-stream shouldn't count as failed). A genuine failure while ONLINE
+        // is final.
+        ok = false;
+        while (true) {
+          try {
+            ok = await attempt().timeout(
+              Duration(seconds: wantVideo ? 300 : 90),
+              onTimeout: () {
+                debugPrint('MEHFIL_DL TIMEOUT "${it.track.title}"');
+                return false;
+              },
+            );
+          } catch (e) {
+            debugPrint('MEHFIL_DL EXCEPTION "${it.track.title}": '
+                '${e.toString().split('\n').first}');
+            ok = false;
+          }
+          if (ok || isCancelled() || online) break;
+          // Dropped offline mid-download → wait for reconnect and retry.
+          if (!await _pauseWhileOffline(mgr, it)) break;
         }
         debugPrint('MEHFIL_DL result "${it.track.title}" -> ${ok ? 'OK ${file.path}' : 'FAILED'}');
         if (ok) {
