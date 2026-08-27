@@ -224,6 +224,14 @@ class PlayerController extends ChangeNotifier {
       isListDownloaded(list.id) ||
       list.tracks.any((t) => isSongCached(t.videoId));
 
+  /// A saved list is fully backed up when it was downloaded whole, OR every one
+  /// of its (loaded) songs is already cached offline — so a list whose songs all
+  /// got auto-cached from playing shows the green "downloaded" tick without
+  /// needing an explicit Save-offline run. Empty/unloaded stub → not yet.
+  bool isListFullyOffline(SavedList list) =>
+      isListDownloaded(list.id) ||
+      (list.tracks.isNotEmpty && list.tracks.every((t) => isSongCached(t.videoId)));
+
   /// Bumped on every open and by [cancelOpen]; a stale open discards its result.
   int _openToken = 0;
 

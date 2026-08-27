@@ -634,7 +634,7 @@ class _OfflineTrailing extends StatelessWidget {
         ),
       );
     }
-    if (c.isListDownloaded(list.id)) {
+    if (c.isListFullyOffline(list)) {
       return IconButton(
         visualDensity: VisualDensity.compact,
         tooltip: 'Downloaded — tap to remove',
