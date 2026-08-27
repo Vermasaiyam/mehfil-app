@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
@@ -65,6 +66,17 @@ class UpdateService extends ChangeNotifier {
   http.Client? _client; // the in-flight download; closing it aborts the stream
   bool _cancelRequested = false;
 
+  // ── background prefetch ────────────────────────────────────────────────────
+  // When an update is found AND the phone is on WiFi, the APK is pulled down
+  // quietly in the background, so tapping "Update" jumps straight to the install
+  // prompt with no download wait. Strictly best-effort: WiFi only (never spends
+  // mobile data), and any failure just leaves the normal on-tap download to run.
+  int _latestCode = 0;
+  http.Client? _prefetchClient;
+  int? _prefetchedCode; // the versionCode whose APK is fully downloaded and ready
+  String? _prefetchedPath;
+  bool _prefetching = false;
+
   /// True while the blocking update flow is running — the whole app is gated on
   /// it so nothing else can be done meanwhile.
   bool get updating => _updating;
@@ -119,6 +131,7 @@ class UpdateService extends ChangeNotifier {
       }
 
       final apk = (j['apkUrl'] as String?);
+      _latestCode = latestCode;
       _info = UpdateInfo(
         status: status,
         versionName: (j['versionName'] as String?) ?? '',
@@ -126,8 +139,51 @@ class UpdateService extends ChangeNotifier {
         notes: (j['notes'] as String?) ?? '',
       );
       notifyListeners();
+      // Warm the APK on WiFi so "Update" is instant. Fire-and-forget.
+      if (status != UpdateStatus.none) unawaited(_maybePrefetch(latestCode, _info!.apkUrl));
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: update check failed (ignored): $e');
+    }
+  }
+
+  /// Quietly pre-download the APK, WiFi only, so a later "Update" tap installs
+  /// with no wait. Never spends mobile data, never surfaces progress, and any
+  /// failure is swallowed — the on-tap download in [startUpdate] is the real one.
+  Future<void> _maybePrefetch(int code, String url) async {
+    if (!Platform.isAndroid || _prefetching || _prefetchedCode == code) return;
+    try {
+      final conn = await Connectivity().checkConnectivity();
+      final onWifi = conn.contains(ConnectivityResult.wifi) ||
+          conn.contains(ConnectivityResult.ethernet);
+      if (!onWifi) return; // mobile data or none — let the user pull it on tap
+    } catch (_) {
+      return;
+    }
+    _prefetching = true;
+    final client = http.Client();
+    _prefetchClient = client;
+    try {
+      final res = await client.send(http.Request('GET', Uri.parse(url)));
+      if (res.statusCode != 200) return;
+      final dir = await getExternalStorageDirectory() ??
+          await getApplicationSupportDirectory();
+      final file = File('${dir.path}/mehfil-latest.apk');
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in res.stream) {
+          sink.add(chunk);
+        }
+      } finally {
+        await sink.close();
+      }
+      _prefetchedCode = code;
+      _prefetchedPath = file.path;
+    } catch (_) {
+      _prefetchedCode = null; // a partial file is not trusted; startUpdate re-pulls
+    } finally {
+      client.close();
+      if (identical(_prefetchClient, client)) _prefetchClient = null;
+      _prefetching = false;
     }
   }
 
@@ -154,6 +210,32 @@ class UpdateService extends ChangeNotifier {
     _updateError = null;
     _cancelRequested = false;
     notifyListeners();
+
+    // Already warmed on WiFi (see _maybePrefetch)? Skip straight to the install
+    // prompt — the whole point of the prefetch, no download wait.
+    if (_prefetchedCode == _latestCode && _prefetchedPath != null) {
+      final ready = File(_prefetchedPath!);
+      if (ready.existsSync() && ready.lengthSync() > 0) {
+        _progress = 1.0;
+        _installing = true;
+        notifyListeners();
+        try {
+          final open = await OpenFilex.open(ready.path,
+              type: 'application/vnd.android.package-archive');
+          if (open.type != ResultType.done) {
+            _fail('Could not open the installer. Try again, or use the browser download.');
+          }
+        } catch (e) {
+          if (kDebugMode) debugPrint('Mehfil: prefetched install failed: $e');
+          _fail('Could not open the installer. Try again, or use the browser download.');
+        }
+        return;
+      }
+    }
+
+    // A prefetch may still be in flight — cancel it so the two don't fight over
+    // the same file, and download here with progress the user can watch.
+    _prefetchClient?.close();
 
     final url = _info?.apkUrl ?? _apkFallbackUrl;
     final client = http.Client();
@@ -253,6 +335,7 @@ class UpdateService extends ChangeNotifier {
   void dispose() {
     _cancelRequested = true;
     _client?.close();
+    _prefetchClient?.close();
     super.dispose();
   }
 
