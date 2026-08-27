@@ -32,6 +32,7 @@ import 'services/settings_service.dart';
 import 'services/play_log.dart';
 import 'services/reminder_service.dart';
 import 'services/songs_service.dart';
+import 'services/playlist_bundle.dart';
 import 'services/stats_service.dart';
 import 'services/sync_service.dart';
 import 'services/update_service.dart';
@@ -336,6 +337,17 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   /// Open a link that launched or was sent to the app, then show the player.
   Future<void> _onDeepLink(String url) async {
     if (url.trim().isEmpty) return;
+    // A "share all playlists" link carries the whole library in a ?bundle= —
+    // import them all rather than trying to play the link.
+    final bundle = bundleParamOf(url);
+    if (bundle != null && bundle.isNotEmpty) {
+      final n = await _controller.importPlaylistBundle(bundle);
+      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+          content: Text(n > 0
+              ? '$n playlist${n == 1 ? '' : 's'} added to your library'
+              : 'Those playlists are already in your library')));
+      return;
+    }
     /// A JAM LINK IS NOT A REQUEST TO PLAY SOMETHING — it is a request to join a
     /// room that is already playing. Whatever this phone was listening to is
     /// left where it was; the room's timeline arrives in a moment and takes

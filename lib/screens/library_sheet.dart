@@ -88,8 +88,25 @@ class LibraryBody extends StatelessWidget {
         const SizedBox(height: 16),
         const Connectors(),
         const Divider(color: Colors.white10, height: 32),
-        Text('Your playlists',
-            style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+        Row(
+          children: [
+            Text('Your playlists',
+                style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+            const Spacer(),
+            // Share the WHOLE library in one link — whoever opens it copies every
+            // playlist in one go. Hidden when there is nothing to share.
+            if (lists.isNotEmpty)
+              TextButton.icon(
+                onPressed: () => c.shareAllPlaylists(),
+                icon: const Icon(Icons.ios_share_rounded, color: Gold.c400, size: 16),
+                label: Text('Share all',
+                    style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+                style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8)),
+              ),
+          ],
+        ),
         const SizedBox(height: 4),
         if (lists.isEmpty)
           Padding(

@@ -25,6 +25,7 @@ import '../services/session_service.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
 import '../services/play_log.dart';
+import '../services/playlist_bundle.dart';
 import '../services/insights.dart' show RecTrack, recommendTracks;
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
@@ -1308,6 +1309,47 @@ class PlayerController extends ChangeNotifier {
     await SharePlus.instance.share(ShareParams(
         text: 'Mehfil — play any playlist, start to finish, with background'
             ' audio. ${AppConfig.backendUrl}'));
+  }
+
+  /// A single link that carries ALL your playlists (see [encodePlaylistBundle]),
+  /// so one tap copies the whole library to whoever opens it. Empty library → an
+  /// empty bundle, still a valid link.
+  String buildShareAllUrl() =>
+      '${AppConfig.backendUrl}/?bundle=${encodePlaylistBundle(savedLists)}';
+
+  Future<void> shareAllPlaylists() async {
+    final n = savedLists.length;
+    await SharePlus.instance.share(ShareParams(
+        text: 'My $n Mehfil playlist${n == 1 ? '' : 's'} — open this to copy them'
+            ' all in one go: ${buildShareAllUrl()}'));
+  }
+
+  /// Import every playlist from a shared bundle into this library. Source lists
+  /// are saved as reopenable stubs; own lists are recreated with their songs.
+  /// Skips ones already present. Returns how many were newly added.
+  Future<int> importPlaylistBundle(String b64) async {
+    final lists = decodePlaylistBundle(b64);
+    if (lists.isEmpty) return 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var added = 0;
+    for (final b in lists) {
+      if (b.url != null) {
+        if (savedLists.any((l) => l.id == b.url)) continue;
+        await _library.save(SavedList(id: b.url!, title: b.title, tracks: const [], savedAt: now));
+        added++;
+      } else if (b.tracks.isNotEmpty) {
+        // Don't duplicate a same-named own list on a repeat open of the link.
+        if (savedLists.any((l) => l.isOwn && l.label == b.title)) continue;
+        final id = await createOwnList(b.title);
+        for (final t in b.tracks) {
+          await addToOwnList(id, t);
+        }
+        added++;
+      }
+    }
+    await _loadLibrary();
+    _scheduleSync();
+    return added;
   }
 
   String _sourceLink(String? s) =>
