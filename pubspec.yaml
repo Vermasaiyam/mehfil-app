@@ -82,6 +82,11 @@ dependencies:
   # SURVIVES the app being killed, with a system notification) and then launches
   # the install prompt — no browser round-trip. See services/update_service.dart.
   ota_update: ^6.0.0
+  # On-device "come back" reminder — a local, scheduled notification (no server,
+  # no Firebase, no per-message cost) if the app is opened once and then not used
+  # for a day. See services/reminder_service.dart.
+  flutter_local_notifications: ^17.2.3
+  timezone: ^0.9.4
 
 dev_dependencies:
   flutter_test:

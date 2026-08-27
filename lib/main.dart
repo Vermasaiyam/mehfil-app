@@ -28,6 +28,7 @@ import 'services/library_service.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
 import 'services/play_log.dart';
+import 'services/reminder_service.dart';
 import 'services/songs_service.dart';
 import 'services/stats_service.dart';
 import 'services/sync_service.dart';
@@ -106,6 +107,7 @@ final NetworkQualityService networkQuality = NetworkQualityService();
 final SyncService syncService =
     SyncService(authService, statsService, LibraryService(), songsService, playLog);
 final UpdateService updateService = UpdateService();
+final ReminderService reminderService = ReminderService();
 
 /// Crash reporting is off unless a DSN is passed at build time:
 ///   flutter build apk --dart-define=SENTRY_DSN=https://…
@@ -265,6 +267,15 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // blocks the app — and only surfaces a prompt (or the forced gate) if there
     // genuinely is a newer/too-old build. See UpdateService.
     unawaited(updateService.check());
+    // On-device "come back" reminder: schedule a nudge a day out, then act on a
+    // reminder that just launched the app (its "Play On Repeat" action). Local
+    // only — no server, no Firebase. See ReminderService.
+    unawaited(reminderService.init().then((_) {
+      reminderService.bumpActivity();
+      if (reminderService.consumePendingAction() == 'play') {
+        unawaited(_controller.playRecommended());
+      }
+    }));
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -286,6 +297,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // Coming back after the day's target hour reconciles once — a phone left
       // open across midnight, or reopened next morning, still catches up.
       unawaited(syncService.maybeDailySync());
+      // Any return pushes the "come back" reminder another day out, so it only
+      // fires after a real day of not opening the app.
+      unawaited(reminderService.bumpActivity());
+      final action = reminderService.consumePendingAction();
+      if (action == 'play') unawaited(_controller.playRecommended());
     }
   }
 
