@@ -299,7 +299,7 @@ class _EmptyQueueState extends State<_EmptyQueue> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Cream.c400, fontSize: 12)),
             trailing: const Icon(Icons.download_done_rounded,
-                color: Color(0xFF34D399), size: 16),
+                color: Color(0xFF2FA46A), size: 16),
           );
         },
       );

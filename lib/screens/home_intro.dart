@@ -667,7 +667,7 @@ class _OfflineTrailing extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         tooltip: 'Downloaded — tap to remove',
         icon: const Icon(Icons.download_done_rounded,
-            color: Color(0xFF34D399), size: 22),
+            color: Color(0xFF2FA46A), size: 22),
         onPressed: () async {
           await c.removeListDownload(list.id, list.tracks);
           if (context.mounted) {

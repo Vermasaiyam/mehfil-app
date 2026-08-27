@@ -40,7 +40,7 @@ class _DownloadsCardState extends State<DownloadsCard> {
             colors: [Color(0xFF1C4D3E), Color(0xFF13251F)],
           ),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.25)),
+          border: Border.all(color: const Color(0xFF2FA46A).withValues(alpha: 0.25)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -52,11 +52,11 @@ class _DownloadsCardState extends State<DownloadsCard> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF34D399).withValues(alpha: 0.18),
+                    color: const Color(0xFF2FA46A).withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Icon(Icons.download_done_rounded,
-                      color: Color(0xFF34D399), size: 24),
+                      color: Color(0xFF2FA46A), size: 24),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -133,14 +133,14 @@ class _OfflineRow extends StatelessWidget {
     return InkWell(
       onTap: onPlay,
       child: Container(
-        color: active ? const Color(0xFF34D399).withValues(alpha: 0.12) : null,
+        color: active ? const Color(0xFF2FA46A).withValues(alpha: 0.12) : null,
         padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
         child: Row(
           children: [
             SizedBox(
               width: 22,
               child: active
-                  ? const Icon(Icons.equalizer_rounded, color: Color(0xFF34D399), size: 15)
+                  ? const Icon(Icons.equalizer_rounded, color: Color(0xFF2FA46A), size: 15)
                   : Text('${index + 1}',
                       style: const TextStyle(color: Cream.c600, fontSize: 12)),
             ),
@@ -150,11 +150,11 @@ class _OfflineRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      color: active ? const Color(0xFF34D399) : Cream.c50,
+                      color: active ? const Color(0xFF2FA46A) : Cream.c50,
                       fontSize: 13.5)),
             ),
             const Icon(Icons.download_done_rounded,
-                color: Color(0xFF34D399), size: 15),
+                color: Color(0xFF2FA46A), size: 15),
           ],
         ),
       ),
