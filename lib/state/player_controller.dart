@@ -909,6 +909,29 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const recapId = 'mehfil:recap';
+
+  /// Play ONE track as the Recap's own soundtrack — its own queue AND its own
+  /// list identity, so it never inherits (and, on exit, never leaves behind) the
+  /// list that was playing before it. Without this the single-song queue kept the
+  /// previous list's name/id — "Downloads · 1 track" while Downloads held ten.
+  Future<void> playRecapTrack(Track track) async {
+    _sourceInput = recapId;
+    _listTitle = 'Recap';
+    await handler.setQueue([track], startIndex: 0);
+    notifyListeners();
+  }
+
+  /// Leave the Recap: stop its song, EMPTY the queue (stop() alone left the lone
+  /// track behind) and drop the recap identity, so Home shows no stale playing.
+  Future<void> endRecap() async {
+    if (_sourceInput != recapId) return; // something else took over — leave it
+    await handler.clearQueue();
+    _sourceInput = null;
+    _listTitle = '';
+    notifyListeners();
+  }
+
   Future<void> seek(Duration to) => handler.seek(to);
   void moveTrack(int from, int to) {
     handler.moveTrack(from, to);
