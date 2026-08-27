@@ -14,6 +14,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/now_playing_shelf.dart';
 import '../widgets/offline_dialog.dart';
+import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 import 'songs_sections.dart';
 
@@ -515,24 +516,70 @@ class _SongRow extends StatelessWidget {
                       fontSize: 13,
                       fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
             ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Add to queue',
-              icon: const Icon(Icons.add_rounded, color: Cream.c400, size: 20),
-              onPressed: onQueue,
-            ),
-            if (onRemove != null)
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Remove from playlist',
-                icon: const Icon(Icons.close_rounded, color: Cream.c600, size: 18),
-                onPressed: onRemove,
-              ),
+            _SongMenu(track: track, onQueue: onQueue, onRemove: onRemove),
           ],
         ),
       ),
     );
   }
+}
+
+/// The per-song "…" menu — the Spotify-style handful of actions on every row:
+/// add to queue, like/unlike, add to a playlist, and (own lists only) remove.
+class _SongMenu extends StatelessWidget {
+  const _SongMenu({required this.track, required this.onQueue, this.onRemove});
+  final Track track;
+  final VoidCallback onQueue;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.read<PlayerController>();
+    final liked = c.isSongLiked(track.videoId);
+    return PopupMenuButton<String>(
+      tooltip: 'More',
+      icon: const Icon(Icons.more_vert_rounded, color: Cream.c400, size: 20),
+      color: AppInk.c700,
+      onSelected: (v) {
+        switch (v) {
+          case 'queue':
+            onQueue();
+            break;
+          case 'like':
+            c.toggleLike(track);
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(liked ? 'Removed from liked' : 'Added to liked')));
+            break;
+          case 'playlist':
+            showAddToPlaylist(context, track);
+            break;
+          case 'remove':
+            onRemove?.call();
+            break;
+        }
+      },
+      itemBuilder: (_) => [
+        _item('queue', Icons.queue_music_rounded, 'Add to queue'),
+        _item('like', liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            liked ? 'Remove from liked' : 'Add to liked'),
+        _item('playlist', Icons.playlist_add_rounded, 'Add to playlist'),
+        if (onRemove != null)
+          _item('remove', Icons.remove_circle_outline_rounded, 'Remove from this playlist'),
+      ],
+    );
+  }
+
+  PopupMenuItem<String> _item(String value, IconData icon, String label) =>
+      PopupMenuItem<String>(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon, color: Cream.c200, size: 19),
+            const SizedBox(width: 12),
+            Text(label, style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
+          ],
+        ),
+      );
 }
 
 class _Thumb extends StatelessWidget {
