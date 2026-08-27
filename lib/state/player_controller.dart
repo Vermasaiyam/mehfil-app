@@ -1451,22 +1451,42 @@ class PlayerController extends ChangeNotifier {
         bool isCancelled() => it.cancel || mgr.cancelledAll;
 
         bool ok;
-        if (mgr.forOffline) {
-          // JioSaavn CDN first — the fast path the play chain uses. Only when the
-          // song isn't in JioSaavn's catalogue do we fall back to the slow
-          // on-device YouTube stream, so a backup is as quick as a play (this is
-          // why a Spotify import used to take minutes: every song went through
-          // YouTube's throttled download instead of the CDN it plays from).
-          final jsUrl = await handler.jioSaavnAudioUrl(it.track);
-          debugPrint('MEHFIL_DL jiosaavn "${it.track.title}" url=${jsUrl != null ? 'FOUND' : 'null'} -> ${jsUrl == null ? 'youtube fallback' : 'cdn'}');
-          ok = jsUrl != null
-              ? await _resolver.downloadUrlTo(jsUrl, file,
-                  cancelled: isCancelled, onProgress: reportProgress)
-              : await _resolver.downloadTo(id, file,
-                  video: false, cancelled: isCancelled, onProgress: reportProgress);
-        } else {
-          ok = await _resolver.downloadTo(id, file,
-              video: mgr.video, cancelled: isCancelled, onProgress: reportProgress);
+        // Audio (offline saves AND audio exports) goes through JioSaavn's fast
+        // CDN first; only a song JioSaavn lacks — or a video export — uses the
+        // slow on-device YouTube path. A HARD outer timeout means one stuck song
+        // can NEVER block the whole run (which is what stalled a backup at song
+        // one when it was a YouTube-only live version JioSaavn didn't have): it
+        // fails and the next song begins. A throw fails just that song too.
+        final wantVideo = !mgr.forOffline && mgr.video;
+        final vid = id; // non-null here; a local so the closure keeps that
+        Future<bool> attempt() async {
+          if (!wantVideo) {
+            final jsUrl = await handler
+                .jioSaavnAudioUrl(it.track)
+                .timeout(const Duration(seconds: 15), onTimeout: () => null);
+            debugPrint('MEHFIL_DL jiosaavn "${it.track.title}" '
+                'url=${jsUrl != null ? 'FOUND' : 'null'}');
+            if (jsUrl != null) {
+              return _resolver.downloadUrlTo(jsUrl, file,
+                  cancelled: isCancelled, onProgress: reportProgress);
+            }
+          }
+          return _resolver.downloadTo(vid, file,
+              video: wantVideo, cancelled: isCancelled, onProgress: reportProgress);
+        }
+
+        try {
+          ok = await attempt().timeout(
+            Duration(seconds: wantVideo ? 300 : 90),
+            onTimeout: () {
+              debugPrint('MEHFIL_DL TIMEOUT "${it.track.title}"');
+              return false;
+            },
+          );
+        } catch (e) {
+          debugPrint('MEHFIL_DL EXCEPTION "${it.track.title}": '
+              '${e.toString().split('\n').first}');
+          ok = false;
         }
         debugPrint('MEHFIL_DL result "${it.track.title}" -> ${ok ? 'OK ${file.path}' : 'FAILED'}');
         if (ok) {
