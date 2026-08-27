@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../services/scenes.dart';
 import '../theme.dart';
 
 /// The website's `.glass` surface: a blurred, faintly-white frosted panel with
@@ -98,8 +99,30 @@ class ArtworkBackdrop extends StatelessWidget {
             ),
           ),
         ),
-        // A faint gold breath, the room's warmth — centred low so it glows
-        // behind the clock, never up in the status bar / notch.
+        // THE ROOM: a mehfil, the same set of paintings the website carries
+        // behind its page, fading between them so the two read as one product.
+        //
+        // ABOVE the BackdropFilter deliberately. Everything below that filter
+        // is blurred at sigma 60 — correct for an album cover standing in as a
+        // wash, ruinous for a painting, which would arrive as mush.
+        //
+        // Bottom-anchored and cover-cropped: the players sit in the lower
+        // two-thirds of each painting and the sides are the emptiest part, so a
+        // phone crops the sides away and keeps the centre.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: MediaQuery.sizeOf(context).height * 0.42,
+          child: IgnorePointer(child: _Room()),
+        ),
+
+        // A faint breath of lamplight, the room's warmth — centred low so it
+        // glows behind the clock, never up in the status bar / notch.
+        //
+        // `Lamp.flame`, not the cream accent: this is standing in for the diyas
+        // in the painting above, and a flame is gold. The accent family stays
+        // cream everywhere it means something you can press.
         Positioned.fill(
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -107,7 +130,7 @@ class ArtworkBackdrop extends StatelessWidget {
                 center: const Alignment(0, -0.35),
                 radius: 1.1,
                 colors: [
-                  Gold.c500.withValues(alpha: 0.10),
+                  Lamp.flame.withValues(alpha: 0.09),
                   Colors.transparent,
                 ],
               ),
@@ -116,6 +139,75 @@ class ArtworkBackdrop extends StatelessWidget {
         ),
         if (child != null) child!,
       ],
+    );
+  }
+}
+
+/// The rotating painting behind everything.
+///
+/// AnimatedSwitcher rather than a stack of AnimatedOpacity: the switcher holds
+/// only the outgoing and incoming rooms during a fade, so two paintings are
+/// decoded at the worst moment instead of all three all the time. At ~3MB a
+/// decode that is the difference between 6MB and 10MB of image cache sitting
+/// behind the UI for its whole life.
+class _Room extends StatefulWidget {
+  @override
+  State<_Room> createState() => _RoomState();
+}
+
+class _RoomState extends State<_Room> {
+  @override
+  void initState() {
+    super.initState();
+    // Idempotent, and shared app-wide — see SceneRotation for why one timer
+    // rather than one per backdrop.
+    SceneRotation.start();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: SceneRotation.room,
+      builder: (context, index, _) {
+        final scene = appScenes[index % appScenes.length];
+        return AnimatedSwitcher(
+          duration: kSceneFade,
+          switchInCurve: Curves.easeInOut,
+          switchOutCurve: Curves.easeInOut,
+          // The default lays the outgoing child out at its own size in a Stack
+          // that shrink-wraps; these paintings differ in aspect (2.33, 2.25 and
+          // 1.50), so the box jumped mid-fade. Fill the slot instead.
+          layoutBuilder: (current, previous) => Stack(
+            fit: StackFit.expand,
+            children: [...previous, if (current != null) current],
+          ),
+          child: Opacity(
+            key: ValueKey(scene.id),
+            opacity: scene.opacity * kSceneDim,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: const [Colors.black, Colors.black, Colors.transparent],
+                stops: [0, scene.solid, 1],
+              ).createShader(rect),
+              child: Image.asset(
+                scene.asset,
+                fit: BoxFit.cover,
+                alignment: Alignment.bottomCenter,
+                // Sources are ~1900px wide. Decoding one whole costs ~6MB for
+                // something sitting under 45% opacity behind the whole UI; a
+                // little softness there is invisible and this halves it.
+                cacheWidth: 1400,
+                filterQuality: FilterQuality.medium,
+                // A missing asset must never take the screen with it.
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

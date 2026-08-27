@@ -25,6 +25,16 @@ class Gold {
   static const c500 = Color(0xFFCFC6B2); // dimmer accent
 }
 
+/// The lamplight in the backdrop painting.
+///
+/// AMBIENT ONLY — never a control, never text. The accent family above is
+/// deliberately cream and stays that way; the painting contains both, and its
+/// creams are the fabrics while its gold is the flame. This is the one place a
+/// true gold belongs, because here it is standing in for a lit diya.
+class Lamp {
+  static const flame = Color(0xFFD4AF61);
+}
+
 /// The website's frosted-glass surface, in Flutter terms. A translucent white
 /// tint over a blurred background with a hairline edge — the single most
 /// recognisable piece of Mehfil's look.
