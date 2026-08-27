@@ -40,11 +40,9 @@ class HomeIntro extends StatelessWidget {
           // are lists to show.
           const _RecentGrid(),
           // Your Recap (Wrapped), right on Home the way Spotify surfaces it.
-          // Hides itself until there is enough listening.
-          const Padding(
-            padding: EdgeInsets.only(bottom: 4),
-            child: RecapCard(),
-          ),
+          // Hides itself until there is enough listening; its own vertical gap
+          // travels with it so a hidden card leaves no empty space.
+          const RecapCard(),
           const _QuoteLine(),
           // What is running, already open. Renders nothing with an empty
           // queue, which is every visit that is not a browse.
