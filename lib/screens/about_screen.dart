@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
+import '../widgets/why_mehfil.dart';
 
 /// About Mehfil — how it works, the honest answers, and a way to get in touch.
 /// The website's About + FAQ + Footer, on one calm screen.
@@ -25,6 +26,12 @@ class AboutScreen extends StatelessWidget {
         'If a song does stop, it carries on from where you were instead of starting the track again. The music keeps going.'),
     ('Keeps playing when you look away',
         'The song and its artwork show on your lock screen, and your headphone buttons work — it keeps going while you use something else.'),
+    ('Listen, or watch',
+        'Every song plays as audio, and the ones with a video can be watched full-screen — then the moment you leave, the sound hands back to audio and carries on.'),
+    ('Save a whole playlist, for offline',
+        'Download a full list in one go and play it with no signal — on a flight, underground, anywhere. Free, no account needed.'),
+    ('Play together, in a jam',
+        'Start a room, read out the code, and every phone that joins hears the same song at the same second.'),
   ];
 
   static const _faqs = [
@@ -67,6 +74,10 @@ class AboutScreen extends StatelessWidget {
         child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
         children: [
+          _eyebrow('Why Mehfil'),
+          const SizedBox(height: 12),
+          const WhyMehfil(),
+          const SizedBox(height: 24),
           _eyebrow('How it works'),
           const SizedBox(height: 12),
           for (final c in _cards) ...[

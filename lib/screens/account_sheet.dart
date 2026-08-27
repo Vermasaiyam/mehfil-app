@@ -10,7 +10,6 @@ import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
-import '../widgets/why_mehfil.dart';
 import 'about_screen.dart';
 import 'auth_sheet.dart';
 import 'feedback_sheet.dart';
@@ -80,8 +79,6 @@ class AccountSheet extends StatelessWidget {
                 ),
                 child: const Text('Log in'),
               ),
-              const SizedBox(height: 14),
-              const WhyMehfil(),
               const SizedBox(height: 16),
             ],
 
