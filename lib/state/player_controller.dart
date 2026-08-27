@@ -1484,6 +1484,15 @@ class PlayerController extends ChangeNotifier {
     return mgr;
   }
 
+  /// Save ONE song for offline, from the song menu — pinned in the cache like a
+  /// downloaded playlist's, so it plays with no connection. No list badge (it
+  /// isn't a whole list), just the song kept.
+  DownloadManager downloadSongOffline(Track track) {
+    final mgr = DownloadManager([track], video: false, forOffline: true);
+    unawaited(runDownloads(mgr));
+    return mgr;
+  }
+
   /// Remove a downloaded list: unpin and delete its songs' cached files (unless
   /// another downloaded list still needs them), and clear the badge.
   Future<void> removeListDownload(String listId, List<Track> tracks) async {

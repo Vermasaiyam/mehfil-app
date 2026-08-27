@@ -825,6 +825,24 @@ class _SongMenu extends StatelessWidget {
               }, tint: liked ? Gold.c400 : null),
               _row(sheetCtx, Icons.playlist_add_rounded, 'Add to a playlist',
                   () => showAddToPlaylist(context, track)),
+              // Save this one song offline (pinned in the cache), or note it's
+              // already there — the same offline save a playlist card offers.
+              if (c.isSongCached(track.videoId))
+                _row(sheetCtx, Icons.download_done_rounded, 'Saved offline', () {
+                  messenger.showSnackBar(const SnackBar(
+                      content: Text('Already saved for offline.')));
+                }, tint: const Color(0xFF34D399))
+              else
+                _row(sheetCtx, Icons.download_for_offline_outlined, 'Download song',
+                    () {
+                  if (!c.online) {
+                    messenger.showSnackBar(const SnackBar(
+                        content: Text('Connect once to save this offline.')));
+                    return;
+                  }
+                  final mgr = c.downloadSongOffline(track);
+                  showDownloadsList(context, mgr);
+                }),
               if (onRemove != null)
                 _row(sheetCtx, Icons.remove_circle_outline_rounded,
                     'Remove from this playlist', () => onRemove!()),
