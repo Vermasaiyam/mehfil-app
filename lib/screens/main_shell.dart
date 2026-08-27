@@ -795,13 +795,16 @@ class MiniBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final track = controller.current;
-    return GestureDetector(
+    // Swipe the bar sideways to stop and clear, the way the website dismisses it:
+    // it follows your finger and fades, and past ~40% it's gone — the now-playing
+    // highlight clears across home and library. A Dismissible gives that drag-to-
+    // follow feel, not just the old fast-flick.
+    return Dismissible(
+      key: const ValueKey('mehfil-mini-bar'),
+      direction: DismissDirection.horizontal,
+      onDismissed: (_) => controller.clearQueue(),
+      child: GestureDetector(
       onTap: () => pushOnce(context, PlayerScreen.route()),
-      // Fling the bar sideways to stop and clear — it disappears and the
-      // now-playing highlight clears across the home and library.
-      onHorizontalDragEnd: (d) {
-        if ((d.primaryVelocity ?? 0).abs() > 250) controller.clearQueue();
-      },
       child: GlassPanel(
         radius: 16,
         strong: true,
@@ -864,6 +867,7 @@ class MiniBar extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
