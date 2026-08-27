@@ -98,11 +98,11 @@ class PlayerScreen extends StatelessWidget {
                   const _Seek(),
                   const SizedBox(height: 8),
                   _Transport(controller: c),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   _Volume(controller: c),
-                  const SizedBox(height: 10),
-                  _Actions(controller: c),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 2),
+                  _BottomBar(controller: c),
+                  const SizedBox(height: 8),
                 ],
               ),
             ),
@@ -129,7 +129,7 @@ class _TopRow extends StatelessWidget {
         Expanded(
           child: Column(
             children: [
-              Text('NOW PLAYING',
+              Text('PLAYING FROM',
                   style: TextStyle(
                       color: Gold.c400.withValues(alpha: 0.8),
                       fontSize: 10,
@@ -147,25 +147,81 @@ class _TopRow extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Change playlist',
-          onPressed: () => showChangePlaylistSheet(context, controller),
-          icon: const Icon(Icons.swap_horiz_rounded, color: Cream.c200),
-        ),
-        IconButton(
-          tooltip: 'Up next',
-          onPressed: () => openOnce('queue', () => showModalBottomSheet(
-                context: context,
-                backgroundColor: Colors.transparent,
-                isScrollControlled: true,
-                builder: (_) => ChangeNotifierProvider.value(
-                    value: controller, child: const QueueSheet()),
-              )),
-          icon: const Icon(Icons.queue_music_rounded, color: Cream.c200),
-        ),
+        // One "⋯" overflow — everything that used to be a strip of seven icons,
+        // where Spotify keeps it.
+        _OverflowMenu(controller: controller),
       ],
     );
   }
+}
+
+/// The player's "⋯" menu — Change playlist, Add to a playlist, Lyrics, Playback
+/// speed, Save, Share. Like (title row), queue and video (bottom bar) are the
+/// one-tap things and live outside it, as on Spotify.
+class _OverflowMenu extends StatelessWidget {
+  const _OverflowMenu({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final hasTrack = c.current != null;
+    return PopupMenuButton<String>(
+      tooltip: 'More',
+      icon: const Icon(Icons.more_vert_rounded, color: Cream.c200),
+      color: AppInk.c700,
+      onSelected: (v) {
+        switch (v) {
+          case 'playlist':
+            showChangePlaylistSheet(context, c);
+          case 'add':
+            if (c.current != null) {
+              openOnce('addToPlaylist',
+                  () => showAddToPlaylist(context, c.current!));
+            }
+          case 'lyrics':
+            openOnce('lyrics', () => showModalBottomSheet(
+                  context: context,
+                  backgroundColor: Colors.transparent,
+                  isScrollControlled: true,
+                  builder: (_) => ChangeNotifierProvider.value(
+                      value: c, child: const LyricsSheet()),
+                ));
+          case 'speed':
+            openOnce('speed', () => showModalBottomSheet(
+                  context: context,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => SpeedSheet(controller: c),
+                ));
+          case 'save':
+            if (c.current != null) downloadFlow(context, [c.current!]);
+          case 'share':
+            c.shareCurrent();
+        }
+      },
+      itemBuilder: (_) => [
+        _item('playlist', Icons.swap_horiz_rounded, 'Change playlist'),
+        if (hasTrack) _item('add', Icons.playlist_add_rounded, 'Add to a playlist'),
+        _item('lyrics', Icons.article_outlined, 'Lyrics'),
+        _item('speed', Icons.speed_rounded,
+            c.speed == 1.0 ? 'Playback speed' : 'Speed · ${c.speed}×'),
+        if (hasTrack) _item('save', Icons.download_rounded, 'Save'),
+        _item('share', Icons.ios_share_rounded, 'Share'),
+      ],
+    );
+  }
+
+  PopupMenuItem<String> _item(String value, IconData icon, String label) =>
+      PopupMenuItem<String>(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon, color: Cream.c200, size: 19),
+            const SizedBox(width: 12),
+            Text(label, style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
+          ],
+        ),
+      );
 }
 
 class _TitleBlock extends StatelessWidget {
@@ -175,26 +231,49 @@ class _TitleBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = controller.current;
-    return Column(
+    // Title/artist left, the heart on the right — Spotify's single most
+    // recognizable row. The like used to be buried in the bottom strip.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          t?.title ?? 'Nothing playing',
-          maxLines: 2,
-          textAlign: TextAlign.center,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-              color: Cream.c50, fontSize: 26, height: 1.15, fontFamily: 'Georgia'),
-        ),
-        if (t?.artist != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            t!.artist!.toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-                color: Cream.c400, fontSize: 11.5, letterSpacing: 2),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                t?.title ?? 'Nothing playing',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Cream.c50, fontSize: 24, height: 1.15, fontFamily: 'Georgia'),
+              ),
+              if (t?.artist != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  t!.artist!.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Cream.c400, fontSize: 11.5, letterSpacing: 2),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
+        const SizedBox(width: 12),
+        IconButton(
+          tooltip: controller.isCurrentLiked ? 'Remove from liked' : 'Add to liked',
+          onPressed: controller.canLike ? controller.toggleLikeCurrent : null,
+          icon: Icon(
+            controller.isCurrentLiked
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+            color: controller.isCurrentLiked
+                ? Gold.c400
+                : (controller.canLike ? Cream.c200 : Cream.c600),
+            size: 26,
+          ),
+        ),
       ],
     );
   }
@@ -400,68 +479,37 @@ class _Volume extends StatelessWidget {
   }
 }
 
-class _Actions extends StatelessWidget {
-  const _Actions({required this.controller});
+/// The slim row under the controls — the two one-tap things Spotify keeps down
+/// here: watch the video, and open the queue. Everything else moved into the
+/// "⋯" menu and the title-row heart.
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({required this.controller});
   final PlayerController controller;
 
   @override
   Widget build(BuildContext context) {
-    return GlassPanel(
-      radius: 22,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          _act(
-            icon: controller.isCurrentLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            color: controller.isCurrentLiked ? Gold.c400 : Cream.c200,
-            label: 'Like',
-            onTap: controller.canLike ? controller.toggleLikeCurrent : null,
-          ),
-          // Beside the heart, because liking a song and filing it are the
-          // same impulse a moment apart. A short label: this row divides the
-          // width evenly and there are seven of them now.
-          _act(
-            icon: Icons.playlist_add_rounded,
-            label: 'Add',
-            onTap: controller.current == null
-                ? null
-                : () => openOnce('addToPlaylist',
-                    () => showAddToPlaylist(context, controller.current!)),
-          ),
-          _act(
-            icon: Icons.article_outlined,
-            label: 'Lyrics',
-            onTap: () => openOnce('lyrics', () => showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  isScrollControlled: true,
-                  builder: (_) => ChangeNotifierProvider.value(
-                      value: controller, child: const LyricsSheet()),
-                )),
-          ),
-          _act(
-            icon: Icons.smart_display_outlined,
-            label: 'Video',
-            onTap: controller.current == null
-                ? null
-                : () => pushOnce(context, TheaterScreen.route()),
-          ),
-          _SpeedAction(controller: controller),
-          _act(
-            icon: Icons.download_rounded,
-            label: 'Save',
-            onTap: controller.current == null
-                ? null
-                : () => downloadFlow(context, [controller.current!]),
-          ),
-          _act(
-            icon: Icons.ios_share_rounded,
-            label: 'Share',
-            onTap: controller.shareCurrent,
-          ),
-        ],
-      ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _act(
+          icon: Icons.smart_display_outlined,
+          label: 'Video',
+          onTap: controller.current == null
+              ? null
+              : () => pushOnce(context, TheaterScreen.route()),
+        ),
+        _act(
+          icon: Icons.queue_music_rounded,
+          label: 'Queue',
+          onTap: () => openOnce('queue', () => showModalBottomSheet(
+                context: context,
+                backgroundColor: Colors.transparent,
+                isScrollControlled: true,
+                builder: (_) => ChangeNotifierProvider.value(
+                    value: controller, child: const QueueSheet()),
+              )),
+        ),
+      ],
     );
   }
 
@@ -469,57 +517,24 @@ class _Actions extends StatelessWidget {
     required IconData icon,
     required String label,
     VoidCallback? onTap,
-    Color color = Cream.c200,
   }) =>
-      Expanded(
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Column(
-              children: [
-                Icon(icon, color: onTap == null ? Cream.c600 : color, size: 22),
-                const SizedBox(height: 4),
-                Text(label,
-                    style: TextStyle(
-                        color: onTap == null ? Cream.c600 : Cream.c400, fontSize: 10.5)),
-              ],
-            ),
-          ),
-        ),
-      );
-}
-
-class _SpeedAction extends StatelessWidget {
-  const _SpeedAction({required this.controller});
-  final PlayerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
+      InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(16),
-        onTap: () => openOnce('speed', () => showModalBottomSheet(
-              context: context,
-              backgroundColor: Colors.transparent,
-              builder: (_) => SpeedSheet(controller: controller),
-            )),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Column(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.speed_rounded,
-                  color: controller.speed == 1.0 ? Cream.c200 : Gold.c400, size: 22),
-              const SizedBox(height: 4),
-              Text(controller.speed == 1.0 ? 'Speed' : '${controller.speed}×',
-                  style: const TextStyle(color: Cream.c400, fontSize: 10.5)),
+              Icon(icon, color: onTap == null ? Cream.c600 : Cream.c200, size: 20),
+              const SizedBox(width: 8),
+              Text(label,
+                  style: TextStyle(
+                      color: onTap == null ? Cream.c600 : Cream.c400, fontSize: 12)),
             ],
           ),
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// The playback-speed picker. Public because the theater opens the same sheet —
