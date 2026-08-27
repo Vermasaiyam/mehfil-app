@@ -521,6 +521,9 @@ class PlayerController extends ChangeNotifier {
       // reuses this resolve via each source's memo, so it adds no work when the
       // list is actually played (only when a browsed one never is).
       if (online) unawaited(handler.prewarm(resolved.tracks.first));
+      // Fill each Spotify song's own cover now it's expanded, so its rows show
+      // real art instead of a music-note without waiting to be played.
+      unawaited(_hydrateSavedListArt(entry.id));
     } catch (_) {
       // fail open — the card simply shows it has no songs loaded yet
     } finally {
@@ -1217,6 +1220,44 @@ class PlayerController extends ChangeNotifier {
         }
       }
       if (changed) notifyListeners();
+    }
+  }
+
+  /// Fetch each Spotify track's own cover for a SAVED list that was just expanded
+  /// (not played), and persist them — otherwise an imported list's rows show a
+  /// music-note until it is played, since [_hydrateSpotifyArt] only fills the
+  /// live queue. A YouTube list needs none of this (its rows derive art from the
+  /// video id), so a list with no Spotify ids is a no-op.
+  Future<void> _hydrateSavedListArt(String listId) async {
+    SavedList? list;
+    for (final e in savedLists) {
+      if (e.id == listId) {
+        list = e;
+        break;
+      }
+    }
+    if (list == null) return;
+    final ids = list.tracks
+        .where((t) => t.sid != null && t.sid!.isNotEmpty)
+        .map((t) => t.sid!)
+        .toSet()
+        .toList();
+    if (ids.isEmpty) return;
+    var changed = false;
+    for (var i = 0; i < ids.length; i += 20) {
+      final batch = ids.sublist(i, i + 20 > ids.length ? ids.length : i + 20);
+      final art = await _api.spotifyArt(batch);
+      for (final t in list.tracks) {
+        final url = t.sid == null ? null : art[t.sid];
+        if (url != null && url.isNotEmpty && t.artUrl != url) {
+          t.artUrl = url;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      await _library.save(list.copyWith(tracks: list.tracks));
+      await _loadLibrary();
     }
   }
 
