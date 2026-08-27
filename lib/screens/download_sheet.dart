@@ -29,7 +29,18 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   final video = await _pickFormat(context, tracks.length);
   if (video == null || !context.mounted) return;
 
+  // A download already running? APPEND into it so both land in one list/view
+  // (an audio song and a video song together), instead of a separate run that
+  // would clobber the first. The original flow below owns its completion.
+  final existing = c.exportRun;
+  if (existing != null && existing.active) {
+    existing.append(tracks, video: video);
+    if (context.mounted) await _showList(context, existing);
+    return;
+  }
+
   final mgr = DownloadManager(tracks, video: video);
+  c.exportRun = mgr;
   // Start the run in the background — it keeps going whether or not the sheet
   // (or the banner) is on screen.
   final run = c.runDownloads(mgr);
@@ -67,6 +78,7 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
 
   // Wait for the run to finish, then clear the strip, offer the files, report.
   await run;
+  if (identical(c.exportRun, mgr)) c.exportRun = null; // this run is done
   messenger.hideCurrentSnackBar();
   await _share(mgr); // no-op if the sheet's Save already shared them
   messenger.showSnackBar(SnackBar(content: Text(_resultMessage(mgr))));

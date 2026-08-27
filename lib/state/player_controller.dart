@@ -1355,6 +1355,10 @@ class PlayerController extends ChangeNotifier {
   /// it survives the sheet being dismissed. Null when nothing is downloading.
   DownloadManager? downloads;
 
+  /// The current EXPORT ("Download to device") run, so a second export appends
+  /// into the same list instead of starting a separate one. Null once it ends.
+  DownloadManager? exportRun;
+
   /// Runs every item in [mgr] to an on-device file, one at a time, updating each
   /// item's status/progress as it goes so any watching UI stays live. Honours
   /// per-item and cancel-all flags, and never hangs (the resolver bounds each
@@ -1396,7 +1400,10 @@ class PlayerController extends ChangeNotifier {
       }
       final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
       await dir.create(recursive: true);
-      for (final it in mgr.items) {
+      // Index-based, and re-reads length each turn, so songs appended mid-run
+      // (a second Download into the same view) are picked up.
+      for (var i = 0; i < mgr.items.length; i++) {
+        final it = mgr.items[i];
         debugPrint('MEHFIL_DL item: "${it.track.title}" vid=${it.track.videoId}');
         if (mgr.cancelledAll) break;
         if (it.cancel) {
@@ -1433,7 +1440,7 @@ class PlayerController extends ChangeNotifier {
         // go to a temp file the share sheet hands out.
         final file = mgr.forOffline
             ? await handler.audioCache.fileFor(id)
-            : File('${dir.path}/${_safeName(it.track.title)}.${mgr.video ? 'mp4' : 'm4a'}');
+            : File('${dir.path}/${_safeName(it.track.title)}.${it.video ? 'mp4' : 'm4a'}');
         // Already downloaded (in another list, or a re-run)? Skip the fetch.
         if (mgr.forOffline && await handler.audioCache.isCached(id) && await file.exists()) {
           debugPrint('MEHFIL_DL already cached: "${it.track.title}" -> pin only');
@@ -1457,7 +1464,7 @@ class PlayerController extends ChangeNotifier {
         // can NEVER block the whole run (which is what stalled a backup at song
         // one when it was a YouTube-only live version JioSaavn didn't have): it
         // fails and the next song begins. A throw fails just that song too.
-        final wantVideo = !mgr.forOffline && mgr.video;
+        final wantVideo = !mgr.forOffline && it.video;
         final vid = id; // non-null here; a local so the closure keeps that
         Future<bool> attempt() async {
           if (!wantVideo) {
@@ -1714,8 +1721,11 @@ class AddException implements Exception {
 enum DlStatus { queued, downloading, done, failed, cancelled }
 
 class DlItem {
-  DlItem(this.track);
+  DlItem(this.track, {this.video = false});
   final Track track;
+  /// This item's own format — audio (false) or video (true). Per-item so one
+  /// run can hold both (an audio song and a video song appended into one view).
+  final bool video;
   DlStatus status = DlStatus.queued;
   double progress = 0; // 0..1 while downloading
   bool cancel = false; // skip just this one
@@ -1727,9 +1737,21 @@ class DlItem {
 class DownloadManager extends ChangeNotifier {
   DownloadManager(List<Track> tracks,
       {required this.video, this.forOffline = false, this.listId})
-      : items = tracks.map(DlItem.new).toList();
+      : items = tracks.map((t) => DlItem(t, video: video)).toList();
   final List<DlItem> items;
+
+  /// The format the run was STARTED with — the default for its first items. New
+  /// downloads append with their own format (see [append]); the loop reads each
+  /// item's own [DlItem.video], not this.
   final bool video;
+
+  /// Add more songs to a run already in flight, so a second "Download" lands in
+  /// the SAME list/view instead of starting a separate one. The running loop is
+  /// index-based, so it picks these up.
+  void append(List<Track> tracks, {required bool video}) {
+    items.addAll(tracks.map((t) => DlItem(t, video: video)));
+    notifyListeners();
+  }
 
   /// Download INTO the offline cache (pinned), not to a temp file for export.
   /// The finished songs then play with no network, in their playlist's order.
