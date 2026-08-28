@@ -233,19 +233,25 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: SafeArea(
-          top: !_fullscreen,
-          bottom: !_fullscreen,
-          child: _fullscreen
-              ? _fullscreenView(v)
-              : Column(
-                  children: [
-                    _header(track),
-                    Expanded(child: Center(child: _stage(v))),
-                    if (track != null) _controls(c, track),
-                  ],
+        // Windowed: the same blurred-artwork wash the player screen uses, so the
+        // letterbox around the video isn't dead black and — because both screens
+        // share this backdrop of the same song — leaving the video dissolves
+        // straight into the player with no black flash in between. Fullscreen
+        // stays pure black: that's the cinema, and its own exit is a rotation.
+        body: _fullscreen
+            ? SafeArea(top: false, bottom: false, child: _fullscreenView(v))
+            : ArtworkBackdrop(
+                imageUrl: track?.thumbnail,
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      _header(track),
+                      Expanded(child: Center(child: _stage(v))),
+                      if (track != null) _controls(c, track),
+                    ],
+                  ),
                 ),
-        ),
+              ),
       ),
     );
   }
