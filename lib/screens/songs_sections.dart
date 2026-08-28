@@ -13,6 +13,7 @@ import '../widgets/song_menu.dart';
 import '../widgets/song_tile.dart';
 import 'download_sheet.dart';
 import 'home_intro.dart' show PlaylistCover;
+import 'main_shell.dart' show MiniBar;
 import 'playlist_detail_screen.dart';
 
 /// The Liked-songs list as its own screen — opened from the Liked shortcut in
@@ -27,6 +28,7 @@ class LikedSongsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
     return Scaffold(
       backgroundColor: AppInk.c800,
       appBar: AppBar(
@@ -41,6 +43,17 @@ class LikedSongsScreen extends StatelessWidget {
                 fontWeight: FontWeight.w700)),
       ),
       body: const SafeArea(top: false, child: LikedSongsBody()),
+      // Keep the now-playing mini bar visible here too — this full-screen route
+      // would otherwise cover the shell's own bar.
+      bottomNavigationBar: c.tracks.isEmpty
+          ? null
+          : SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                child: MiniBar(controller: c),
+              ),
+            ),
     );
   }
 }
