@@ -257,6 +257,15 @@ class PlaylistCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A LINK-formed list keeps its own image — the cover from the link, else its
+    // first song's — exactly as before. Only playlists the listener BUILDS (own
+    // lists, and Mixes) form a collage from their songs.
+    if (!list.isOwn) {
+      final url = (list.artUrl != null && list.artUrl!.isNotEmpty)
+          ? list.artUrl!
+          : (list.tracks.isNotEmpty ? list.tracks.first.thumbnail : '');
+      return url.isEmpty ? GeneratedCover(label: list.label) : _img(url);
+    }
     if (list.artUrl != null && list.artUrl!.isNotEmpty) return _img(list.artUrl!);
     // Distinct song covers only — an unresolved import falls its thumbnail back
     // to the list's own art, which would make a collage of four identical tiles.
