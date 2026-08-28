@@ -89,5 +89,19 @@ ThemeData mehfilTheme() {
       ),
       textStyle: const TextStyle(color: Cream.c50, fontSize: 13.5),
     ),
+    // Floating, so toasts sit ABOVE the system nav bar and the mini player
+    // instead of behind them / under the gesture area — Flutter lifts a
+    // floating SnackBar clear of the bottom inset and any bottom bar.
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: AppInk.c700,
+      contentTextStyle: const TextStyle(color: Cream.c50, fontSize: 13.5),
+      actionTextColor: Gold.c400,
+      insetPadding: const EdgeInsets.fromLTRB(12, 5, 12, 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+    ),
   );
 }
