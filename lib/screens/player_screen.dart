@@ -458,9 +458,16 @@ class _BottomBar extends StatelessWidget {
         _act(
           icon: Icons.smart_display_outlined,
           label: 'Video',
+          // The video plays only from YouTube's stream — never from the cache —
+          // so with no usable connection it's dead. Grey it out like the rest of
+          // the offline UI, and explain on tap rather than opening a black screen.
           onTap: controller.current == null
               ? null
-              : () => pushOnce(context, TheaterScreen.route()),
+              : controller.offlineRestricted
+                  ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Video needs a connection — audio keeps playing offline.')))
+                  : () => pushOnce(context, TheaterScreen.route()),
+          dimmed: controller.offlineRestricted,
         ),
         _act(
           icon: Icons.queue_music_rounded,
@@ -481,8 +488,10 @@ class _BottomBar extends StatelessWidget {
     required IconData icon,
     required String label,
     VoidCallback? onTap,
-  }) =>
-      InkWell(
+    bool dimmed = false,
+  }) {
+    final off = onTap == null || dimmed;
+    return InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Padding(
@@ -490,15 +499,16 @@ class _BottomBar extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: onTap == null ? Cream.c600 : Cream.c200, size: 20),
+              Icon(icon, color: off ? Cream.c600 : Cream.c200, size: 20),
               const SizedBox(width: 8),
               Text(label,
                   style: TextStyle(
-                      color: onTap == null ? Cream.c600 : Cream.c400, fontSize: 12)),
+                      color: off ? Cream.c600 : Cream.c400, fontSize: 12)),
             ],
           ),
         ),
       );
+  }
 }
 
 /// The playback-speed picker. Public because the theater opens the same sheet —
