@@ -17,6 +17,7 @@ import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 import 'library_sheet.dart';
 import 'lyrics_sheet.dart';
+import 'playlist_share_sheet.dart';
 import 'queue_sheet.dart';
 import 'theater_screen.dart';
 
@@ -199,7 +200,11 @@ class _OverflowMenu extends StatelessWidget {
           case 'save':
             if (c.current != null) downloadFlow(context, [c.current!]);
           case 'share':
-            c.shareCurrent();
+            if (c.current != null) {
+              showSongShareSheet(context, c.current!);
+            } else {
+              c.shareCurrent();
+            }
         }
       },
       itemBuilder: (_) => [

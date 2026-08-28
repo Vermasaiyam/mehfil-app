@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../config.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/why_mehfil.dart';
+import 'playlist_share_sheet.dart';
 
 /// About Mehfil — how it works, the honest answers, and a way to get in touch.
 /// The website's About + FAQ + Footer, on one calm screen.
@@ -122,8 +121,7 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 24),
           Center(
             child: OutlinedButton.icon(
-              onPressed: () => SharePlus.instance.share(ShareParams(
-                  text: 'Mehfil — play any playlist, start to finish, with background audio. ${AppConfig.backendUrl}')),
+              onPressed: () => showAppShareSheet(context),
               icon: const Icon(Icons.ios_share_rounded, size: 16, color: Cream.c200),
               label: const Text('Share Mehfil', style: TextStyle(color: Cream.c200)),
               style: OutlinedButton.styleFrom(

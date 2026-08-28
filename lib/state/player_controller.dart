@@ -1333,11 +1333,13 @@ class PlayerController extends ChangeNotifier {
 
   /// Share what's playing. The Mehfil web link is always there; the original
   /// source link (YouTube/Spotify) rides along when we have one.
-  Future<void> shareCurrent() async {
-    final what = _listTitle.isEmpty ? 'this' : '"$_listTitle"';
-    await SharePlus.instance
-        .share(ShareParams(text: 'Listening to $what on Mehfil'
-            ' — ${AppConfig.backendUrl}${_sourceLink(_sourceInput)}'));
+  Future<void> shareCurrent({String? imagePath}) async {
+    final track = current;
+    final what = track?.title ?? (_listTitle.isEmpty ? 'this' : '"$_listTitle"');
+    await SharePlus.instance.share(ShareParams(
+        text: 'Listening to $what on Mehfil'
+            ' — ${AppConfig.backendUrl}${_sourceLink(_sourceInput)}',
+        files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
   /// Share a saved playlist from the library / home tab.
@@ -1348,11 +1350,12 @@ class PlayerController extends ChangeNotifier {
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
-  /// Share the app itself — just the web link.
-  Future<void> shareApp() async {
+  /// Share the app itself — just the web link, plus the card image when given.
+  Future<void> shareApp({String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(
         text: 'Mehfil — play any playlist, start to finish, with background'
-            ' audio. ${AppConfig.backendUrl}'));
+            ' audio. ${AppConfig.backendUrl}',
+        files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
   /// A single link that carries ALL your playlists. Signed in, the bundle is

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart' show authService;
+import '../models/track.dart';
 import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -16,9 +17,52 @@ import 'home_intro.dart' show PlaylistCover;
 /// The "Share this playlist" sheet — Spotify's beautiful share card. It shows a
 /// rendered card (cover collage, name, owner, first songs, the Mehfil wordmark)
 /// and a Share button that shoots the card to a PNG and hands it, with the link,
-/// to the OS share sheet (WhatsApp, Stories, Copy link, …). A Copy-link-only
-/// option is there too for a plain text share.
+/// to the OS share sheet (WhatsApp, Stories, Copy link, …).
 Future<void> showPlaylistShareSheet(BuildContext context, SavedList list) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-playlist',
+    // Re-read the live list each frame so a cover/name edit shows on the card.
+    card: (ctx) {
+      final live = ctx
+          .watch<PlayerController>()
+          .savedLists
+          .firstWhere((e) => e.id == list.id, orElse: () => list);
+      return _ShareCard(list: live);
+    },
+    onShare: (c, path) => c.shareList(list, imagePath: path),
+  );
+}
+
+/// The same beautiful card, for a single SONG — cover, title, artist, wordmark.
+Future<void> showSongShareSheet(BuildContext context, Track track) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-song',
+    card: (_) => _SongShareCard(track: track),
+    onShare: (c, path) => c.shareCurrent(imagePath: path),
+  );
+}
+
+/// And for Mehfil itself — a branded card people can post to bring others in.
+Future<void> showAppShareSheet(BuildContext context) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil',
+    card: (_) => const _AppShareCard(),
+    onShare: (c, path) => c.shareApp(imagePath: path),
+  );
+}
+
+/// One sheet for all three: shows the [card], and a Share button that captures
+/// it to a PNG and hands it (with the link) to the OS via [onShare]. Falls back
+/// to a text-only share if the capture fails.
+Future<void> _openShareSheet(
+  BuildContext context, {
+  required String fileName,
+  required Widget Function(BuildContext) card,
+  required Future<void> Function(PlayerController, String? imagePath) onShare,
+}) {
   final c = context.read<PlayerController>();
   return showModalBottomSheet<void>(
     context: context,
@@ -26,20 +70,22 @@ Future<void> showPlaylistShareSheet(BuildContext context, SavedList list) {
     isScrollControlled: true,
     builder: (_) => ChangeNotifierProvider.value(
       value: c,
-      child: _PlaylistShareSheet(list: list),
+      child: _ShareSheet(fileName: fileName, card: card, onShare: onShare),
     ),
   );
 }
 
-class _PlaylistShareSheet extends StatefulWidget {
-  const _PlaylistShareSheet({required this.list});
-  final SavedList list;
+class _ShareSheet extends StatefulWidget {
+  const _ShareSheet({required this.fileName, required this.card, required this.onShare});
+  final String fileName;
+  final Widget Function(BuildContext) card;
+  final Future<void> Function(PlayerController, String? imagePath) onShare;
 
   @override
-  State<_PlaylistShareSheet> createState() => _PlaylistShareSheetState();
+  State<_ShareSheet> createState() => _ShareSheetState();
 }
 
-class _PlaylistShareSheetState extends State<_PlaylistShareSheet> {
+class _ShareSheetState extends State<_ShareSheet> {
   final GlobalKey _cardKey = GlobalKey();
   bool _sharing = false;
 
@@ -56,22 +102,18 @@ class _PlaylistShareSheetState extends State<_PlaylistShareSheet> {
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
         if (bytes != null) {
           final dir = await getTemporaryDirectory();
-          final file = File('${dir.path}/mehfil-playlist.png');
+          final file = File('${dir.path}/${widget.fileName}.png');
           await file.writeAsBytes(bytes.buffer.asUint8List());
           path = file.path;
         }
       }
     } catch (_) {/* best-effort — fall back to a text-only share */}
     if (mounted) Navigator.of(context).maybePop();
-    await c.shareList(widget.list, imagePath: path);
+    await widget.onShare(c, path);
   }
 
   @override
   Widget build(BuildContext context) {
-    final live = context
-        .watch<PlayerController>()
-        .savedLists
-        .firstWhere((e) => e.id == widget.list.id, orElse: () => widget.list);
     return SafeArea(
       child: Container(
         decoration: const BoxDecoration(
@@ -92,7 +134,7 @@ class _PlaylistShareSheetState extends State<_PlaylistShareSheet> {
             // The card that becomes the shared image.
             RepaintBoundary(
               key: _cardKey,
-              child: _ShareCard(list: live),
+              child: widget.card(context),
             ),
             const SizedBox(height: 20),
             SizedBox(
@@ -246,6 +288,137 @@ class _ShareCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The share card for a single SONG — one big cover, the title and artist, the
+/// wordmark. Same width and frame as the playlist card so they feel like a set.
+class _SongShareCard extends StatelessWidget {
+  const _SongShareCard({required this.track});
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 320,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: CachedNetworkImage(
+              imageUrl: track.thumbnail,
+              width: 220,
+              height: 220,
+              fit: BoxFit.cover,
+              placeholder: (_, __) => Container(width: 220, height: 220, color: Colors.white12),
+              errorWidget: (_, __, ___) => Container(width: 220, height: 220, color: Colors.white12),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(track.title,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  height: 1.15)),
+          if ((track.artist ?? '').isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(track.artist!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 13)),
+          ],
+          const SizedBox(height: 16),
+          const _Wordmark(right: 'Now playing'),
+        ],
+      ),
+    );
+  }
+}
+
+/// The share card for Mehfil itself — the wordmark and a line about what it is.
+class _AppShareCard extends StatelessWidget {
+  const _AppShareCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 320,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 30),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.graphic_eq_rounded, color: Gold.c400, size: 34),
+          const SizedBox(height: 12),
+          const Text('MEHFIL',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 34,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 4)),
+          const SizedBox(height: 10),
+          const Text('A quieter way to listen.',
+              style: TextStyle(
+                  color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Text('Paste a playlist. Press play. No feed,\nno account, no next-video roulette.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.72), fontSize: 12, height: 1.4)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The MEHFIL footer row shared by the song card — wordmark left, a note right.
+class _Wordmark extends StatelessWidget {
+  const _Wordmark({this.right = ''});
+  final String right;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(Icons.graphic_eq_rounded, color: Gold.c400, size: 18),
+        const SizedBox(width: 6),
+        const Text('MEHFIL',
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w800,
+                letterSpacing: 2)),
+        const Spacer(),
+        if (right.isNotEmpty)
+          Text(right,
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11.5)),
+      ],
     );
   }
 }
