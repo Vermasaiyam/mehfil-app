@@ -19,6 +19,7 @@ import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
 import '../widgets/song_menu.dart';
 import 'download_sheet.dart';
+import 'playlist_detail_screen.dart';
 import 'songs_sections.dart';
 
 /// The scrolling part of the landing: a rotating line about listening, and — if
@@ -76,10 +77,12 @@ class _RecentGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
+    // Liked Songs is pinned first, exactly as Spotify keeps it top-left of the
+    // home shortcuts — then up to 7 real playlists, so the grid holds Liked + 7.
     final lists = c.savedLists
         .where((l) =>
             l.id == PlayerController.mixesId || l.count > 1 || l.pinned)
-        .take(6)
+        .take(7)
         .toList();
     if (lists.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -95,7 +98,61 @@ class _RecentGrid extends StatelessWidget {
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
         childAspectRatio: 2.9,
-        children: [for (final l in lists) _RecentTile(list: l)],
+        children: [
+          const _LikedTile(),
+          for (final l in lists) _RecentTile(list: l),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Liked-Songs shortcut in the home grid — Spotify's fixed top-left tile.
+/// A heart cover and the name; tapping opens the Liked detail screen.
+class _LikedTile extends StatelessWidget {
+  const _LikedTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final active =
+        context.watch<PlayerController>().currentListId == PlayerController.likedId;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(LikedSongsScreen.route()),
+      child: Container(
+        decoration: BoxDecoration(
+          color: active ? Gold.c400.withValues(alpha: 0.16) : AppInk.c700,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            Container(
+              width: 52,
+              height: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Gold.c400, Color(0xFF7A5CFF)],
+                ),
+              ),
+              child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 22),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text('Liked Songs',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: active ? Gold.c400 : Cream.c200,
+                        fontSize: 12.5,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -116,8 +173,9 @@ class _RecentTile extends StatelessWidget {
       blocked: c.offlineRestricted && !c.listPlayableOffline(list),
       message: 'Only your downloads play offline.',
       child: GestureDetector(
-      // Tap plays it (or toggles the one already running), like the home cards.
-      onTap: () => active ? c.toggle() : c.openSaved(list),
+      // Tap opens the playlist's own screen (Spotify-style), where its songs
+      // and the play/shuffle/download controls live — no more play-on-tap.
+      onTap: () => Navigator.of(context).push(PlaylistDetailScreen.route(list)),
       child: Container(
         decoration: BoxDecoration(
           color: active ? Gold.c400.withValues(alpha: 0.16) : AppInk.c700,
@@ -130,14 +188,14 @@ class _RecentTile extends StatelessWidget {
               width: 52,
               height: double.infinity,
               child: (url == null || url.isEmpty)
-                  ? _GeneratedCover(label: list.label)
+                  ? GeneratedCover(label: list.label)
                   : CachedNetworkImage(
                       imageUrl: url,
                       fit: BoxFit.cover,
                       memCacheWidth: 128,
                       fadeInDuration: Duration.zero,
-                      placeholder: (_, __) => _GeneratedCover(label: list.label),
-                      errorWidget: (_, __, ___) => _GeneratedCover(label: list.label),
+                      placeholder: (_, __) => GeneratedCover(label: list.label),
+                      errorWidget: (_, __, ___) => GeneratedCover(label: list.label),
                     ),
             ),
             Expanded(
@@ -164,8 +222,8 @@ class _RecentTile extends StatelessWidget {
 /// A cover for a playlist that has no art and no loaded songs yet — a warm dark
 /// tile with its initial in gold serif, on the app's own palette (no off-theme
 /// colours). No network, so it's free on low-end devices.
-class _GeneratedCover extends StatelessWidget {
-  const _GeneratedCover({required this.label});
+class GeneratedCover extends StatelessWidget {
+  const GeneratedCover({super.key, required this.label});
   final String label;
 
   @override
@@ -312,7 +370,7 @@ class _OnRepeatState extends State<_OnRepeat> {
                                   title: r.title ?? 'Unknown',
                                   artist: r.artist,
                                   artUrl: r.art);
-                              return _SongRow(
+                              return PlaylistSongRow(
                                 track: t,
                                 index: i,
                                 active: playingHere && r.videoId == curId,
@@ -398,10 +456,11 @@ class _SavedPlaylists extends StatelessWidget {
   }
 }
 
-/// A saved playlist as an expandable card — the header shows its cover, name and
-/// controls, and tapping it drops down the songs (loaded on first open) with
-/// per-song play/queue/remove, plus Share/Export. Used on Home and in the
-/// Library so the "dropdown" is the same wherever a playlist appears.
+/// A saved playlist as a tappable row — cover, name, count, a Save-offline
+/// toggle and a Play button. Tapping the row (its cover or name) opens the
+/// playlist's own screen where the songs and full controls live, the way
+/// Spotify does it. Used on Home and in the Library, so the interaction is the
+/// same wherever a playlist appears.
 class PlaylistCard extends StatelessWidget {
   const PlaylistCard({super.key, required this.list, this.onOpen, this.trailingMenu});
   final SavedList list;
@@ -409,185 +468,90 @@ class PlaylistCard extends StatelessWidget {
   /// Called when a play action actually starts (so a host sheet can close).
   final VoidCallback? onOpen;
 
-  /// An extra control on the header, right of the expand chevron — the Library
-  /// passes its pin/rename/remove menu here; Home passes nothing.
+  /// An extra control on the row — the Library passes its pin/rename/remove
+  /// menu here; Home passes nothing.
   final Widget? trailingMenu;
 
   @override
   Widget build(BuildContext context) {
-    // watch (not read) so the playing-song highlight follows the queue. Notifies
-    // are already filtered to meaningful changes, so this isn't per-tick churn.
+    // watch (not read) so the playing highlight follows the queue.
     final c = context.watch<PlayerController>();
-    // Read the LIVE list by id, not the stub captured when this card was built:
-    // hydration replaces the saved list with a filled copy, and reading the old
-    // reference is why the songs never appeared after loading.
+    // Read the LIVE list by id, not the stub captured when this row was built.
     final live = c.savedLists.firstWhere((e) => e.id == list.id, orElse: () => list);
     final songs = live.tracks;
     final playingHere = c.currentListId == list.id;
-    final curId = c.current?.videoId;
     // Offline / too-poor-to-stream: a list with nothing cached is greyed and
-    // locked, the rest stay live (Spotify-style). Auto-cache counts, so a list
-    // you've played is still reachable even if never downloaded.
+    // locked, the rest stay live (Spotify-style). Auto-cache counts.
     final blocked = c.offlineRestricted && !c.listPlayableOffline(live);
     return OfflineBlock(
       blocked: blocked,
       message: 'Only your downloads play offline.',
       child: Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: AppInk.c700,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          // No PageStorageKey here: ExpansionTile stores its expanded state (a
-          // bool) in PageStorage, and the songs SingleChildScrollView below
-          // restores its scroll offset (a double) from the same bucket — a key
-          // made them collide, and the scroll view read the bool as a double
-          // ("bool is not a subtype of double?"). The tile keeps its expanded
-          // state across the hydration rebuild through normal element reuse.
-          iconColor: Gold.c400,
-          collapsedIconColor: Cream.c600,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-          childrenPadding: const EdgeInsets.only(bottom: 6),
-          // A synced playlist is a stub (a count, no songs) until it's opened —
-          // load its songs the first time the card is expanded so they show,
-          // WITHOUT playing it, so you can add one song to the queue on its own.
-          onExpansionChanged: (open) {
-            if (open && songs.isEmpty) c.ensureListTracks(live);
-          },
-          // The list's own cover, or its first song's when it has none (a mix
-          // or a synced list often arrives without one).
-          leading: _Thumb(
-              label: live.label,
-              url: (live.artUrl != null && live.artUrl!.isNotEmpty)
-                  ? live.artUrl
-                  : (songs.isNotEmpty ? songs.first.thumbnail : null)),
-          title: Row(
-            children: [
-              if (live.pinned) ...[
-                Icon(Icons.push_pin, color: Gold.c400, size: 13),
-                const SizedBox(width: 5),
-              ],
-              Expanded(
-                child: Text(list.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: playingHere ? Gold.c400 : Cream.c50, fontSize: 14)),
-              ),
-            ],
-          ),
-          subtitle: Text('${list.count} songs',
-              style: const TextStyle(color: Cream.c400, fontSize: 11.5)),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Download toggle, right on the header where Spotify keeps it —
-              // no need to expand the card to find "Save offline".
-              _OfflineTrailing(list: live),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.play_circle_fill_rounded,
-                    color: Cream.c50, size: 30),
-                onPressed: () {
-                  c.openSaved(live);
-                  onOpen?.call();
-                },
-              ),
-              const Icon(Icons.expand_more_rounded, color: Cream.c600),
-              if (trailingMenu != null) trailingMenu!,
-            ],
-          ),
-          children: [
-            // The songs flow inline in the page's own scroll — no inner capped
-            // scroll box. A nested scroller trapped the gesture at its top/bottom
-            // (you couldn't scroll the page past a long open playlist), and it's
-            // how Spotify shows a playlist too: one scroll, the whole list.
-            if (songs.isNotEmpty)
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < songs.length; i++)
-                    // Inside a reachable list, a song that isn't cached is greyed
-                    // and locked while offline — play it once online and it saves.
-                    OfflineBlock(
-                      blocked: c.offlineRestricted &&
-                          !c.isSongCached(songs[i].videoId),
-                      message: 'Not saved offline yet.',
-                      child: _SongRow(
-                        track: songs[i],
-                        index: i,
-                        active: playingHere && songs[i].videoId == curId,
-                        onPlay: () {
-                          c.playFromSaved(live, i);
-                          onOpen?.call();
-                        },
-                        onQueue: () => _queued(context, c, songs[i]),
-                        // Only a playlist you built (Mixes included) can have
-                        // songs removed — a source list's come from its link.
-                        onRemove: live.isOwn
-                            ? () => c.removeFromOwnList(live.id, songs[i])
-                            : null,
-                      ),
-                    ),
-                ],
-              )
-            else if (c.isHydrating(list.id))
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 18),
-                child: Center(
-                  child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
-                ),
-              )
-            else
-              // Not a dead-end any more: load the songs in place (no play, no
-              // play-count bump) so you can add one to the queue on its own.
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: TextButton.icon(
-                  onPressed: c.online ? () => c.ensureListTracks(live) : null,
-                  icon: const Icon(Icons.playlist_add_check_rounded,
-                      color: Gold.c400, size: 18),
-                  label: Text(c.online ? 'Load its songs' : 'Offline — connect to load',
-                      style: TextStyle(color: Gold.c400, fontSize: 12.5)),
-                ),
-              ),
-            Wrap(
-              spacing: 4,
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: AppInk.c700,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          // Tap the row (cover, name — anything but the buttons) to open the
+          // playlist's own screen.
+          onTap: () => Navigator.of(context)
+              .push(PlaylistDetailScreen.route(live)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
               children: [
-                TextButton.icon(
-                  onPressed: () => c.shareList(live),
-                  icon: const Icon(Icons.ios_share_rounded,
-                      color: Gold.c400, size: 16),
-                  label: Text('Share',
-                      style: TextStyle(color: Gold.c400, fontSize: 12.5)),
-                ),
-                if (songs.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: () => downloadFlow(context, songs),
-                    icon: const Icon(Icons.save_alt_rounded,
-                        color: Gold.c400, size: 16),
-                    label: Text('Export',
-                        style: TextStyle(color: Gold.c400, fontSize: 12.5)),
+                _Thumb(
+                    label: live.label,
+                    url: (live.artUrl != null && live.artUrl!.isNotEmpty)
+                        ? live.artUrl
+                        : (songs.isNotEmpty ? songs.first.thumbnail : null)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (live.pinned) ...[
+                            Icon(Icons.push_pin, color: Gold.c400, size: 13),
+                            const SizedBox(width: 5),
+                          ],
+                          Expanded(
+                            child: Text(live.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: playingHere ? Gold.c400 : Cream.c50,
+                                    fontSize: 14)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text('${live.count} songs',
+                          style: const TextStyle(color: Cream.c400, fontSize: 11.5)),
+                    ],
                   ),
+                ),
+                // Download toggle, right on the row where Spotify keeps it.
+                PlaylistOfflineButton(list: live),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.play_circle_fill_rounded,
+                      color: Cream.c50, size: 30),
+                  onPressed: () {
+                    c.openSaved(live);
+                    onOpen?.call();
+                  },
+                ),
+                if (trailingMenu != null) trailingMenu!,
               ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
     );
-  }
-
-  void _queued(BuildContext context, PlayerController c, Track t) {
-    c.addTrackToQueue(t);
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Added to the queue')));
   }
 }
 
@@ -596,8 +560,8 @@ class PlaylistCard extends StatelessWidget {
 /// Three states: download (tap to save) / saving (spinner) / done (green check,
 /// tap to remove). For a not-yet-loaded stub it loads the songs first, then
 /// downloads. Separate from the automatic auto-cache and from Export.
-class _OfflineTrailing extends StatelessWidget {
-  const _OfflineTrailing({required this.list});
+class PlaylistOfflineButton extends StatelessWidget {
+  const PlaylistOfflineButton({super.key, required this.list});
   final SavedList list;
 
   Future<void> _save(BuildContext context, PlayerController c) async {
@@ -691,9 +655,10 @@ class _OfflineTrailing extends StatelessWidget {
   }
 }
 
-class _SongRow extends StatelessWidget {
-  const _SongRow(
-      {required this.track,
+class PlaylistSongRow extends StatelessWidget {
+  const PlaylistSongRow(
+      {super.key,
+      required this.track,
       required this.index,
       required this.onPlay,
       required this.onQueue,
@@ -785,7 +750,7 @@ class _Thumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = _GeneratedCover(label: label);
+    final fallback = GeneratedCover(label: label);
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox(

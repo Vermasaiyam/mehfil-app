@@ -12,6 +12,37 @@ import '../widgets/offline_dialog.dart';
 import '../widgets/song_menu.dart';
 import '../widgets/song_tile.dart';
 import 'download_sheet.dart';
+import 'playlist_detail_screen.dart';
+
+/// The Liked-songs list as its own screen — opened from the Liked shortcut in
+/// the home grid. Just the [LikedSongsBody] under a back button.
+class LikedSongsScreen extends StatelessWidget {
+  const LikedSongsScreen({super.key});
+
+  static Route<void> route() => MaterialPageRoute(
+        settings: const RouteSettings(name: 'liked'),
+        builder: (_) => const LikedSongsScreen(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppInk.c800,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Cream.c50),
+        title: const Text('Liked Songs',
+            style: TextStyle(
+                color: Cream.c50,
+                fontSize: 18,
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w700)),
+      ),
+      body: const SafeArea(top: false, child: LikedSongsBody()),
+    );
+  }
+}
 
 /// The Liked-songs tab: every song the listener hearted, newest first. Long-press
 /// to multi-select and download.
@@ -394,7 +425,8 @@ class PlaylistCarousel extends StatelessWidget {
                             child: const Icon(Icons.queue_music_rounded,
                                 color: Cream.c600, size: 24)));
                 return GestureDetector(
-                  onTap: () => active ? c.toggle() : c.openSaved(l),
+                  onTap: () =>
+                      Navigator.of(context).push(PlaylistDetailScreen.route(l)),
                   child: SizedBox(
                     width: 118,
                     child: Column(
