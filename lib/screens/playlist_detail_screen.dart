@@ -117,6 +117,22 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                 elevation: 0,
                 backgroundColor:
                     _collapsed ? AppInk.c800 : Colors.transparent,
+                // Before it collapses, a top-down scrim behind the bar: the
+                // cover scrolls up UNDER it, and with a transparent bar it bled
+                // into the status bar and behind the back button as a broken
+                // overlap. The gradient keeps the notch area dark and the back
+                // button legible until the solid bar takes over.
+                flexibleSpace: _collapsed
+                    ? null
+                    : const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xD90F0D14), Colors.transparent],
+                          ),
+                        ),
+                      ),
                 leading: IconButton(
                   icon: const Icon(Icons.arrow_back_rounded, color: Cream.c50),
                   onPressed: () => Navigator.of(context).maybePop(),
