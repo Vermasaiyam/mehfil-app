@@ -930,6 +930,14 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shuffle-play the Downloads collection, same Spotify rule as the others.
+  Future<void> playOfflineShuffled() async {
+    final tracks = offlineTracks;
+    if (tracks.isEmpty) return;
+    handler.setShuffle(true);
+    await playOffline(startIndex: tracks.length > 1 ? Random().nextInt(tracks.length) : 0);
+  }
+
   static const recapId = 'mehfil:recap';
 
   /// Play ONE track as the Recap's own soundtrack — its own queue AND its own
