@@ -103,35 +103,35 @@ class _MainShellState extends State<MainShell> {
       const TourStep(
         title: 'Welcome to Mehfil',
         body:
-            'Every app’s premium, free, in one place — your playlists from six services, audio or video, offline downloads, and jams with friends. If you know Spotify, you already know your way around. A quick tour; leave any time.',
+            'Play any playlist — YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — as audio or video, save it for offline, and listen together in a jam. A quick look around; leave any time.',
       ),
       TourStep(
         target: _pasteKey,
         title: 'Start with a link',
         body:
-            'Paste a playlist or song link — YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — or just search. Press Play and it runs start to finish.',
+            'Paste a playlist or song link, or just search. Press Play and it runs from the first song to the last.',
       ),
       TourStep(
         target: _queueKey,
         title: 'Everything coming up',
         body:
-            'The whole queue, in order — drag to reorder, add a song or merge a playlist, all without stopping the music.',
+            'The whole queue, in order. Drag to reorder, add a song or merge a playlist — the music keeps playing.',
       ),
       TourStep(
         target: _accountKey,
         title: 'You',
         body:
-            'Your picture, top-left — tap it to log in (optional), see your listening, and read what makes Mehfil different. Signing in makes your library follow you to every device.',
+            'Your picture, top-left. Tap it to sign in (optional), see your listening, and learn more. Signing in keeps your library on every device.',
       ),
       const TourStep(
-        title: 'Search & Library',
+        title: 'Search and Library',
         body:
-            'The tabs at the bottom: Search finds any song you have played and brings a whole YouTube channel across; Library keeps every playlist, pinned-first.',
+            'The tabs below: Search finds songs you have played and brings in a whole YouTube channel. Library keeps your playlists, pinned first.',
       ),
       const TourStep(
         title: 'The full player',
         body:
-            'Whatever is playing sits in the bar above the tabs — tap it for the big player. The heart likes the song; the “⋯” holds add-to-playlist, lyrics, speed, video and share, right where Spotify keeps them. Enjoy.',
+            'What is playing sits above the tabs — tap it for the full player. The heart likes the song; the “⋯” holds add to playlist, lyrics, speed, video and share.',
       ),
     ]);
   }
