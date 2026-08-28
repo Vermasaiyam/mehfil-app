@@ -89,11 +89,13 @@ class LikedSongsBody extends StatelessWidget {
           header: _LikedHeader(
             count: liked.length,
             active: active,
-            onPlay: () => active ? c.toggle() : c.playLiked(tracks()),
-            onShuffle: () {
-              if (!c.shuffle) c.toggleShuffle();
-              c.playLiked(tracks());
-            },
+            shuffleOn: c.shuffle,
+            onPlay: () => active
+                ? c.toggle()
+                : (c.shuffle ? c.playLikedShuffled(tracks()) : c.playLiked(tracks())),
+            // Spotify toggle: on → shuffle-play from a random song; off → clear.
+            onShuffle: () =>
+                c.shuffle ? c.toggleShuffle() : c.playLikedShuffled(tracks()),
           ),
         );
       },
@@ -108,11 +110,15 @@ class _LikedHeader extends StatelessWidget {
       {required this.count,
       required this.onPlay,
       required this.onShuffle,
-      this.active = false});
+      this.active = false,
+      this.shuffleOn = false});
 
   /// Whether Liked Songs is the currently-playing list — the glyph then follows
   /// the playback stream (Pause while it plays, Play when paused).
   final bool active;
+
+  /// Whether shuffle is on, so the button shows gold like Spotify's green.
+  final bool shuffleOn;
   final int count;
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
@@ -168,9 +174,10 @@ class _LikedHeader extends StatelessWidget {
           Row(
             children: [
               IconButton(
-                tooltip: 'Shuffle',
+                tooltip: shuffleOn ? 'Shuffle on' : 'Shuffle',
                 onPressed: onShuffle,
-                icon: const Icon(Icons.shuffle_rounded, color: Cream.c200, size: 24),
+                icon: Icon(Icons.shuffle_rounded,
+                    color: shuffleOn ? Gold.c400 : Cream.c200, size: 24),
               ),
               const Spacer(),
               GestureDetector(

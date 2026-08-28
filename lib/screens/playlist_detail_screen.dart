@@ -134,8 +134,20 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                     child: IgnorePointer(
                       ignoring: !_collapsed,
                       child: IconButton(
-                        icon: const Icon(Icons.play_circle_fill_rounded,
-                            color: Gold.c400, size: 32),
+                        icon: StreamBuilder<bool>(
+                          stream: audioHandler.playbackState
+                              .map((s) => s.playing)
+                              .distinct(),
+                          builder: (context, snap) {
+                            final showPause = playingHere && (snap.data ?? false);
+                            return Icon(
+                                showPause
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_fill_rounded,
+                                color: Gold.c400,
+                                size: 32);
+                          },
+                        ),
                         onPressed: () => guardedPlay(
                             () => playingHere ? c.toggle() : c.openSaved(live)),
                       ),
@@ -169,12 +181,13 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                           _ActionBar(
                             list: live,
                             playingHere: playingHere,
-                            onShuffle: () => guardedPlay(() {
-                              if (!c.shuffle) c.toggleShuffle();
-                              c.openSaved(live);
-                            }),
-                            onPlay: () => guardedPlay(
-                                () => playingHere ? c.toggle() : c.openSaved(live)),
+                            // Spotify-style toggle: on → start the list shuffled
+                            // from a random song; off → just clear the mode.
+                            onShuffle: () => guardedPlay(() =>
+                                c.shuffle ? c.toggleShuffle() : c.playShuffled(live)),
+                            onPlay: () => guardedPlay(() => playingHere
+                                ? c.toggle()
+                                : (c.shuffle ? c.playShuffled(live) : c.openSaved(live))),
                           ),
                         ],
                       ),
@@ -316,10 +329,12 @@ class _ActionBar extends StatelessWidget {
             onPressed: () => downloadFlow(context, list.tracks),
           ),
         const Spacer(),
+        // Gold whenever shuffle is on (a global mode), like Spotify's green — so
+        // the button visibly reflects its state, not only while this list plays.
         IconButton(
-          tooltip: 'Shuffle',
+          tooltip: c.shuffle ? 'Shuffle on' : 'Shuffle',
           icon: Icon(Icons.shuffle_rounded,
-              color: c.shuffle && playingHere ? Gold.c400 : Cream.c200, size: 24),
+              color: c.shuffle ? Gold.c400 : Cream.c200, size: 24),
           onPressed: onShuffle,
         ),
         const SizedBox(width: 4),

@@ -591,6 +591,26 @@ class PlayerController extends ChangeNotifier {
   Future<void> playFromSaved(SavedList entry, int index) =>
       openSaved(entry, startIndex: index);
 
+  /// Shuffle-play a saved list, Spotify-style: turn shuffle on and start on a
+  /// RANDOM song (not always the first, which made the shuffle button look like
+  /// it did nothing). From there the no-repeat bag plays every song once.
+  Future<void> playShuffled(SavedList entry) async {
+    handler.setShuffle(true);
+    final n = entry.tracks.length;
+    final start = n > 1 ? Random().nextInt(n) : 0;
+    await openSaved(entry, startIndex: start);
+    notifyListeners();
+  }
+
+  /// Shuffle-play an ad-hoc track list (Liked Songs), same rule as above.
+  Future<void> playLikedShuffled(List<Track> tracks) async {
+    if (tracks.isEmpty) return;
+    handler.setShuffle(true);
+    final start = tracks.length > 1 ? Random().nextInt(tracks.length) : 0;
+    await playLiked(tracks, startIndex: start);
+    notifyListeners();
+  }
+
   /// Drop a single song onto the end of the queue — or start it playing if
   /// nothing is on yet.
   Future<void> addTrackToQueue(Track track) async {

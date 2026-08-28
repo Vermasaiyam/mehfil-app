@@ -212,7 +212,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   bool videoMode = false;
 
   void setRepeat(RepeatMode mode) => repeat = mode;
-  void setShuffle(bool on) => shuffle = on;
+  void setShuffle(bool on) {
+    shuffle = on;
+    _shuffleBag.clear(); // a fresh cycle: each song plays once before repeating
+  }
+
+  /// Indices already served this shuffle cycle, so shuffle plays every song once
+  /// before any repeats — the way Spotify's shuffle does, not pure random which
+  /// can play the same song twice in a row.
+  final Set<int> _shuffleBag = {};
   @override
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
   double get speed => _player.speed;
@@ -230,6 +238,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _queue
       ..clear()
       ..addAll(tracks);
+    _shuffleBag.clear(); // new list → a fresh shuffle cycle
     _publishQueue();
     await playAt(startIndex);
   }
@@ -983,12 +992,26 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   int? _randomPlayable() {
-    final choices = [
+    _shuffleBag.add(_index); // the current song counts as served
+    // Songs not yet played this cycle; when they run out the cycle resets so a
+    // long list keeps shuffling instead of stopping.
+    var pool = [
       for (var i = 0; i < _queue.length; i++)
-        if (i != _index && !_queue[i].missing) i,
+        if (i != _index && !_queue[i].missing && !_shuffleBag.contains(i)) i,
     ];
-    if (choices.isEmpty) return null;
-    return choices[_rng.nextInt(choices.length)];
+    if (pool.isEmpty) {
+      _shuffleBag
+        ..clear()
+        ..add(_index);
+      pool = [
+        for (var i = 0; i < _queue.length; i++)
+          if (i != _index && !_queue[i].missing) i,
+      ];
+    }
+    if (pool.isEmpty) return null;
+    final pick = pool[_rng.nextInt(pool.length)];
+    _shuffleBag.add(pick);
+    return pick;
   }
 
   /// One track as a MediaItem — what the lock screen, Android Auto and an
