@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
@@ -74,6 +75,9 @@ class UpdateService extends ChangeNotifier {
   // prompt with no download wait. Strictly best-effort: WiFi only (never spends
   // mobile data), and any failure just leaves the normal on-tap download to run.
   int _latestCode = 0;
+  // A "wait" is one launch on which an available update was not taken. Counted
+  // once per app session (not per re-check) so the tally reflects launches.
+  bool _waitsCounted = false;
   http.Client? _prefetchClient;
   int? _prefetchedCode; // the versionCode whose APK is fully downloaded and ready
   String? _prefetchedPath;
@@ -101,6 +105,43 @@ class UpdateService extends ChangeNotifier {
 
   void markOptionalShown() => _optionalShown = true;
 
+  /// [major, minor, patch] from a version name, or null if it doesn't parse.
+  static List<int>? _parseSemver(String v) {
+    final m = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(v.trim());
+    if (m == null) return null;
+    return [int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)];
+  }
+
+  /// Which digit moved UP going from [from] to [to]:
+  /// 3 = major, 2 = minor, 1 = patch, 0 = same or older (no update).
+  static int _bumpKind(List<int> from, List<int> to) {
+    if (to[0] != from[0]) return to[0] > from[0] ? 3 : 0;
+    if (to[1] != from[1]) return to[1] > from[1] ? 2 : 0;
+    if (to[2] != from[2]) return to[2] > from[2] ? 1 : 0;
+    return 0;
+  }
+
+  /// Record that this launch passed with [target] available and not taken, and
+  /// return how many launches that now is. Resets when the target version
+  /// changes, and counts once per app session (not once per re-check).
+  Future<int> _bumpWaits(String target) async {
+    final prefs = await SharedPreferences.getInstance();
+    const targetKey = 'mehfil.update.waitTarget';
+    const countKey = 'mehfil.update.waits';
+    var count = prefs.getInt(countKey) ?? 0;
+    if (prefs.getString(targetKey) != target) {
+      count = 0;
+      await prefs.setString(targetKey, target);
+      await prefs.setInt(countKey, 0);
+    }
+    if (!_waitsCounted) {
+      _waitsCounted = true;
+      count += 1;
+      await prefs.setInt(countKey, count);
+    }
+    return count;
+  }
+
   Future<void> check() async {
     // A debug build's versionCode is a placeholder (1), not the CI run number a
     // release APK carries — so it always reads as "behind latest" and nags for
@@ -123,8 +164,27 @@ class UpdateService extends ChangeNotifier {
       final pkg = await PackageInfo.fromPlatform();
       final installed = int.tryParse(pkg.buildNumber) ?? 0;
 
+      // How urgent the update is comes from the version-NAME (semver) jump:
+      //   • major (1.x.x → 2.x.x)  → mandatory at once (0 waits)
+      //   • minor (x.1.x → x.2.x)  → allow 3 launches before it is forced
+      //   • patch (x.x.1 → x.x.2)  → allow 5 launches before it is forced
+      // A "wait" is one launch on which the update was available and not taken.
+      // The manifest's minVersionCode stays a hard emergency override. Falls back
+      // to the plain versionCode comparison when either version name won't parse.
+      final from = _parseSemver(pkg.version);
+      final to = _parseSemver((j['versionName'] as String?) ?? '');
+      final bump = (from != null && to != null) ? _bumpKind(from, to) : -1;
+
       final UpdateStatus status;
-      if (installed < minCode) {
+      if (bump == 0) {
+        status = UpdateStatus.none;
+      } else if (bump > 0) {
+        final allowance = bump == 3 ? 0 : (bump == 2 ? 3 : 5);
+        final waits = await _bumpWaits((j['versionName'] as String?) ?? '');
+        status = (waits > allowance || installed < minCode)
+            ? UpdateStatus.forced
+            : UpdateStatus.optional;
+      } else if (installed < minCode) {
         status = UpdateStatus.forced;
       } else if (installed < latestCode) {
         status = UpdateStatus.optional;
