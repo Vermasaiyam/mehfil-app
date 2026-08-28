@@ -1207,14 +1207,27 @@ class PlayerController extends ChangeNotifier {
 
   /// Put a song on one, refusing one that is already there. See own_lists for
   /// what counts as the same song — it is not the title alone.
+  /// Editing a link-formed list makes it YOUR copy — it is no longer a mirror
+  /// of the link, so it becomes an own list, whose songs are stored and synced
+  /// and never re-imported over your edits. Own lists pass through unchanged.
+  SavedList _asEditable(SavedList e) => e.isOwn ? e : e.copyWith(source: 'own');
+
   Future<AddOutcome> addToOwnList(String id, Track track) async {
-    final entry = _saved(id);
+    var entry = _saved(id);
     if (entry == null) return AddOutcome.full;
+    // A link-formed list must have its songs loaded BEFORE we turn it into your
+    // own copy — otherwise converting a not-yet-loaded stub would drop the
+    // link's songs and leave a one-song list.
+    if (!entry.isOwn && entry.tracks.isEmpty) {
+      await ensureListTracks(entry);
+      entry = _saved(id);
+      if (entry == null || entry.tracks.isEmpty) return AddOutcome.full;
+    }
     if (ownHas(entry.tracks, track)) return AddOutcome.duplicate;
     if (entry.tracks.length >= ownTrackMax) return AddOutcome.full;
     // A copy, so nothing that plays this song later mutates the stored list.
     final next = [...entry.tracks, Track.fromJson(track.toJson())];
-    await _library.save(entry.copyWith(tracks: next));
+    await _library.save(_asEditable(entry).copyWith(tracks: next));
     await _loadLibrary();
     _scheduleSync();
     return AddOutcome.added;
@@ -1256,7 +1269,9 @@ class PlayerController extends ChangeNotifier {
     final entry = _saved(id);
     if (entry == null) return;
     final next = entry.tracks.where((t) => !sameSong(t, track)).toList();
-    await _library.save(entry.copyWith(tracks: next));
+    // Removing from a link-formed list makes it your own edited copy too, so the
+    // removal sticks instead of coming back on the next re-import.
+    await _library.save(_asEditable(entry).copyWith(tracks: next));
     await _loadLibrary();
     _scheduleSync();
   }

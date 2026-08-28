@@ -62,6 +62,7 @@ class SavedList {
     int? plays,
     bool? pinned,
     List<Track>? tracks,
+    String? source,
   }) =>
       SavedList(
         id: id,
@@ -72,7 +73,7 @@ class SavedList {
         name: name ?? this.name,
         playedAt: playedAt ?? this.playedAt,
         plays: plays ?? this.plays,
-        source: source,
+        source: source ?? this.source,
         pinned: pinned ?? this.pinned,
         count: (tracks ?? this.tracks).isNotEmpty
             ? (tracks ?? this.tracks).length

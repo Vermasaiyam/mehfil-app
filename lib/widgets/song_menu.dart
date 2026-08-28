@@ -44,10 +44,11 @@ class SongMenu extends StatelessWidget {
     final c = context.read<PlayerController>();
     final messenger = ScaffoldMessenger.of(context);
     final liked = c.isSongLiked(track.videoId);
-    // Every one of the listener's OWN playlists that already holds this song, so
-    // it can be removed from each right here — "remove from any playlist it's in".
+    // Every playlist that already holds this song — own or link-formed — so it
+    // can be removed from each right here ("remove from any playlist it's in").
+    // Removing from a link-formed list turns it into your own edited copy.
     final inLists =
-        c.savedLists.where((l) => l.isOwn && l.tracks.any((t) => sameSong(t, track))).toList();
+        c.savedLists.where((l) => l.tracks.any((t) => sameSong(t, track))).toList();
 
     showModalBottomSheet<void>(
       context: context,

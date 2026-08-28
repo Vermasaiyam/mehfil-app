@@ -77,7 +77,9 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    final lists = c.savedLists.where((l) => l.isOwn).toList();
+    // Every playlist, not only the ones you built — a link-formed list becomes
+    // your own editable copy the moment you add a song to it.
+    final lists = c.savedLists.toList();
 
     return SafeArea(
       child: Container(
