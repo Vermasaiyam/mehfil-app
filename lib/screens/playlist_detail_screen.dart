@@ -12,6 +12,7 @@ import 'download_sheet.dart';
 import 'home_intro.dart'
     show PlaylistCover, PlaylistOfflineButton, PlaylistSongRow;
 import 'main_shell.dart' show MiniBar;
+import 'playlist_share_sheet.dart';
 
 /// The Spotify-style playlist screen: a big cover, the name, owner and length,
 /// the Save-offline / Share / more controls, a Shuffle and a Play button, then
@@ -298,7 +299,7 @@ class _ActionBar extends StatelessWidget {
         IconButton(
           tooltip: 'Share',
           icon: const Icon(Icons.ios_share_rounded, color: Cream.c200, size: 22),
-          onPressed: () => c.shareList(list),
+          onPressed: () => showPlaylistShareSheet(context, list),
         ),
         if (list.tracks.isNotEmpty)
           IconButton(

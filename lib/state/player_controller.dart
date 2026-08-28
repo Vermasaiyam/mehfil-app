@@ -1298,10 +1298,11 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Share a saved playlist from the library / home tab.
-  Future<void> shareList(SavedList entry) async {
+  Future<void> shareList(SavedList entry, {String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(
         text: 'Listen to "${entry.label}" on Mehfil'
-            ' — ${AppConfig.backendUrl}${_sourceLink(entry.id)}'));
+            ' — ${AppConfig.backendUrl}${_sourceLink(entry.id)}',
+        files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
   /// Share the app itself — just the web link.
