@@ -146,7 +146,10 @@ class DownloadsScreen extends StatelessWidget {
                   for (var i = 0; i < tracks.length; i++)
                     _OfflineRow(
                       track: tracks[i],
-                      active: playingHere && tracks[i].videoId == curId,
+                      // Song-level, like Liked: the current song is marked here
+                      // whenever it's playing, not only when Downloads is the
+                      // list playing. Null-guarded against unresolved ids.
+                      active: curId != null && tracks[i].videoId == curId,
                       playing: c.playing,
                       onPlay: () => c.playOffline(startIndex: i),
                     ),

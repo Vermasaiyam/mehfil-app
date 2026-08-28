@@ -336,7 +336,6 @@ class _OnRepeatState extends State<_OnRepeat> {
             ? all.where((r) => c.isSongCached(r.videoId)).toList()
             : all;
         if (recs.length < 4) return const SizedBox.shrink();
-        final playingHere = c.currentListId == PlayerController.onRepeatId;
         final curId = c.current?.videoId;
         final first = recs.first;
         final art = (first.art != null && first.art!.isNotEmpty)
@@ -424,7 +423,11 @@ class _OnRepeatState extends State<_OnRepeat> {
                               return PlaylistSongRow(
                                 track: t,
                                 index: i,
-                                active: playingHere && r.videoId == curId,
+                                // Song-level, like Liked — the current song is
+                                // marked wherever it appears, not only when this
+                                // list is the one playing. Null-guarded so an
+                                // unresolved id can't light every row.
+                                active: curId != null && r.videoId == curId,
                                 onPlay: () => c.playRecommendedAt(i),
                                 onQueue: () {
                                   c.addTrackToQueue(t);

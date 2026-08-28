@@ -228,15 +228,17 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       child: PlaylistSongRow(
                         track: songs[i],
                         index: i,
-                        // Which row is playing: by queue position when in order
-                        // (exact, and right even for a repeated song), by video
-                        // id when shuffled. NOT `videoId == curId` alone — an
-                        // unresolved import has a null id, and null == null lit
-                        // up every row at once.
-                        active: playingHere &&
-                            (c.shuffle
-                                ? (curId != null && songs[i].videoId == curId)
-                                : i == c.currentIndex),
+                        // Which row is playing. For the in-order playing list,
+                        // by queue position — exact, and right even for a
+                        // repeated song. Everywhere else (shuffle, or ANOTHER
+                        // list that holds the current song — e.g. a searched
+                        // song playing while you look at Mixes) by video id, so
+                        // the now-playing mark is consistent with Liked. The
+                        // `curId != null` guard is load-bearing: an unresolved
+                        // import has a null id, and null == null lit every row.
+                        active: (playingHere && !c.shuffle)
+                            ? i == c.currentIndex
+                            : (curId != null && songs[i].videoId == curId),
                         onPlay: () => guardedPlay(() => c.playFromSaved(live, i)),
                         onQueue: () {
                           c.addTrackToQueue(songs[i]);
