@@ -100,7 +100,13 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             stops: [0.0, 0.42],
           ),
         ),
-        child: CustomScrollView(
+        // Top is left to the SliverAppBar (it reserves the status-bar height
+        // itself, so the gradient runs behind the notch). Bottom is padded only
+        // when there is no mini bar — the mini bar carries its own SafeArea.
+        child: SafeArea(
+          top: false,
+          bottom: c.tracks.isEmpty,
+          child: CustomScrollView(
             controller: _scroll,
             slivers: [
               // The pinned bar: just a back button at the top, and — once the
@@ -253,6 +259,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ),
+        ),
         ),
         // Keep the now-playing mini bar visible, the way Spotify does — the
         // full-screen route would otherwise cover the shell's own bar, so a
