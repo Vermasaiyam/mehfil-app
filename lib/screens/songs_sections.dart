@@ -12,6 +12,7 @@ import '../widgets/offline_dialog.dart';
 import '../widgets/song_menu.dart';
 import '../widgets/song_tile.dart';
 import 'download_sheet.dart';
+import 'home_intro.dart' show PlaylistCover;
 import 'playlist_detail_screen.dart';
 
 /// The Liked-songs list as its own screen — opened from the Liked shortcut in
@@ -404,26 +405,10 @@ class PlaylistCarousel extends StatelessWidget {
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (_, i) {
                 final l = lists[i];
-                final url = l.artUrl ??
-                    (l.tracks.isNotEmpty ? l.tracks.first.thumbnail : '');
-                // The running playlist: gold ring + title, a Pause over its art,
-                // and a tap toggles play/pause rather than reopening it.
+                // Cover auto-forms from the songs when the list has no art of
+                // its own (Mixes), via the shared PlaylistCover.
                 final active = c.currentListId == l.id;
-                final cover = url.isEmpty
-                    ? Container(
-                        color: AppInk.c600,
-                        child: const Icon(Icons.queue_music_rounded,
-                            color: Cream.c600, size: 24))
-                    : CachedNetworkImage(
-                        imageUrl: url,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 320, // ~118px slot, disk-cached
-                        fadeInDuration: Duration.zero,
-                        placeholder: (_, __) => Container(color: AppInk.c600),
-                        errorWidget: (_, __, ___) => Container(
-                            color: AppInk.c600,
-                            child: const Icon(Icons.queue_music_rounded,
-                                color: Cream.c600, size: 24)));
+                final cover = PlaylistCover(list: l, memCacheWidth: 320);
                 return GestureDetector(
                   onTap: () =>
                       Navigator.of(context).push(PlaylistDetailScreen.route(l)),

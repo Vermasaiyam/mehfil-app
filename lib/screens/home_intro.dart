@@ -166,9 +166,6 @@ class _RecentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
     final active = c.currentListId == list.id;
-    final url = (list.artUrl != null && list.artUrl!.isNotEmpty)
-        ? list.artUrl
-        : (list.tracks.isNotEmpty ? list.tracks.first.thumbnail : null);
     return OfflineBlock(
       blocked: c.offlineRestricted && !c.listPlayableOffline(list),
       message: 'Only your downloads play offline.',
@@ -187,16 +184,7 @@ class _RecentTile extends StatelessWidget {
             SizedBox(
               width: 52,
               height: double.infinity,
-              child: (url == null || url.isEmpty)
-                  ? GeneratedCover(label: list.label)
-                  : CachedNetworkImage(
-                      imageUrl: url,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 128,
-                      fadeInDuration: Duration.zero,
-                      placeholder: (_, __) => GeneratedCover(label: list.label),
-                      errorWidget: (_, __, ___) => GeneratedCover(label: list.label),
-                    ),
+              child: PlaylistCover(list: list, memCacheWidth: 128),
             ),
             Expanded(
               child: Padding(
@@ -246,6 +234,60 @@ class GeneratedCover extends StatelessWidget {
               fontWeight: FontWeight.w700,
               fontFamily: 'Montserrat')),
     );
+  }
+}
+
+/// A playlist's cover: its own art if it has one, else a 2×2 collage formed from
+/// its first four songs — Spotify's auto-cover, and how Mixes (which has no art
+/// of its own) and any art-less list get a picture. Falls back to the first
+/// song, then a generated tile. Fills its parent box; the caller sizes/clips it.
+class PlaylistCover extends StatelessWidget {
+  const PlaylistCover({super.key, required this.list, this.memCacheWidth = 256});
+  final SavedList list;
+  final int memCacheWidth;
+
+  Widget _img(String url) => CachedNetworkImage(
+        imageUrl: url,
+        fit: BoxFit.cover,
+        memCacheWidth: memCacheWidth,
+        fadeInDuration: Duration.zero,
+        placeholder: (_, __) => GeneratedCover(label: list.label),
+        errorWidget: (_, __, ___) => GeneratedCover(label: list.label),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (list.artUrl != null && list.artUrl!.isNotEmpty) return _img(list.artUrl!);
+    // Distinct song covers only — an unresolved import falls its thumbnail back
+    // to the list's own art, which would make a collage of four identical tiles.
+    final thumbs = <String>[];
+    for (final t in list.tracks) {
+      final u = t.thumbnail;
+      if (u.isNotEmpty && !thumbs.contains(u)) thumbs.add(u);
+      if (thumbs.length == 4) break;
+    }
+    if (thumbs.length >= 4) {
+      // Column/Row of Expanded (not a GridView) so it fills any aspect — the
+      // square detail cover and the short, wide grid tile alike.
+      return Column(
+        children: [
+          Expanded(
+            child: Row(children: [
+              Expanded(child: _img(thumbs[0])),
+              Expanded(child: _img(thumbs[1])),
+            ]),
+          ),
+          Expanded(
+            child: Row(children: [
+              Expanded(child: _img(thumbs[2])),
+              Expanded(child: _img(thumbs[3])),
+            ]),
+          ),
+        ],
+      );
+    }
+    if (thumbs.isNotEmpty) return _img(thumbs.first);
+    return GeneratedCover(label: list.label);
   }
 }
 
@@ -478,7 +520,6 @@ class PlaylistCard extends StatelessWidget {
     final c = context.watch<PlayerController>();
     // Read the LIVE list by id, not the stub captured when this row was built.
     final live = c.savedLists.firstWhere((e) => e.id == list.id, orElse: () => list);
-    final songs = live.tracks;
     final playingHere = c.currentListId == list.id;
     // Offline / too-poor-to-stream: a list with nothing cached is greyed and
     // locked, the rest stay live (Spotify-style). Auto-cache counts.
@@ -502,11 +543,14 @@ class PlaylistCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                _Thumb(
-                    label: live.label,
-                    url: (live.artUrl != null && live.artUrl!.isNotEmpty)
-                        ? live.artUrl
-                        : (songs.isNotEmpty ? songs.first.thumbnail : null)),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: PlaylistCover(list: live, memCacheWidth: 128),
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -743,32 +787,6 @@ class PlaylistSongRow extends StatelessWidget {
   }
 }
 
-class _Thumb extends StatelessWidget {
-  const _Thumb({this.url, this.label = ''});
-  final String? url;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final fallback = GeneratedCover(label: label);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: SizedBox(
-        width: 42,
-        height: 42,
-        child: (url == null || url!.isEmpty)
-            ? fallback
-            : CachedNetworkImage(
-                imageUrl: url!,
-                fit: BoxFit.cover,
-                memCacheWidth: 128, // 42px slot; disk-cached, no re-download
-                fadeInDuration: Duration.zero,
-                placeholder: (_, __) => fallback,
-                errorWidget: (_, __, ___) => fallback),
-      ),
-    );
-  }
-}
 
 /// A live clock — big serif time and a date line, from the listener's own
 /// device, the way the website's top bar reads. Ticks to the minute.

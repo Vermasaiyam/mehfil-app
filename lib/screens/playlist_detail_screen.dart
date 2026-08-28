@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -11,7 +10,8 @@ import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import 'download_sheet.dart';
 import 'home_intro.dart'
-    show GeneratedCover, PlaylistOfflineButton, PlaylistSongRow;
+    show PlaylistCover, PlaylistOfflineButton, PlaylistSongRow;
+import 'main_shell.dart' show MiniBar;
 
 /// The Spotify-style playlist screen: a big cover, the name, owner and length,
 /// the Save-offline / Share / more controls, a Shuffle and a Play button, then
@@ -31,9 +31,18 @@ class PlaylistDetailScreen extends StatefulWidget {
 }
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
+  final ScrollController _scroll = ScrollController();
+  // True once the big header has scrolled away — the pinned bar then shows the
+  // name and a small play button, the way Spotify's does.
+  bool _collapsed = false;
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      final collapsed = _scroll.hasClients && _scroll.offset > 210;
+      if (collapsed != _collapsed) setState(() => _collapsed = collapsed);
+    });
     // A synced playlist is a stub (a count, no songs) until it's opened — load
     // its songs the first time the screen is shown, WITHOUT playing it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -43,6 +52,12 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
           .firstWhere((e) => e.id == widget.list.id, orElse: () => widget.list);
       if (live.tracks.isEmpty) c.ensureListTracks(live);
     });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   static String _length(List<Track> tracks) {
@@ -84,20 +99,52 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             stops: [0.0, 0.42],
           ),
         ),
-        child: SafeArea(
-          child: CustomScrollView(
+        child: CustomScrollView(
+            controller: _scroll,
             slivers: [
+              // The pinned bar: just a back button at the top, and — once the
+              // big header scrolls away — the playlist name and a small play
+              // button fade in, exactly like Spotify's collapsing header.
+              SliverAppBar(
+                pinned: true,
+                elevation: 0,
+                backgroundColor:
+                    _collapsed ? AppInk.c800 : Colors.transparent,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded, color: Cream.c50),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+                title: AnimatedOpacity(
+                  opacity: _collapsed ? 1 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: Text(live.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Cream.c50,
+                          fontSize: 16,
+                          fontFamily: 'Montserrat',
+                          fontWeight: FontWeight.w700)),
+                ),
+                actions: [
+                  AnimatedOpacity(
+                    opacity: _collapsed ? 1 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: IgnorePointer(
+                      ignoring: !_collapsed,
+                      child: IconButton(
+                        icon: const Icon(Icons.play_circle_fill_rounded,
+                            color: Gold.c400, size: 32),
+                        onPressed: () => guardedPlay(
+                            () => playingHere ? c.toggle() : c.openSaved(live)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               SliverToBoxAdapter(
                 child: Column(
                   children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded, color: Cream.c50),
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
                     _Cover(list: live),
                     const SizedBox(height: 18),
                     Padding(
@@ -185,44 +232,31 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             ],
           ),
         ),
-      ),
-    );
+        // Keep the now-playing mini bar visible, the way Spotify does — the
+        // full-screen route would otherwise cover the shell's own bar, so a
+        // song played from here looked like nothing happened.
+        bottomNavigationBar: c.tracks.isEmpty
+            ? null
+            : SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                  child: MiniBar(controller: c),
+                ),
+              ),
+      );
   }
 }
 
-/// The cover — the list's own art, else a 2×2 collage of its first four songs
-/// (Spotify's auto-cover), else a generated tile.
+/// The big cover — a shadowed, rounded box holding the shared [PlaylistCover]
+/// (own art, else a collage auto-formed from the songs).
 class _Cover extends StatelessWidget {
   const _Cover({required this.list});
   final SavedList list;
 
-  Widget _img(String url) => CachedNetworkImage(
-        imageUrl: url,
-        fit: BoxFit.cover,
-        memCacheWidth: 640,
-        fadeInDuration: Duration.zero,
-        placeholder: (_, __) => Container(color: AppInk.c600),
-        errorWidget: (_, __, ___) => Container(color: AppInk.c600),
-      );
-
   @override
   Widget build(BuildContext context) {
     final side = MediaQuery.of(context).size.width.clamp(0, 460) * 0.55;
-    final tracks = list.tracks;
-    Widget inner;
-    if (list.artUrl != null && list.artUrl!.isNotEmpty) {
-      inner = _img(list.artUrl!);
-    } else if (tracks.length >= 4) {
-      inner = GridView.count(
-        crossAxisCount: 2,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [for (var i = 0; i < 4; i++) _img(tracks[i].thumbnail)],
-      );
-    } else if (tracks.isNotEmpty) {
-      inner = _img(tracks.first.thumbnail);
-    } else {
-      inner = GeneratedCover(label: list.label);
-    }
     return Container(
       width: side.toDouble(),
       height: side.toDouble(),
@@ -236,7 +270,7 @@ class _Cover extends StatelessWidget {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: inner,
+      child: PlaylistCover(list: list, memCacheWidth: 640),
     );
   }
 }
