@@ -84,13 +84,18 @@ class QueueSheet extends StatelessWidget {
                             key: ValueKey('$i-${t.videoId ?? t.title}'),
                             onTap: t.missing ? null : () => c.playAt(i),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                            // The playing row gets a clear gold wash, not just a
-                            // gold title — so which song is playing reads at a
-                            // glance, like the now-playing rows elsewhere.
+                            // The playing row gets a clear gold wash AND a gold
+                            // outline, not just a gold title — so which song is
+                            // playing is unmistakable at a glance.
                             tileColor:
-                                active ? Gold.c400.withValues(alpha: 0.12) : null,
+                                active ? Gold.c400.withValues(alpha: 0.18) : null,
                             shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8)),
+                                borderRadius: BorderRadius.circular(8),
+                                side: active
+                                    ? BorderSide(
+                                        color: Gold.c400.withValues(alpha: 0.55),
+                                        width: 1.5)
+                                    : BorderSide.none),
                             leading: ClipRRect(
                               borderRadius: BorderRadius.circular(6),
                               child: SizedBox(
