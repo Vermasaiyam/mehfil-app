@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +7,7 @@ import '../models/track.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../screens/main_shell.dart' show MiniBar;
+import 'song_menu.dart';
 
 /// The "Downloads" collection — every song available with no network, gathered
 /// in one place. Surfaces at the top of Home (and it's the one live thing when
@@ -144,8 +146,8 @@ class DownloadsScreen extends StatelessWidget {
                   for (var i = 0; i < tracks.length; i++)
                     _OfflineRow(
                       track: tracks[i],
-                      index: i,
                       active: playingHere && tracks[i].videoId == curId,
+                      playing: c.playing,
                       onPlay: () => c.playOffline(startIndex: i),
                     ),
                 ],
@@ -262,41 +264,81 @@ class _DownloadsHeader extends StatelessWidget {
 class _OfflineRow extends StatelessWidget {
   const _OfflineRow(
       {required this.track,
-      required this.index,
       required this.active,
+      required this.playing,
       required this.onPlay});
   final Track track;
-  final int index;
   final bool active;
+  final bool playing;
   final VoidCallback onPlay;
+
+  static const _green = Color(0xFF2FA46A);
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onPlay,
       child: Container(
-        color: active ? const Color(0xFF2FA46A).withValues(alpha: 0.12) : null,
-        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+        color: active ? _green.withValues(alpha: 0.12) : null,
+        // Roomier than the old tight rows — a song title needs air to breathe.
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
         child: Row(
           children: [
-            SizedBox(
-              width: 22,
-              child: active
-                  ? const Icon(Icons.equalizer_rounded, color: Color(0xFF2FA46A), size: 15)
-                  : Text('${index + 1}',
-                      style: const TextStyle(color: Cream.c600, fontSize: 12)),
+            // The song's own picture, with a play/pause badge when it's the one
+            // playing — like every other song row in the app.
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: track.thumbnail,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 138,
+                      fadeInDuration: Duration.zero,
+                      placeholder: (_, __) => Container(color: AppInk.c600),
+                      errorWidget: (_, __, ___) => Container(
+                          color: AppInk.c600,
+                          child: const Icon(Icons.music_note_rounded,
+                              color: Cream.c600, size: 18)),
+                    ),
+                    if (active)
+                      Container(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        child: Icon(
+                            playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: _green,
+                            size: 22),
+                      ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text(track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: active ? const Color(0xFF2FA46A) : Cream.c50,
-                      fontSize: 13.5)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: active ? _green : Cream.c50, fontSize: 13.5)),
+                  if ((track.artist ?? '').isNotEmpty)
+                    Text(track.artist!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Cream.c600, fontSize: 11.5)),
+                ],
+              ),
             ),
-            const Icon(Icons.download_done_rounded,
-                color: Color(0xFF2FA46A), size: 15),
+            const Icon(Icons.download_done_rounded, color: _green, size: 16),
+            // The full song menu — Share, add to queue/playlist, and the rest —
+            // the same one every playable song offers.
+            SongMenu(track: track, size: 20),
           ],
         ),
       ),
