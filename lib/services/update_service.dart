@@ -169,14 +169,28 @@ class UpdateService extends ChangeNotifier {
       if (res.statusCode != 200) return;
       final dir = await getExternalStorageDirectory() ??
           await getApplicationSupportDirectory();
-      final file = File('${dir.path}/mehfil-latest.apk');
+      // A DIFFERENT file from the on-tap download's `mehfil-latest.apk`. If the
+      // two shared a name, a tap that arrives mid-prefetch would open its own
+      // sink on the same path while this one is still writing, interleaving the
+      // bytes into a corrupt APK — the installer then opens and silently does
+      // nothing. Separate files can never collide.
+      final file = File('${dir.path}/mehfil-prefetch.apk');
+      final total = res.contentLength ?? 0;
       final sink = file.openWrite();
+      var received = 0;
       try {
         await for (final chunk in res.stream) {
           sink.add(chunk);
+          received += chunk.length;
         }
       } finally {
         await sink.close();
+      }
+      // A stream that ended early (dropped WiFi) can finish without throwing,
+      // leaving a short file. Don't trust a partial APK as "ready".
+      if (total > 0 && received < total) {
+        _prefetchedCode = null;
+        return;
       }
       _prefetchedCode = code;
       _prefetchedPath = file.path;
@@ -276,6 +290,14 @@ class UpdateService extends ChangeNotifier {
           await file.delete();
         } catch (_) {/* best-effort cleanup */}
         return; // dismissUpdating has already reset the UI
+      }
+
+      // The stream can end early without throwing (a dropped connection),
+      // leaving a truncated APK that the installer opens and silently rejects —
+      // the "100% then nothing" symptom. Catch it here and let the user retry.
+      if (total > 0 && received < total) {
+        _fail('Download was incomplete. Check your connection and try again.');
+        return;
       }
 
       _progress = 1.0;
