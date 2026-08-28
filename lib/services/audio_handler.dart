@@ -209,7 +209,25 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// While Theater is open the video carries the sound, so the audio player is
   /// cued and seeked but never told to play, and it does not auto-advance. On
   /// leaving Theater the controller resumes it at the video's position.
-  bool videoMode = false;
+  bool get videoMode => _videoMode;
+  set videoMode(bool on) {
+    // Entering Theater: arm the handoff guard. When video_player starts it
+    // grabs audio focus, which the OS reports to us as an interruption — our
+    // OWN video, which _handleInterruption would otherwise "pause" a second
+    // after it started (the "plays a second then stops" bug). Swallow that one
+    // event; a real interruption (an actual call) comes later, unarmed.
+    if (on && !_videoMode) _swallowHandoff = true;
+    if (!on) _swallowHandoff = false;
+    _videoMode = on;
+  }
+
+  bool _videoMode = false;
+
+  /// One-shot: absorbs the single focus-loss the audio→video handoff produces.
+  /// ponytail: swallows exactly the first interruption per Theater session; a
+  /// device that never emits that handoff event would let one real call slip
+  /// through unpaused — acceptable versus the video stopping every time.
+  bool _swallowHandoff = false;
 
   void setRepeat(RepeatMode mode) => repeat = mode;
   void setShuffle(bool on) {
@@ -769,6 +787,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   void _handleInterruption(AudioInterruptionEvent event) {
+    // The audio→video handoff's own focus grab, not a real interruption: let it
+    // pass so it doesn't pause the very video it just handed off to.
+    if (event.begin && _swallowHandoff) {
+      _swallowHandoff = false;
+      mlog('audio', 'interruption ignored: Theater handoff');
+      return;
+    }
     final playing =
         _player.playing || (videoMode && (isVideoPlaying?.call() ?? false));
     final step = interruptStep(
