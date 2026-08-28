@@ -34,10 +34,10 @@ class AboutScreen extends StatelessWidget {
   ];
 
   static const _faqs = [
-    ('Does it remove ads?',
-        'No, and we would rather say so. Mehfil does not block anything. Most songs play from a plain audio file, which carries no ads at all; the few only available as a video play that way instead, and those can carry whatever the video carries.'),
+    ('Are there ads between songs?',
+        'No — Mehfil plays one song straight into the next with nothing in between, and shows no advertising of its own. Most songs play from a plain audio file that carries no ads at all; only the few available solely as a video carry whatever that video carries.'),
     ('Can I listen to my Spotify or Apple Music playlists?',
-        'Yes — Spotify, Apple Music, JioSaavn, Gaana and Deezer. The music does not come from them; Mehfil reads your playlist (the song names and artists), finds each song, and plays it. You do not need an account with any of them.'),
+        'Yes — Spotify, Apple Music, JioSaavn, Gaana and Deezer. Paste the link and it plays your playlist start to finish. You do not need an account with any of them.'),
     ('Will it keep playing when I lock my phone?',
         'Yes. The song, artwork and controls appear on your lock screen, and your headphone buttons work. It holds playback for as long as something is playing, and lets go the moment you pause.'),
     ('Is there a limit to how many songs it plays?',
