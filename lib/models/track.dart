@@ -97,6 +97,12 @@ class Track {
         // list is reopened and the resolver rebuilds its tracks.
         artistIsUploader: (j['artistIsUploader'] as bool?) ?? false,
         seconds: (j['seconds'] as num?)?.round(),
-        missing: (j['missing'] as bool?) ?? false,
+        // Deliberately NOT restored. `missing` is a runtime judgment made when a
+        // song failed to play THIS session — usually a weak-network blip, not a
+        // song that is genuinely gone. Persisting it left songs permanently
+        // labelled "Could not find" across restarts even though they play fine
+        // once the connection is back. A fresh session gives every song another
+        // try; a real failure re-marks it on the spot.
+        missing: false,
       );
 }

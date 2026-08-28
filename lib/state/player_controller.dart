@@ -202,7 +202,12 @@ class PlayerController extends ChangeNotifier {
   NetworkQuality _netQuality = NetworkQuality.good;
   void setNetworkQuality(NetworkQuality q) {
     if (_netQuality == q) return;
+    final improved = q.index < _netQuality.index; // lower index = better
     _netQuality = q;
+    // Coming back to a usable connection: give songs a weak-network blip marked
+    // "Could not find" another chance, so the queue stops lying about songs that
+    // now play. A genuine failure re-marks the song when it is reached again.
+    if (improved) handler.clearMissing();
     notifyListeners();
   }
 

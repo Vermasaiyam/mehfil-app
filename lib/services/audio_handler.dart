@@ -692,6 +692,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// true if backup playback started. Set by the controller.
   Future<bool> Function()? onOfflineExhausted;
 
+  /// Give every song marked unplayable this session another chance — called
+  /// when the connection recovers, since most such marks are weak-network blips
+  /// rather than songs that are truly gone. Republishes so the queue drops the
+  /// stale "Could not find" labels at once.
+  void clearMissing() {
+    var any = false;
+    for (final t in _queue) {
+      if (t.missing) {
+        t.missing = false;
+        any = true;
+      }
+    }
+    if (any) _publishQueue();
+  }
+
   /// Skip a track that can't play. If that empties the queue while offline, jump
   /// to the offline backup rather than stopping in silence.
   void _skipUnplayable(Track track) {
