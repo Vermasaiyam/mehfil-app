@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/track.dart';
 import '../screens/add_to_playlist_sheet.dart';
 import '../screens/download_sheet.dart';
+import '../screens/playlist_share_sheet.dart';
 import '../services/own_lists.dart' show sameSong;
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -151,6 +152,8 @@ class SongMenu extends StatelessWidget {
                 }),
               _menuRow(sheetCtx, Icons.file_download_outlined, 'Download to device',
                   () => downloadFlow(context, [track])),
+              _menuRow(sheetCtx, Icons.ios_share_rounded, 'Share',
+                  () => showSongShareSheet(context, track)),
               // One remove row per own-list the song is in.
               for (final l in inLists)
                 _menuRow(sheetCtx, Icons.remove_circle_outline_rounded, 'Remove from ${l.label}', () {

@@ -1342,6 +1342,19 @@ class PlayerController extends ChangeNotifier {
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
+  /// Share ONE specific song (from a "…" menu), which may not be what's
+  /// playing — so it links to that song on the web (`/?v=<id>`), not the queue.
+  Future<void> shareTrack(Track track, {String? imagePath}) async {
+    final id = track.videoId;
+    final link = (id != null && id.isNotEmpty)
+        ? '${AppConfig.backendUrl}/?v=$id'
+        : AppConfig.backendUrl;
+    final who = (track.artist ?? '').isNotEmpty ? ' by ${track.artist}' : '';
+    await SharePlus.instance.share(ShareParams(
+        text: '${track.title}$who — playing on Mehfil. $link',
+        files: imagePath != null ? [XFile(imagePath)] : null));
+  }
+
   /// Share a saved playlist from the library / home tab.
   Future<void> shareList(SavedList entry, {String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(

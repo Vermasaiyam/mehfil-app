@@ -40,7 +40,7 @@ Future<void> showSongShareSheet(BuildContext context, Track track) {
     context,
     fileName: 'mehfil-song',
     card: (_) => _SongShareCard(track: track),
-    onShare: (c, path) => c.shareCurrent(imagePath: path),
+    onShare: (c, path) => c.shareTrack(track, imagePath: path),
   );
 }
 
