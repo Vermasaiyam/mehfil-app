@@ -189,7 +189,10 @@ Widget _menuRow(BuildContext ctx, IconData icon, String label, VoidCallback onTa
   return ListTile(
     dense: true,
     leading: Icon(icon, color: tint ?? Cream.c200, size: 22),
-    title: Text(label, style: TextStyle(color: tint ?? Cream.c50, fontSize: 14)),
+    title: Text(label,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: tint ?? Cream.c50, fontSize: 14)),
     onTap: () {
       Navigator.of(ctx).maybePop();
       onTap();
