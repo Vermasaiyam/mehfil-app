@@ -237,6 +237,17 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
                           onTapUp: _tapNav,
+                          // Press and hold to pause — the story bar and the
+                          // soundtrack freeze; releasing resumes where it left
+                          // off, exactly like a status. A quick tap still moves.
+                          onLongPressStart: (_) {
+                            _progress.stop();
+                            unawaited(audioHandler.pause());
+                          },
+                          onLongPressEnd: (_) {
+                            _progress.forward();
+                            unawaited(audioHandler.play());
+                          },
                         ),
                       ),
                       if (!_capturing) _shareBar(),
