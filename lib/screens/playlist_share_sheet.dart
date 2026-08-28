@@ -54,6 +54,27 @@ Future<void> showAppShareSheet(BuildContext context) {
   );
 }
 
+/// A jam room's code, as a card people can join from.
+Future<void> showJamShareSheet(BuildContext context, String code) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-jam',
+    card: (_) => _JamShareCard(code: code),
+    onShare: (c, path) => c.shareJam(code, imagePath: path),
+  );
+}
+
+/// The whole library — the first few lists named — as one card.
+Future<void> showAllPlaylistsShareSheet(BuildContext context) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-playlists',
+    card: (ctx) => _AllPlaylistsShareCard(
+        lists: ctx.watch<PlayerController>().savedLists),
+    onShare: (c, path) => c.shareAllPlaylists(imagePath: path),
+  );
+}
+
 /// One sheet for all three: shows the [card], and a Share button that captures
 /// it to a PNG and hands it (with the link) to the OS via [onShare]. Falls back
 /// to a text-only share if the capture fails.
@@ -419,6 +440,130 @@ class _Wordmark extends StatelessWidget {
           Text(right,
               style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11.5)),
       ],
+    );
+  }
+}
+
+/// The jam card — the wordmark and the big room code to join.
+class _JamShareCard extends StatelessWidget {
+  const _JamShareCard({required this.code});
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 320,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 30),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('MEHFIL',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 3)),
+          const SizedBox(height: 12),
+          Text('Listen together — join my jam',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13)),
+          const SizedBox(height: 14),
+          Text(code,
+              style: const TextStyle(
+                  color: Gold.c400,
+                  fontSize: 42,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 8)),
+          const SizedBox(height: 12),
+          Text('Open Mehfil and enter this code',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11.5)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The whole-library card — a cover, "My playlists", the first few names.
+class _AllPlaylistsShareCard extends StatelessWidget {
+  const _AllPlaylistsShareCard({required this.lists});
+  final List<SavedList> lists;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = lists.length;
+    final shown = lists.take(4).toList();
+    return Container(
+      width: 320,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (shown.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: PlaylistCover(list: shown.first, memCacheWidth: 240),
+                  ),
+                ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('My playlists',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontFamily: 'Montserrat',
+                            fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Text('$n on Mehfil',
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.75), fontSize: 12.5)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (shown.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            for (final l in shown)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text('•  ${l.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+          ],
+          const SizedBox(height: 16),
+          _Wordmark(right: '$n ${n == 1 ? 'playlist' : 'playlists'}'),
+        ],
+      ),
     );
   }
 }

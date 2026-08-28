@@ -1391,12 +1391,21 @@ class PlayerController extends ChangeNotifier {
         : '${AppConfig.backendUrl}/?bundle=$bundle';
   }
 
-  Future<void> shareAllPlaylists() async {
+  Future<void> shareAllPlaylists({String? imagePath}) async {
     final n = savedLists.length;
     final url = await buildShareAllUrl();
     await SharePlus.instance.share(ShareParams(
         text: 'My $n Mehfil playlist${n == 1 ? '' : 's'} — open this to copy them'
-            ' all in one go: $url'));
+            ' all in one go: $url',
+        files: imagePath != null ? [XFile(imagePath)] : null));
+  }
+
+  /// Share a jam room's code (and its join link), with the card image when given.
+  Future<void> shareJam(String code, {String? imagePath}) async {
+    await SharePlus.instance.share(ShareParams(
+        text: 'Join my Mehfil jam — same song, same second. Code $code'
+            '\n${AppConfig.backendUrl}/?jam=$code',
+        files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
   /// Import from a short-link code (`?s=`): fetch the bundle, then import it.

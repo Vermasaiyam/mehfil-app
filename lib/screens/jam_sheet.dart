@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 
-import '../config.dart';
 import '../services/auth_service.dart';
 import '../services/jam.dart';
 import '../services/jam_service.dart';
 import '../theme.dart';
+import 'playlist_share_sheet.dart';
 
 /// Starting a jam, or joining one.
 ///
@@ -190,7 +189,6 @@ class _InRoom extends StatelessWidget {
   Widget build(BuildContext context) {
     final room = jam.room!;
     final host = room.host == context.watch<AuthService>().user?.uid;
-    final link = '${AppConfig.backendUrl}/?jam=${room.code}';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -221,10 +219,9 @@ class _InRoom extends StatelessWidget {
         const SizedBox(height: 14),
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(
-            onPressed: () => SharePlus.instance.share(ShareParams(
-                text: "Join my Mehfil jam — same song, same second. Code ${room.code}\n$link")),
+            onPressed: () => showJamShareSheet(context, room.code),
             icon: const Icon(Icons.ios_share_rounded, size: 16),
-            label: const Text('Share the link'),
+            label: const Text('Share the code'),
           ),
           OutlinedButton(
             onPressed: () async {

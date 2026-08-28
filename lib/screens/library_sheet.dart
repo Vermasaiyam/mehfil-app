@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/connectors.dart';
 import '../widgets/song_search.dart';
 import 'home_intro.dart' show PlaylistCard;
+import 'playlist_share_sheet.dart';
 
 /// Opens the library as a bottom sheet — every saved playlist plus the add
 /// options — so "Change playlist" from the player can pick another or add one
@@ -97,7 +98,7 @@ class LibraryBody extends StatelessWidget {
             // playlist in one go. Hidden when there is nothing to share.
             if (lists.isNotEmpty)
               TextButton.icon(
-                onPressed: () => c.shareAllPlaylists(),
+                onPressed: () => showAllPlaylistsShareSheet(context),
                 icon: const Icon(Icons.ios_share_rounded, color: Gold.c400, size: 16),
                 label: Text('Share all',
                     style: TextStyle(color: Gold.c400, fontSize: 12.5)),
