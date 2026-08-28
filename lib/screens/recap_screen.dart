@@ -272,6 +272,18 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
     return _trackOf(p.topSongs.first);
   }
 
+  /// A cover to stand in for an artist: the video id of one of their songs from
+  /// the top-songs list. Null when none of their songs are in it.
+  String? _artistVideoId(PlayStats p, String artist) {
+    final a = artist.trim().toLowerCase();
+    for (final s in p.topSongs) {
+      if ((s.artist ?? '').trim().toLowerCase() == a && s.videoId.isNotEmpty) {
+        return s.videoId;
+      }
+    }
+    return null;
+  }
+
   // ── chrome ─────────────────────────────────────────────────────────────────
   Widget _topBar(int count) {
     return Positioned(
@@ -495,7 +507,46 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
     );
   }
 
-  Widget _rankRow(int rank, String title, String? subtitle, String? videoId) {
+  /// A letter tile for when there is no cover (an artist with no matching song,
+  /// or a thumbnail that failed) — so a row is never a blank grey box.
+  Widget _letterBox(String label, double size, {bool circle = false}) {
+    final t = label.trim();
+    final ch = t.isEmpty ? '♪' : t.characters.first.toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white.withValues(alpha: 0.28), Colors.white.withValues(alpha: 0.10)],
+        ),
+        borderRadius: circle ? null : BorderRadius.circular(6),
+        shape: circle ? BoxShape.circle : BoxShape.rectangle,
+      ),
+      child: Text(ch,
+          style: TextStyle(
+              color: Colors.white, fontSize: size * 0.42, fontWeight: FontWeight.w900)),
+    );
+  }
+
+  Widget _cover(String? videoId, String fallbackLabel, double size,
+      {bool circle = false}) {
+    final url = _thumb(videoId);
+    final fallback = _letterBox(fallbackLabel, size, circle: circle);
+    final img = url.isEmpty
+        ? fallback
+        : Image.network(url,
+            width: size, height: size, fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => fallback);
+    return circle
+        ? ClipOval(child: img)
+        : ClipRRect(borderRadius: BorderRadius.circular(6), child: img);
+  }
+
+  Widget _rankRow(int rank, String title, String? subtitle, String? videoId,
+      {String? fallbackLabel, bool circleArt = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -506,13 +557,7 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
                 style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
           ),
           const SizedBox(width: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Image.network(_thumb(videoId),
-                width: 46, height: 46, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) =>
-                    Container(width: 46, height: 46, color: Colors.white24)),
-          ),
+          _cover(videoId, fallbackLabel ?? title, 46, circle: circleArt),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -566,8 +611,16 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
               style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
           const SizedBox(height: 14),
           for (var i = 0; i < p.topArtists.take(5).length; i++)
-            _rankRow(i + 1, p.topArtists[i].artist,
-                '${p.topArtists[i].songs} ${p.topArtists[i].songs == 1 ? "play" : "plays"}', null),
+            // No artist photos exist, so use one of their songs' covers — and
+            // fall back to a round letter tile (Spotify shows artists as
+            // circles) so a row is never blank.
+            _rankRow(
+                i + 1,
+                p.topArtists[i].artist,
+                '${p.topArtists[i].songs} ${p.topArtists[i].songs == 1 ? "play" : "plays"}',
+                _artistVideoId(p, p.topArtists[i].artist),
+                fallbackLabel: p.topArtists[i].artist,
+                circleArt: true),
         ],
       ),
     );
@@ -634,6 +687,43 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
         children: [
           const Text('Your Recap',
               style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
+          if (songs.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            // The #1 song, given a real cover — the picture most worth seeing on
+            // the finale.
+            Row(
+              children: [
+                _cover(songs.first.videoId, songs.first.title ?? '', 68),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('MY TOP SONG',
+                          style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.7),
+                              fontSize: 11,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 3),
+                      Text(songs.first.title ?? 'Unknown',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                      if ((songs.first.artist ?? '').isNotEmpty)
+                        Text(songs.first.artist!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.8), fontSize: 13)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
