@@ -331,32 +331,32 @@ class PlayerController extends ChangeNotifier {
     final added = handler.addAll(resolved.tracks);
     unawaited(songIndex.record(resolved.tracks,
         listTitle: _listTitle, listId: _sourceInput));
-    await _writeMergeToOwnList();
+    await _persistQueueEdit();
     notifyListeners();
     return added;
   }
 
-  /// MERGING INTO A PLAYLIST OF YOUR OWN CHANGES THE PLAYLIST.
+  /// EDITING A SAVED PLAYLIST CHANGES THE PLAYLIST.
   ///
-  /// A queue built from someone else's list is a queue and lives nowhere else.
-  /// One of YOUR playlists is a thing with a name that you expect to still hold
-  /// what you put in it — on this phone and on the next device. Its tracks are
-  /// what sync carries and what the fingerprint hashes, so writing the merge
-  /// back is all it takes for the merged list to be the list everywhere.
+  /// A merge or a reorder used to touch only the live queue; a link-formed list
+  /// stayed a reference that reloads from its source, so after a sync and a
+  /// refresh the edit was re-imported over and the change vanished. Writing the
+  /// queue back — promoting a link-formed list to your own copy — is what makes
+  /// the edit survive here and on your other devices. Its tracks are what sync
+  /// carries and what the fingerprint hashes.
   ///
-  /// Nothing at all for a YouTube or Spotify queue: there is no playlist of
-  /// yours to update.
-  Future<void> _writeMergeToOwnList() async {
+  /// Nothing when what's playing was never saved: there is no playlist to update.
+  Future<void> _persistQueueEdit() async {
     final id = _sourceInput;
     if (id == null) return;
     final entry = _saved(id);
-    if (entry == null || !entry.isOwn) return;
+    if (entry == null) return;
     final next = tracks
         .take(ownTrackMax)
         // A copy, so nothing that plays this song later mutates the stored list.
         .map((t) => Track.fromJson(t.toJson()))
         .toList();
-    await _library.save(entry.copyWith(tracks: next));
+    await _library.save(_asEditable(entry).copyWith(tracks: next));
     await _loadLibrary();
     _scheduleSync();
   }
@@ -965,6 +965,9 @@ class PlayerController extends ChangeNotifier {
   void moveTrack(int from, int to) {
     handler.moveTrack(from, to);
     notifyListeners();
+    // Persist the new order to the saved list (promoting a link-formed one to
+    // your own copy), so a reorder survives a sync and a refresh.
+    unawaited(_persistQueueEdit());
   }
 
   void toggleShuffle() {
