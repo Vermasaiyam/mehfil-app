@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track.dart';
+import 'fuzzy.dart';
 
 /// One song this device has seen in some playlist — enough to find it again and
 /// reopen it. The app's version of the website's local song index.
@@ -102,38 +103,23 @@ class SongIndexService {
     } catch (_) {/* full quota — search is not worth breaking anything for */}
   }
 
-  /// Title-weighted fuzzy-ish search. Cheap: substring + word-prefix scoring,
-  /// no request, runs on what's already here.
+  /// Title-weighted fuzzy search, the same ranking the website uses (accent-
+  /// folded, punctuation-insensitive, typo-tolerant via subsequence — see
+  /// [score]). Cheap: one pass over what's already on-device, no request.
   Future<List<IndexedSong>> search(String query) async {
     await _ensure();
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return const [];
+    if (fold(query).isEmpty) return const [];
     final scored = <(int, IndexedSong)>[];
     for (final s in _songs) {
-      final title = s.title.toLowerCase();
-      final artist = (s.artist ?? '').toLowerCase();
-      var score = 0;
-      if (title == q) {
-        score = 100;
-      } else if (title.startsWith(q)) {
-        score = 80;
-      } else if (title.contains(q)) {
-        score = 60;
-      } else if (artist.contains(q)) {
-        score = 40;
-      } else if (_wordsMatch(title, q) || _wordsMatch(artist, q)) {
-        score = 30;
-      }
-      if (score > 0) scored.add((score, s));
+      // Title carries the match; artist is a weaker secondary field so a title
+      // hit always ranks above an artist-only hit, as it did before.
+      final titleScore = score(query, s.title);
+      final artistScore =
+          s.artist == null ? 0 : (score(query, s.artist!) * 0.6).round();
+      final best = titleScore > artistScore ? titleScore : artistScore;
+      if (best > 0) scored.add((best, s));
     }
     scored.sort((a, b) => b.$1.compareTo(a.$1));
     return [for (final e in scored.take(60)) e.$2];
-  }
-
-  /// Every query word appears as a word-prefix somewhere in [text].
-  static bool _wordsMatch(String text, String query) {
-    final words = text.split(RegExp(r'\s+'));
-    return query.split(RegExp(r'\s+')).every(
-        (term) => words.any((w) => w.startsWith(term)));
   }
 }
