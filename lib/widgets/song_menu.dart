@@ -54,9 +54,14 @@ class SongMenu extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
+      // Tall menus (a song in many playlists) overflowed the screen. Let the
+      // sheet grow and scroll instead of clipping the bottom rows.
+      isScrollControlled: true,
       builder: (sheetCtx) => SafeArea(
         top: false,
         child: Container(
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetCtx).size.height * 0.8),
           decoration: const BoxDecoration(
             color: AppInk.c800,
             borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -117,49 +122,60 @@ class SongMenu extends StatelessWidget {
                 ),
               ),
               const Divider(color: Colors.white10, height: 1),
-              _menuRow(sheetCtx, Icons.queue_music_rounded, 'Add to queue', () {
-                if (onQueue != null) {
-                  onQueue();
-                } else {
-                  c.addTrackToQueue(track);
-                  messenger.showSnackBar(const SnackBar(content: Text('Added to queue')));
-                }
-              }),
-              _menuRow(
-                  sheetCtx,
-                  liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  liked ? 'Remove from liked' : 'Add to liked', () {
-                c.toggleLike(track);
-                messenger.showSnackBar(SnackBar(
-                    content: Text(liked ? 'Removed from liked' : 'Added to liked')));
-              }, tint: liked ? Gold.c400 : null),
-              _menuRow(sheetCtx, Icons.playlist_add_rounded, 'Add to a playlist',
-                  () => showAddToPlaylist(context, track)),
-              if (c.isSongCached(track.videoId))
-                _menuRow(sheetCtx, Icons.download_done_rounded, 'Saved offline', () {
-                  messenger.showSnackBar(
-                      const SnackBar(content: Text('Already saved for offline.')));
-                }, tint: const Color(0xFF2FA46A))
-              else
-                _menuRow(sheetCtx, Icons.download_for_offline_outlined, 'Save offline', () {
-                  if (!c.online) {
-                    messenger.showSnackBar(const SnackBar(
-                        content: Text('Connect once to save this offline.')));
-                    return;
-                  }
-                  final mgr = c.downloadSongOffline(track);
-                  showDownloadsList(context, mgr);
-                }),
-              _menuRow(sheetCtx, Icons.file_download_outlined, 'Download to device',
-                  () => downloadFlow(context, [track])),
-              _menuRow(sheetCtx, Icons.ios_share_rounded, 'Share',
-                  () => showSongShareSheet(context, track)),
-              // One remove row per own-list the song is in.
-              for (final l in inLists)
-                _menuRow(sheetCtx, Icons.remove_circle_outline_rounded, 'Remove from ${l.label}', () {
-                  c.removeFromOwnList(l.id, track);
-                  messenger.showSnackBar(SnackBar(content: Text('Removed from ${l.label}')));
-                }),
+              // Scrolls when the list of actions is taller than the sheet — a
+              // song in many playlists used to overflow the bottom.
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _menuRow(sheetCtx, Icons.queue_music_rounded, 'Add to queue', () {
+                        if (onQueue != null) {
+                          onQueue();
+                        } else {
+                          c.addTrackToQueue(track);
+                          messenger.showSnackBar(const SnackBar(content: Text('Added to queue')));
+                        }
+                      }),
+                      _menuRow(
+                          sheetCtx,
+                          liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          liked ? 'Remove from liked' : 'Add to liked', () {
+                        c.toggleLike(track);
+                        messenger.showSnackBar(SnackBar(
+                            content: Text(liked ? 'Removed from liked' : 'Added to liked')));
+                      }, tint: liked ? Gold.c400 : null),
+                      _menuRow(sheetCtx, Icons.playlist_add_rounded, 'Add to a playlist',
+                          () => showAddToPlaylist(context, track)),
+                      if (c.isSongCached(track.videoId))
+                        _menuRow(sheetCtx, Icons.download_done_rounded, 'Saved offline', () {
+                          messenger.showSnackBar(
+                              const SnackBar(content: Text('Already saved for offline.')));
+                        }, tint: const Color(0xFF2FA46A))
+                      else
+                        _menuRow(sheetCtx, Icons.download_for_offline_outlined, 'Save offline', () {
+                          if (!c.online) {
+                            messenger.showSnackBar(const SnackBar(
+                                content: Text('Connect once to save this offline.')));
+                            return;
+                          }
+                          final mgr = c.downloadSongOffline(track);
+                          showDownloadsList(context, mgr);
+                        }),
+                      _menuRow(sheetCtx, Icons.file_download_outlined, 'Download to device',
+                          () => downloadFlow(context, [track])),
+                      _menuRow(sheetCtx, Icons.ios_share_rounded, 'Share',
+                          () => showSongShareSheet(context, track)),
+                      // One remove row per own-list the song is in.
+                      for (final l in inLists)
+                        _menuRow(sheetCtx, Icons.remove_circle_outline_rounded, 'Remove from ${l.label}', () {
+                          c.removeFromOwnList(l.id, track);
+                          messenger.showSnackBar(SnackBar(content: Text('Removed from ${l.label}')));
+                        }),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
