@@ -87,6 +87,7 @@ class _QueueList extends StatefulWidget {
 
 class _QueueListState extends State<_QueueList> {
   bool _scrolledToCurrent = false;
+  int _scrollTries = 0;
 
   @override
   void initState() {
@@ -96,15 +97,29 @@ class _QueueListState extends State<_QueueList> {
 
   void _scrollToCurrent() {
     if (_scrolledToCurrent || !mounted || !widget.scroll.hasClients) return;
-    _scrolledToCurrent = true;
     final i = context.read<PlayerController>().currentIndex;
-    if (i <= 0) return; // already at (or before) the top
-    // Estimated row height + the "NEXT UP" header; clamped so a short remaining
-    // queue doesn't overscroll. Approximate is fine — the goal is "near the top".
+    if (i <= 0) {
+      _scrolledToCurrent = true; // already at (or before) the top
+      return;
+    }
+    // Land the playing song at the top: everything above it (the "NEXT UP"
+    // header + the earlier rows) scrolls off. Estimated row height, biased 6px
+    // so the row isn't clipped.
     const rowHeight = 64.0, headerHeight = 28.0;
-    final target = (headerHeight + i * rowHeight)
-        .clamp(0.0, widget.scroll.position.maxScrollExtent);
-    widget.scroll.jumpTo(target);
+    final pos = widget.scroll.position;
+    final target = headerHeight + i * rowHeight - 6;
+    final reachable = target.clamp(0.0, pos.maxScrollExtent);
+    if (reachable > pos.pixels) widget.scroll.jumpTo(reachable);
+    // A ReorderableListView.builder is lazy: before the rows below are built it
+    // under-reports maxScrollExtent, so the first jump stops short (the "current
+    // song a row shy of the top" bug). Jumping built more, so retry next frame
+    // until we reach the target — or the queue genuinely ends first. Bounded so
+    // it can never spin.
+    if (reachable >= target - 1 || ++_scrollTries > 8) {
+      _scrolledToCurrent = true;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
+    }
   }
 
   @override
