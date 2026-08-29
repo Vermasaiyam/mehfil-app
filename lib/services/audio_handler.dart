@@ -412,6 +412,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final track = _queue[index];
     mlog('play', 'playAt($index) "${track.title}" videoId=${track.videoId} token=$token');
 
+    // Silence the outgoing track and zero its clock up front. Until the new
+    // source loads, just_audio keeps PLAYING the previous one and reporting its
+    // position — so the header and art changed to the new song while the old one
+    // kept playing and its timeline kept ticking (worst on an unplayable track,
+    // which resolves for a beat before it skips, and on any switch for as long
+    // as the resolve takes — the "took 2 seconds and didn't reset" report).
+    // stop() detaches it so the new track starts from clean silence at 0.
+    // _loading is set first so the momentary idle doesn't tear down the media
+    // notification (see _broadcastState).
+    _loading = true;
+    await _player.stop();
+    if (token != _loadToken) return; // a newer tap superseded us during stop()
+
     _setMediaItem(track, buffering: true);
 
     final online = isOnline();
@@ -419,6 +432,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     // ── Offline: only what's already cached can play (cache is videoId-keyed) ──
     if (!online) {
+      // Local playback from here; the online resolve's loading guard doesn't
+      // apply, and the returns below don't run its finally, so clear it now.
+      _loading = false;
       if (videoId == null) {
         mlog('play', 'offline, no videoId for "${track.title}" → skip');
         return _skipUnplayable(track);
