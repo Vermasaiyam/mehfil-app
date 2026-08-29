@@ -63,100 +63,139 @@ class QueueSheet extends StatelessWidget {
               Expanded(
                 child: c.tracks.isEmpty
                     ? _EmptyQueue(scroll: scroll)
-                    : ReorderableListView.builder(
-                        scrollController: scroll,
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                        buildDefaultDragHandles: false,
-                        // A non-reorderable section label, Spotify-style. Hold &
-                        // drag any row to reorder, as before.
-                        header: const Padding(
-                          padding: EdgeInsets.fromLTRB(6, 0, 6, 6),
-                          child: Text('NEXT UP · hold & drag to reorder',
-                              style: TextStyle(
-                                  color: Cream.c400, fontSize: 11, letterSpacing: 1.2)),
-                        ),
-                        onReorder: c.moveTrack,
-                        itemCount: c.tracks.length,
-                        itemBuilder: (context, i) {
-                          final t = c.tracks[i];
-                          final active = i == c.currentIndex;
-                          return ListTile(
-                            key: ValueKey('$i-${t.videoId ?? t.title}'),
-                            onTap: t.missing ? null : () => c.playAt(i),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                            // The playing row gets a clear gold wash AND a gold
-                            // outline, not just a gold title — so which song is
-                            // playing is unmistakable at a glance.
-                            tileColor:
-                                active ? Gold.c400.withValues(alpha: 0.18) : null,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                side: active
-                                    ? BorderSide(
-                                        color: Gold.c400.withValues(alpha: 0.55),
-                                        width: 1.5)
-                                    : BorderSide.none),
-                            leading: ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: SizedBox(
-                                width: 46,
-                                height: 46,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    // An imported song has no cover until it is
-                                    // matched to a video, which happens only as
-                                    // the queue reaches it — a flat grey square
-                                    // for all that time reads as "there is no
-                                    // picture", not as "one is coming".
-                                    if (t.thumbnail.isEmpty)
-                                      const Shimmer(width: 46, height: 46, radius: 6)
-                                    else
-                                      CachedNetworkImage(
-                                        imageUrl: t.thumbnail,
-                                        fit: BoxFit.cover,
-                                        errorWidget: (_, __, ___) =>
-                                            Container(color: AppInk.c600),
-                                      ),
-                                    // A playing badge over the art of the current
-                                    // song — the unmistakable "this one" marker.
-                                    if (active)
-                                      Container(
-                                        color: Colors.black.withValues(alpha: 0.45),
-                                        child: const Icon(Icons.equalizer_rounded,
-                                            color: Gold.c400, size: 22),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            title: Text(t.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: t.missing
-                                        ? Cream.c600
-                                        : (active ? Gold.c400 : Cream.c50),
-                                    fontSize: 14)),
-                            subtitle: t.artist == null
-                                ? null
-                                : Text(t.missing ? 'Could not find this song' : t.artist!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: Cream.c400, fontSize: 12)),
-                            trailing: ReorderableDragStartListener(
-                              index: i,
-                              child: const Icon(Icons.drag_handle_rounded,
-                                  color: Cream.c600, size: 20),
-                            ),
-                          );
-                        },
-                      ),
+                    : _QueueList(scroll: scroll),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The reorderable queue list. Stateful only so it can, once on open, scroll
+/// the playing song up to the top — you almost always want to see what's on now
+/// and what's coming, not the very start of a long queue. Previous songs stay
+/// one scroll up, upcoming ones below; the order itself is untouched.
+class _QueueList extends StatefulWidget {
+  const _QueueList({required this.scroll});
+  final ScrollController scroll;
+
+  @override
+  State<_QueueList> createState() => _QueueListState();
+}
+
+class _QueueListState extends State<_QueueList> {
+  bool _scrolledToCurrent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
+  }
+
+  void _scrollToCurrent() {
+    if (_scrolledToCurrent || !mounted || !widget.scroll.hasClients) return;
+    _scrolledToCurrent = true;
+    final i = context.read<PlayerController>().currentIndex;
+    if (i <= 0) return; // already at (or before) the top
+    // Estimated row height + the "NEXT UP" header; clamped so a short remaining
+    // queue doesn't overscroll. Approximate is fine — the goal is "near the top".
+    const rowHeight = 64.0, headerHeight = 28.0;
+    final target = (headerHeight + i * rowHeight)
+        .clamp(0.0, widget.scroll.position.maxScrollExtent);
+    widget.scroll.jumpTo(target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    return ReorderableListView.builder(
+      scrollController: widget.scroll,
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+      buildDefaultDragHandles: false,
+      // A non-reorderable section label, Spotify-style. Hold &
+      // drag any row to reorder, as before.
+      header: const Padding(
+        padding: EdgeInsets.fromLTRB(6, 0, 6, 6),
+        child: Text('NEXT UP · hold & drag to reorder',
+            style: TextStyle(
+                color: Cream.c400, fontSize: 11, letterSpacing: 1.2)),
+      ),
+      onReorder: c.moveTrack,
+      itemCount: c.tracks.length,
+      itemBuilder: (context, i) {
+        final t = c.tracks[i];
+        final active = i == c.currentIndex;
+        return ListTile(
+          key: ValueKey('$i-${t.videoId ?? t.title}'),
+          onTap: t.missing ? null : () => c.playAt(i),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+          // The playing row gets a clear gold wash AND a gold
+          // outline, not just a gold title — so which song is
+          // playing is unmistakable at a glance.
+          tileColor: active ? Gold.c400.withValues(alpha: 0.18) : null,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: active
+                  ? BorderSide(
+                      color: Gold.c400.withValues(alpha: 0.55), width: 1.5)
+                  : BorderSide.none),
+          leading: ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              width: 46,
+              height: 46,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // An imported song has no cover until it is
+                  // matched to a video, which happens only as
+                  // the queue reaches it — a flat grey square
+                  // for all that time reads as "there is no
+                  // picture", not as "one is coming".
+                  if (t.thumbnail.isEmpty)
+                    const Shimmer(width: 46, height: 46, radius: 6)
+                  else
+                    CachedNetworkImage(
+                      imageUrl: t.thumbnail,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, __, ___) =>
+                          Container(color: AppInk.c600),
+                    ),
+                  // A playing badge over the art of the current
+                  // song — the unmistakable "this one" marker.
+                  if (active)
+                    Container(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      child: const Icon(Icons.equalizer_rounded,
+                          color: Gold.c400, size: 22),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          title: Text(t.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  color: t.missing
+                      ? Cream.c600
+                      : (active ? Gold.c400 : Cream.c50),
+                  fontSize: 14)),
+          subtitle: t.artist == null
+              ? null
+              : Text(t.missing ? 'Could not find this song' : t.artist!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Cream.c400, fontSize: 12)),
+          trailing: ReorderableDragStartListener(
+            index: i,
+            child: const Icon(Icons.drag_handle_rounded,
+                color: Cream.c600, size: 20),
+          ),
+        );
+      },
     );
   }
 }
