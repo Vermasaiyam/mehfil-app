@@ -1580,6 +1580,8 @@ class PlayerController extends ChangeNotifier {
     // other's live state.
     if (mgr.forOffline) downloads = mgr;
     notifyListeners();
+    mlog('dl',
+        'run start forOffline=${mgr.forOffline} list=${mgr.listId} items=${mgr.items.length} online=$online');
     // Set when a download resolved a videoId onto an imported track, so the
     // list is re-saved with those ids for offline playback (see below).
     var libDirty = false;
@@ -1608,18 +1610,24 @@ class PlayerController extends ChangeNotifier {
           }
         }
         mgr.notify();
+        mlog('dl', 'pre-pass: ${mgr.doneCount}/${mgr.items.length} already backed up');
       }
       // Index-based, and re-reads length each turn, so songs appended mid-run
       // (a second Download into the same view) are picked up.
       for (var i = 0; i < mgr.items.length; i++) {
         final it = mgr.items[i];
-        if (mgr.cancelledAll) break;
+        if (mgr.cancelledAll) {
+          mlog('dl', 'cancelledAll — stopping at item $i/${mgr.items.length}');
+          break;
+        }
         if (it.status == DlStatus.done) continue; // already backed up (pre-pass)
         if (it.cancel) {
+          mlog('dl', 'item $i "${it.track.title}" cancelled before start');
           it.status = DlStatus.cancelled;
           mgr.notify();
           continue;
         }
+        mlog('dl', 'item $i "${it.track.title}" start videoId=${it.track.videoId}');
         // Wait here if we're offline before even starting this song.
         if (!await _pauseWhileOffline(mgr, it)) {
           it.status = DlStatus.cancelled;
@@ -1636,10 +1644,12 @@ class PlayerController extends ChangeNotifier {
               .ensureVideoId(it.track)
               .timeout(const Duration(seconds: 20), onTimeout: () => null);
           if (id == null) {
+            mlog('dl', 'item $i "${it.track.title}" no videoId found → failed');
             it.status = DlStatus.failed;
             mgr.notify();
             continue;
           }
+          mlog('dl', 'item $i "${it.track.title}" resolved videoId=$id');
           // Write the resolved id back onto the (shared) saved-list track and
           // persist below, so an imported song — which arrives with no videoId —
           // can be FOUND in the cache offline. Without this a downloaded Spotify
@@ -1656,6 +1666,7 @@ class PlayerController extends ChangeNotifier {
             : File('${dir.path}/${_safeName(it.track.title)}.${it.video ? 'mp4' : 'm4a'}');
         // Already downloaded (in another list, or a re-run)? Skip the fetch.
         if (mgr.forOffline && await handler.audioCache.isCached(id) && await file.exists()) {
+          mlog('dl', 'item $i "${it.track.title}" already on disk id=$id → skip fetch');
           await handler.audioCache.pin(id);
           it.status = DlStatus.done;
           it.path = file.path;
@@ -1684,9 +1695,11 @@ class PlayerController extends ChangeNotifier {
                 .jioSaavnAudioUrl(it.track)
                 .timeout(const Duration(seconds: 15), onTimeout: () => null);
             if (jsUrl != null) {
+              mlog('dl', 'item $i "${it.track.title}" fetching via JioSaavn CDN');
               return _resolver.downloadUrlTo(jsUrl, file,
                   cancelled: isCancelled, onProgress: reportProgress);
             }
+            mlog('dl', 'item $i "${it.track.title}" not on JioSaavn → YouTube id=$vid');
           }
           return _resolver.downloadTo(vid, file,
               video: wantVideo, cancelled: isCancelled, onProgress: reportProgress);
@@ -1719,8 +1732,10 @@ class PlayerController extends ChangeNotifier {
           }
           it.status = DlStatus.done;
           it.path = file.path;
+          mlog('dl', 'item $i "${it.track.title}" done id=$id → ${mgr.doneCount}/${mgr.items.length}');
         } else {
           it.status = (it.cancel || mgr.cancelledAll) ? DlStatus.cancelled : DlStatus.failed;
+          mlog('dl', 'item $i "${it.track.title}" ${it.status.name} id=$id');
         }
         mgr.notify();
       }
@@ -1748,9 +1763,14 @@ class PlayerController extends ChangeNotifier {
         if (mgr.items.isNotEmpty && mgr.items.every((i) => i.status == DlStatus.done)) {
           _offlineListIds.add(mgr.listId!);
           await _persistOfflineLists();
+          mlog('dl', 'list "${mgr.listId}" fully backed up → marked downloaded');
         }
       }
       if (mgr.forOffline) {
+        final failed = mgr.items.where((i) => i.status == DlStatus.failed).length;
+        final cancelled = mgr.items.where((i) => i.status == DlStatus.cancelled).length;
+        mlog('dl',
+            'run end list=${mgr.listId} done=${mgr.doneCount} failed=$failed cancelled=$cancelled of ${mgr.items.length}');
         if (identical(downloads, mgr)) downloads = null;
       } else {
         if (identical(exportRun, mgr)) exportRun = null;
@@ -1788,6 +1808,7 @@ class PlayerController extends ChangeNotifier {
   /// order, reusing the same background run + progress UI as an export download.
   /// Returns the manager so the caller can show its live list.
   DownloadManager downloadListOffline(String listId, List<Track> tracks) {
+    mlog('dl', 'backup list "$listId" requested: ${tracks.length} songs');
     final mgr = DownloadManager(tracks, video: false, forOffline: true, listId: listId);
     unawaited(runDownloads(mgr));
     return mgr;
@@ -1797,6 +1818,7 @@ class PlayerController extends ChangeNotifier {
   /// downloaded playlist's, so it plays with no connection. No list badge (it
   /// isn't a whole list), just the song kept.
   DownloadManager downloadSongOffline(Track track) {
+    mlog('dl', 'backup one song "${track.title}" videoId=${track.videoId}');
     final mgr = DownloadManager([track], video: false, forOffline: true);
     unawaited(runDownloads(mgr));
     return mgr;
@@ -2044,6 +2066,7 @@ class DownloadManager extends ChangeNotifier {
   /// "Downloading…" until the stream noticed, which read as "Cancel all did
   /// nothing".
   void cancelAll() {
+    mlog('dl', 'cancelAll tapped: done=$doneCount of ${items.length}');
     _cancelAll = true;
     for (final i in items) {
       if (i.status == DlStatus.downloading) {
