@@ -104,7 +104,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
               if (data.isEmpty)
                 _empty()
               else ...[
-                _headline(data),
+                _headline(data, loading: !snap.hasData),
                 const SizedBox(height: 24),
                 _overviewGrid(data),
                 const SizedBox(height: 28),
@@ -183,7 +183,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
     );
   }
 
-  Widget _headline(Insights d) {
+  Widget _headline(Insights d, {required bool loading}) {
     // The one big number: total time listened, all-time (seconds cannot be
     // split by range — see insights.dart).
     return Column(
@@ -192,15 +192,31 @@ class _InsightsScreenState extends State<InsightsScreen> {
         Text('You have listened for',
             style: TextStyle(color: Cream.c400, fontSize: 14)),
         const SizedBox(height: 4),
-        Text(StatsService.humanTime(d.allTimeSeconds),
-            style: TextStyle(
-                color: Gold.c400,
-                fontSize: 40,
-                fontWeight: FontWeight.w800,
-                height: 1.1)),
-        const SizedBox(height: 2),
-        Text('${d.allTimeSongs} songs · ${d.activeDays} days with Mehfil',
-            style: TextStyle(color: Cream.c600, fontSize: 13)),
+        // While the account-wide total is still loading, this device's own
+        // (smaller) figure is all we have — and showing it, then jumping to the
+        // combined total a beat later, read as a glitch. Hold a placeholder
+        // until the real number lands; signed out / offline it resolves at once.
+        if (loading)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Text('· · ·',
+                style: TextStyle(
+                    color: Gold.c400.withValues(alpha: 0.5),
+                    fontSize: 40,
+                    fontWeight: FontWeight.w800,
+                    height: 1.1)),
+          )
+        else ...[
+          Text(StatsService.humanTime(d.allTimeSeconds),
+              style: TextStyle(
+                  color: Gold.c400,
+                  fontSize: 40,
+                  fontWeight: FontWeight.w800,
+                  height: 1.1)),
+          const SizedBox(height: 2),
+          Text('${d.allTimeSongs} songs · ${d.activeDays} days with Mehfil',
+              style: TextStyle(color: Cream.c600, fontSize: 13)),
+        ],
       ],
     );
   }
