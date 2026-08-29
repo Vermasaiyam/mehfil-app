@@ -78,6 +78,15 @@ void main() {
     expect(p.favoriteHour, 9);
     expect(p.discoveries, 2); // two distinct songs first-seen (a, b)
     expect(p.currentStreak, 1); // all plays are today
+
+    // Biggest listening day: all three plays are Aug 26. Durations = 4m (a→b),
+    // 8m (b's 13h gap capped), 3.5m (a, the last play) = 15.5m → 15.
+    expect(p.longestDayMs, DateTime(2026, 8, 26).millisecondsSinceEpoch);
+    expect(p.longestDayMinutes, 15);
+    // Minutes ≠ plays: 'a' was played more, but 'b' holds the 8-min capped gap,
+    // so by TIME 'b' is the most-listened.
+    expect(p.topByMinutes.first.videoId, 'b');
+    expect(p.topSongs.first.videoId, 'a');
   });
 
   test('streaks count consecutive local days ending today', () {
