@@ -149,17 +149,26 @@ class AudioCache {
     } catch (_) {/* eviction is best-effort */}
   }
 
-  /// Total bytes on disk, for a Settings readout.
-  Future<int> sizeBytes() async {
+  /// Cache usage for the Settings readout: `tracked` is the manageable offline
+  /// set (auto-cached + pinned) — what "Saved for offline" means and what
+  /// per-song remove can delete; `total` is every byte on disk, incl. orphan
+  /// play-and-forget files left when automatic backup is off. The headline shows
+  /// `tracked` so removing a song always moves it; Clear uses `total` so residual
+  /// orphans are still wipeable.
+  Future<({int tracked, int total})> usage() async {
+    await _ensure();
     try {
       final dir = await _cacheDir();
-      var total = 0;
+      var tracked = 0, total = 0;
       for (final f in dir.listSync().whereType<File>()) {
-        total += f.statSync().size;
+        final size = f.statSync().size;
+        total += size;
+        final id = f.uri.pathSegments.last;
+        if (_ids.contains(id) || _pinned.contains(id)) tracked += size;
       }
-      return total;
+      return (tracked: tracked, total: total);
     } catch (_) {
-      return 0;
+      return (tracked: 0, total: 0);
     }
   }
 

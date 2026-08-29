@@ -91,7 +91,9 @@ class _CacheRow extends StatefulWidget {
 }
 
 class _CacheRowState extends State<_CacheRow> {
-  int? _bytes;
+  int? _bytes; // the tracked (removable) offline set — the headline figure
+  int _total = 0; // every byte on disk, incl. orphans — drives Clear visibility
+  PlayerController? _c;
 
   @override
   void initState() {
@@ -99,9 +101,32 @@ class _CacheRowState extends State<_CacheRow> {
     _refresh();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Re-measure whenever offline data changes (a song saved or removed), so the
+    // readout — and Clear — update live without reopening the sheet.
+    final c = context.read<PlayerController>();
+    if (c != _c) {
+      _c?.removeListener(_refresh);
+      _c = c..addListener(_refresh);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c?.removeListener(_refresh);
+    super.dispose();
+  }
+
   Future<void> _refresh() async {
-    final b = await audioHandler.audioCache.sizeBytes();
-    if (mounted) setState(() => _bytes = b);
+    final u = await audioHandler.audioCache.usage();
+    if (mounted) {
+      setState(() {
+        _bytes = u.tracked;
+        _total = u.total;
+      });
+    }
   }
 
   String _human(int b) {
@@ -118,7 +143,7 @@ class _CacheRowState extends State<_CacheRow> {
         Text(_bytes == null ? 'Measuring…' : 'Saved for offline: ${_human(_bytes!)}',
             style: const TextStyle(color: Cream.c200, fontSize: 13)),
         const Spacer(),
-        if ((_bytes ?? 0) > 0)
+        if (_total > 0)
           TextButton(
             // A FULL clear — downloads and auto-cache both — routed through the
             // controller so the Downloads card, playlist ticks and offline gating
