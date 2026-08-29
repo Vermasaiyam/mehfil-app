@@ -343,11 +343,20 @@ class _InsightsScreenState extends State<InsightsScreen> {
   }
 
   static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
 
   static String _hourLabel(int h) {
     final ampm = h < 12 ? 'am' : 'pm';
     final hh = h % 12 == 0 ? 12 : h % 12;
     return '$hh$ampm';
+  }
+
+  /// "Sat, 23 Aug" for the biggest listening day.
+  static String _dayLabel(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${_days[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}';
   }
 
   Widget _patternCard(PlayStats p) {
@@ -367,6 +376,22 @@ class _InsightsScreenState extends State<InsightsScreen> {
             'You listen most on ${_days[p.favoriteWeekday]}s, around ${_hourLabel(p.favoriteHour)}.',
             style: TextStyle(color: Cream.c50, fontSize: 14.5, fontWeight: FontWeight.w600),
           ),
+          if (p.longestDayMs > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              '📅 Your biggest day: ${_dayLabel(p.longestDayMs)} · ${p.longestDayMinutes} min of music',
+              style: TextStyle(color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ],
+          if (p.topByMinutes.isNotEmpty && p.topByMinutes.first.seconds >= 60) ...[
+            const SizedBox(height: 6),
+            Text(
+              '🎧 Most time on one song: "${p.topByMinutes.first.title ?? 'a song'}" · ${(p.topByMinutes.first.seconds / 60).round()} min',
+              style: TextStyle(color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w600),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
           if (p.currentStreak > 0) ...[
             const SizedBox(height: 6),
             Text(

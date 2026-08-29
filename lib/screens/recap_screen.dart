@@ -641,9 +641,19 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
     'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
   ];
 
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+
   static String _hourLabel(int h) {
     final hh = h % 12 == 0 ? 12 : h % 12;
     return '$hh ${h < 12 ? 'AM' : 'PM'}';
+  }
+
+  /// A friendly day label for the biggest listening day, e.g. "Sat, 23 Aug".
+  static String _dayLabel(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${_weekdays[d.weekday - 1].substring(0, 3)}, ${d.day} ${_months[d.month - 1]}';
   }
 
   Widget _statLine(String big, String label) => Padding(
@@ -671,8 +681,14 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
           const Text('Your Listening',
               style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
+          if (p.longestDayMs > 0)
+            _statLine(_dayLabel(p.longestDayMs),
+                'your biggest day · ${p.longestDayMinutes} min of music'),
+          if (p.topByMinutes.isNotEmpty && p.topByMinutes.first.seconds >= 60)
+            _statLine('${(p.topByMinutes.first.seconds / 60).round()} minutes',
+                'on "${p.topByMinutes.first.title ?? 'one song'}" — most time on a single song'),
           if (p.hourly.isNotEmpty) _statLine(_hourLabel(p.favoriteHour), 'is when you press play the most'),
-          if (p.weekday.isNotEmpty) _statLine(_weekdays[p.favoriteWeekday], 'is your top listening day'),
+          if (p.weekday.isNotEmpty) _statLine(_weekdays[p.favoriteWeekday], 'is your usual listening day'),
           if (p.discoveries > 0) _statLine('${p.discoveries} new songs', 'you discovered'),
           if (p.longestStreak > 0) _statLine('${p.longestStreak}-day streak', 'your longest run of listening'),
         ],
