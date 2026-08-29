@@ -1594,11 +1594,27 @@ class PlayerController extends ChangeNotifier {
       // _pauseWhileOffline) and resumes when the connection returns.
       final dir = Directory('${(await getTemporaryDirectory()).path}/downloads');
       await dir.create(recursive: true);
+      // Pre-mark what's ALREADY backed up — a re-run after a cancel, or songs
+      // cached from another list — so the ring shows the right count from the
+      // first frame (not 0/N then a jump), and re-pin them so they stay this
+      // list's download without a needless re-download.
+      if (mgr.forOffline) {
+        for (final it in mgr.items) {
+          final id = it.track.videoId;
+          if (id != null && await handler.audioCache.isCached(id)) {
+            await handler.audioCache.pin(id);
+            it.status = DlStatus.done;
+            it.path = (await handler.audioCache.fileFor(id)).path;
+          }
+        }
+        mgr.notify();
+      }
       // Index-based, and re-reads length each turn, so songs appended mid-run
       // (a second Download into the same view) are picked up.
       for (var i = 0; i < mgr.items.length; i++) {
         final it = mgr.items[i];
         if (mgr.cancelledAll) break;
+        if (it.status == DlStatus.done) continue; // already backed up (pre-pass)
         if (it.cancel) {
           it.status = DlStatus.cancelled;
           mgr.notify();
@@ -2021,12 +2037,21 @@ class DownloadManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Stop everything still to come (and the one in flight).
+  /// Stop everything still to come (and the one in flight). The in-flight song
+  /// is marked cancelled right away so the list, ring and `active` reflect the
+  /// stop AT ONCE — the underlying stream then aborts within a chunk (the loop
+  /// keeps its status cancelled). Without flipping it here the UI kept showing
+  /// "Downloading…" until the stream noticed, which read as "Cancel all did
+  /// nothing".
   void cancelAll() {
     _cancelAll = true;
     for (final i in items) {
-      if (i.status == DlStatus.downloading) i.cancel = true;
-      if (i.status == DlStatus.queued) i.status = DlStatus.cancelled;
+      if (i.status == DlStatus.downloading) {
+        i.cancel = true;
+        i.status = DlStatus.cancelled;
+      } else if (i.status == DlStatus.queued) {
+        i.status = DlStatus.cancelled;
+      }
     }
     notifyListeners();
   }
