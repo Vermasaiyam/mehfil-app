@@ -170,4 +170,35 @@ void main() {
         results, 'Tera Hone Laga Hoon - Ajab Prem Ki Ghazab Kahani', null);
     expect(best?['title'], 'Tera Hone Laga Hoon');
   });
+
+  group('requireArtist (a track opened by exact video id)', () {
+    // A hit whose artist metadata is MISSING used to pass on the exact title
+    // alone — the app-only "Haseena plays a random Bollywood song" bug. With a
+    // real video to fall back to, refuse it.
+    Map<String, dynamic> noArtist(String title, int duration) => {
+          'title': title,
+          'more_info': {'encrypted_media_url': 'x', 'duration': '$duration'},
+        };
+
+    test('a same-title hit with no artist data is refused', () {
+      final results = [noArtist('Haseena', 200)];
+      // Default (no fallback) still takes it; strict mode refuses it.
+      expect(saavn.pickBest(results, 'Haseena', 'Kayden Sharma')?['title'], 'Haseena');
+      expect(saavn.pickBest(results, 'Haseena', 'Kayden Sharma', null, null, true), isNull);
+    });
+
+    test('a shared surname is not enough in strict mode', () {
+      final results = [song('Haseena', 'Neha Sharma', 205)];
+      // Lenient: "Sharma" overlaps → accepted (the wrong song). Strict: every
+      // distinctive token must agree, so "Kayden" missing → refused → the video.
+      expect(saavn.pickBest(results, 'Haseena', 'Kayden Sharma')?['title'], 'Haseena');
+      expect(saavn.pickBest(results, 'Haseena', 'Kayden Sharma', null, null, true), isNull);
+    });
+
+    test('the genuine artist still matches in strict mode', () {
+      final results = [song('Haseena', 'Kayden Sharma', 200)];
+      expect(saavn.pickBest(results, 'Haseena', 'Kayden Sharma', null, null, true)?['title'],
+          'Haseena');
+    });
+  });
 }

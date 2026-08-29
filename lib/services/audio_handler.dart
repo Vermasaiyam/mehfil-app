@@ -616,6 +616,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// played; only when a browsed list is never opened. Best-effort and silent:
   /// offline, already-cached, or any failure just leaves the play path to resolve
   /// as it always did.
+  /// A track we opened by its exact video id, with a real (non-channel) artist,
+  /// should only accept a JioSaavn match that agrees on that artist — otherwise
+  /// it's a wrong same-title recording and the exact video is the truth. The
+  /// video is our fallback, so refusing costs nothing but a slower-but-right start.
+  bool _requireArtist(Track t) =>
+      t.videoId != null && !t.artistIsUploader && (t.artist ?? '').isNotEmpty;
+
   Future<void> prewarm(Track track) async {
     try {
       final videoId = track.videoId;
@@ -632,6 +639,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
         seconds: track.seconds,
+        requireArtist: _requireArtist(track),
       );
       if (js != null) return;
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
@@ -647,6 +655,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
         seconds: track.seconds,
+        requireArtist: _requireArtist(track),
       );
 
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
@@ -668,6 +677,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
         seconds: track.seconds,
+        requireArtist: _requireArtist(track),
       );
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
