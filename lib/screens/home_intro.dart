@@ -640,8 +640,11 @@ class PlaylistOfflineButton extends StatelessWidget {
           const SnackBar(content: Text("Couldn't load its songs to download.")));
       return;
     }
-    c.downloadListOffline(list.id, songs);
-    messenger.showSnackBar(const SnackBar(content: Text('Downloading for offline…')));
+    final mgr = c.downloadListOffline(list.id, songs);
+    // Open the live downloads list right away — the same widget the single-song
+    // save opens — so the backup is visible with its per-song progress, not just
+    // the small ring on the card.
+    if (context.mounted) showDownloadsList(context, mgr);
   }
 
   @override
