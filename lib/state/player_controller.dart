@@ -259,6 +259,7 @@ class PlayerController extends ChangeNotifier {
     return _isImportLink(t) ||
         _mixParams(t) != null ||
         _playlistId(t) != null ||
+        _openableListId(t) != null ||
         _videoId(t) != null;
   }
 
@@ -407,6 +408,25 @@ class PlayerController extends ChangeNotifier {
           return (tracks: <Track>[], title: '', error: 'That playlist could not be opened. It may be private.');
         }
         return (tracks: list, title: 'YouTube playlist', error: null);
+      }
+
+      // A `list=` we recognise but couldn't seed as a mix — a curated YouTube
+      // radio (RDCLAK5…). Enumerate it as a playlist; many curated lists have a
+      // fixed track list even though they start with RD. If it genuinely has no
+      // openable tracks (a personalised radio), say so — never fall through to a
+      // text search of the raw URL ("Nothing found" on a pasted link).
+      final radioList = _openableListId(text);
+      if (radioList != null) {
+        final list = await _resolver.playlistTracks(radioList);
+        if (list.isNotEmpty) {
+          return (tracks: list, title: 'YouTube playlist', error: null);
+        }
+        return (
+          tracks: <Track>[],
+          title: '',
+          error: 'That looks like a personalised YouTube radio with no fixed track list. '
+              'Open a normal playlist, or a song link, instead.'
+        );
       }
 
       final videoId = _videoId(text);
@@ -1907,6 +1927,18 @@ class PlayerController extends ChangeNotifier {
     final id = m?.group(1);
     if (id != null && !id.startsWith('RD') && id != 'WL' && id != 'LL') return id;
     return null;
+  }
+
+  /// Any YouTube list we can TRY to enumerate as a playlist — including the
+  /// curated "radio" lists (`RDCLAK5…`, `RDAMVM…`, `RDGMEM…`) that start with RD
+  /// but, unlike a personalised `RD<seed>` mix, carry a stable track list. The
+  /// private WL/LL lists are excluded. A personalised, video-seeded mix is caught
+  /// by [_mixParams] earlier; this is the fallback for a `list=` with no seed, so
+  /// a pasted YouTube radio link OPENS instead of being searched for as text.
+  String? _openableListId(String s) {
+    final id = _listRe.firstMatch(s)?.group(1);
+    if (id == null || id == 'WL' || id == 'LL') return null;
+    return id;
   }
 
   /// A Mehfil share link → the source it wraps. We hand out …/?im=<source>
