@@ -1,3 +1,4 @@
+import '../models/track.dart' show artistFromVideoTitle;
 import 'play_log.dart' show PlayEvent;
 import 'songs_service.dart' show SongEntry;
 import 'stats_service.dart' show Stats;
@@ -475,9 +476,15 @@ PlayStats _computePlayStats(List<PlayEvent> events, int startMs, DateTime now) {
 
   for (final e in inRange) {
     final prev = songCounts[e.videoId];
+    // Recover the real credit from a "Song | Artist | Show" title, so Recap
+    // shows the singer even for plays logged with the uploader channel (e.g.
+    // "T-Series") before this — the full title is stored, so it's fixable here.
+    final artist =
+        (e.title != null ? artistFromVideoTitle(e.title!, e.artist) : null) ??
+            e.artist;
     songCounts[e.videoId] =
-        PlayStat(e.videoId, e.title ?? prev?.title, e.artist ?? prev?.artist, (prev?.count ?? 0) + 1);
-    final a = (e.artist ?? '').trim();
+        PlayStat(e.videoId, e.title ?? prev?.title, artist ?? prev?.artist, (prev?.count ?? 0) + 1);
+    final a = (artist ?? '').trim();
     if (a.isNotEmpty) artistCounts[a] = (artistCounts[a] ?? 0) + 1;
     final dt = DateTime.fromMillisecondsSinceEpoch(e.ts);
     hourly[dt.hour] += 1;

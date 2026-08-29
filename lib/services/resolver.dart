@@ -289,6 +289,22 @@ class Resolver {
     }
   }
 
+  /// Build a Track from a YouTube video's fields, recovering the real artist
+  /// from a "Song | Artist | Show" title when the channel [author] is only a
+  /// label. The credit then shows correctly and reaches JioSaavn; otherwise the
+  /// uploader stays flagged as not-a-credit, exactly as before.
+  Track _ytTrack(
+      {required String videoId, required String title, String? author, int? seconds}) {
+    final parsed = artistFromVideoTitle(title, author);
+    return Track(
+      videoId: videoId,
+      title: title,
+      artist: parsed ?? author,
+      artistIsUploader: parsed == null,
+      seconds: seconds,
+    );
+  }
+
   /// A list of matches for a song name — so the listener can pick which to play,
   /// instead of auto-playing the first. Empty on failure.
   Future<List<Track>> searchResults(String query, {int limit = 25}) async {
@@ -296,7 +312,11 @@ class Resolver {
       final results = await _yt.search.search(query);
       return results
           .take(limit)
-          .map((v) => Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true, seconds: v.duration?.inSeconds))
+          .map((v) => _ytTrack(
+              videoId: v.id.value,
+              title: v.title,
+              author: v.author,
+              seconds: v.duration?.inSeconds))
           .toList();
     } catch (_) {
       return const [];
@@ -317,11 +337,10 @@ class Resolver {
     // Full metadata via youtube_explode first — title AND author.
     try {
       final v = await _yt.videos.get(videoId);
-      return Track(
+      return _ytTrack(
           videoId: v.id.value,
           title: v.title,
-          artist: v.author,
-          artistIsUploader: true,
+          author: v.author,
           seconds: v.duration?.inSeconds);
     } catch (_) {
       // On-device YouTube extraction is often blocked (PO-token / IP limits) —
@@ -330,11 +349,10 @@ class Resolver {
       // reliable) so JioSaavn can be searched, and let the play chain resolve
       // the audio. A bare track is the last resort so the song can still open.
       final meta = await _oembed(videoId);
-      return Track(
+      return _ytTrack(
         videoId: videoId,
         title: meta?.title ?? 'YouTube video',
-        artist: meta?.author,
-        artistIsUploader: true,
+        author: meta?.author,
       );
     }
   }
@@ -362,7 +380,11 @@ class Resolver {
     final out = <Track>[];
     try {
       await for (final v in _yt.playlists.getVideos(playlistId)) {
-        out.add(Track(videoId: v.id.value, title: v.title, artist: v.author, artistIsUploader: true, seconds: v.duration?.inSeconds));
+        out.add(_ytTrack(
+            videoId: v.id.value,
+            title: v.title,
+            author: v.author,
+            seconds: v.duration?.inSeconds));
       }
     } catch (_) {
       // Partial list is still better than none.

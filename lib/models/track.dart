@@ -106,3 +106,34 @@ class Track {
         missing: false,
       );
 }
+
+/// The real singer/author hidden in a YouTube music title, or null when the
+/// title doesn't reveal one.
+///
+/// Channel-uploaded music videos title themselves "Song | Artist | Show/Album"
+/// — "Chitthi | QK, UK Rapi Boy | Hustle 2.0" — where the UPLOADER is a label
+/// ("T-Series"), not who sang it, and the middle segment is the credit. Only the
+/// three-part shape is trusted: a two-part "Song | Label" would misread the
+/// label as the artist, so it's left alone. The [uploader], when known, is
+/// rejected as a false middle segment ("Song | T-Series | Album").
+///
+/// Used both to show the right artist (and Recap) and to give JioSaavn a real
+/// artist, so a wrong same-title cover is scored down instead of played.
+String? artistFromVideoTitle(String title, [String? uploader]) {
+  final parts =
+      title.split('|').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+  if (parts.length < 3) return null;
+  final candidate = parts[1];
+  if (candidate.isEmpty || candidate.length > 40) return null;
+  final lc = candidate.toLowerCase();
+  // A descriptor or format word sitting in the artist slot, not a credit.
+  if (lc.contains('official') || lc.contains('lyric')) return null;
+  const descriptors = {
+    'audio', 'video', 'video song', 'full song', 'full video', 'song',
+    'reprise', 'unplugged', 'cover', 'remix'
+  };
+  if (descriptors.contains(lc)) return null;
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  if (uploader != null && norm(candidate) == norm(uploader)) return null;
+  return candidate;
+}
