@@ -117,6 +117,36 @@ class ApiClient {
   /// The contents of a YouTube Mix (`list=RD…`). A mix has no playlist page — it
   /// only exists beside a playing video — so the backend reads it and hands back
   /// a fixed queue. Needs the mix id and the seed video it is built around.
+  /// A YouTube playlist read via the backend page-scraper (`/api/ytlist`),
+  /// NOT on-device youtube_explode. Curated "radio" lists (`RDCLAK5…`) have a
+  /// real playlist page the scraper reads but youtube_explode can't enumerate,
+  /// so those must come through here. Returns [] on any failure.
+  Future<List<Track>> ytlist(String list) async {
+    final header = await _encKeyHeader();
+    final res = await http.get(
+      Uri.parse('${AppConfig.backendUrl}/api/ytlist?list=${Uri.encodeQueryComponent(list)}'),
+      headers: {
+        ..._appHeader,
+        if (header != null) 'X-Enc-Key': header,
+        'Accept': 'application/json',
+      },
+    ).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) return const [];
+    final json = jsonDecode(_plaintext(res.body));
+    if (json is! Map<String, dynamic>) return const [];
+    return ((json['tracks'] as List?) ?? const [])
+        .map((t) {
+          final m = t as Map<String, dynamic>;
+          return Track(
+            videoId: m['id'] as String?,
+            title: (m['title'] as String?) ?? 'Unknown',
+            seconds: (m['seconds'] as num?)?.round(),
+            artistIsUploader: true,
+          );
+        })
+        .toList();
+  }
+
   Future<({String title, List<Track> tracks})> mix(String list, String seed) async {
     final header = await _encKeyHeader();
     final res = await http.get(

@@ -417,7 +417,11 @@ class PlayerController extends ChangeNotifier {
       // text search of the raw URL ("Nothing found" on a pasted link).
       final radioList = _openableListId(text);
       if (radioList != null) {
-        final list = await _resolver.playlistTracks(radioList);
+        // The backend scrapes the playlist PAGE — curated radios (RDCLAK5…)
+        // have one, but on-device youtube_explode can't enumerate them, so it
+        // returned nothing and the link fell to the "no track list" message.
+        var list = await _api.ytlist(radioList);
+        if (list.isEmpty) list = await _resolver.playlistTracks(radioList);
         if (list.isNotEmpty) {
           return (tracks: list, title: 'YouTube playlist', error: null);
         }
