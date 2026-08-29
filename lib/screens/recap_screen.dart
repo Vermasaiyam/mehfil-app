@@ -269,7 +269,12 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
         _Slide(() => _topSongs(p), _trackOf(p.topSongs.first)),
       if (p != null && p.topArtists.isNotEmpty)
         _Slide(() => _topArtists(p), _artistSong(p) ?? topTrack),
-      if (p != null && p.hasData) _Slide(() => _habits(d, p), topTrack),
+      if (p != null && p.longestDayMs > 0) _Slide(() => _biggestDay(p), topTrack),
+      if (p != null && p.topByMinutes.isNotEmpty && p.topByMinutes.first.seconds >= 60)
+        _Slide(() => _mostMinutes(p), _trackOf(p.topByMinutes.first)),
+      if (p != null && p.hasData) _Slide(() => _whenYouListen(d, p), topTrack),
+      if (p != null && (p.discoveries > 0 || p.longestStreak > 0))
+        _Slide(() => _yourRun(p), topTrack),
       _Slide(() => _summary(d), topTrack),
     ];
   }
@@ -670,7 +675,78 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
         ),
       );
 
-  Widget _habits(Insights d, PlayStats p) {
+  /// Just the title of a song, without the "| Album | Cast" tail a music-video
+  /// upload carries — so the big hero title reads cleanly.
+  static String _songTitle(String? raw) {
+    final t = (raw ?? 'One song').split('|').first.trim();
+    return t.isEmpty ? (raw ?? 'One song') : t;
+  }
+
+  /// The biggest listening day — its own hero card (was crowded onto one slide).
+  Widget _biggestDay(PlayStats p) {
+    return _story(
+      grad: const [Color(0xFF244E7A), Color(0xFF0A0F16)],
+      nowPlaying: _np(p),
+      focal: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Your biggest day',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 18)),
+          const SizedBox(height: 6),
+          Text(_dayLabel(p.longestDayMs),
+              style: const TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.w900, height: 1.0)),
+          const SizedBox(height: 14),
+          Text('${p.longestDayMinutes} minutes of music, all in one day',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 16)),
+        ],
+      ),
+    );
+  }
+
+  /// The song you spent the MOST TIME on — a picture-led card with its cover.
+  Widget _mostMinutes(PlayStats p) {
+    final s = p.topByMinutes.first;
+    final title = _songTitle(s.title);
+    return _story(
+      grad: const [Color(0xFF8E2438), Color(0xFF1A0A10)],
+      nowPlaying: s.title,
+      focal: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text("You couldn't stop playing",
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 18)),
+          const SizedBox(height: 18),
+          _cover(s.videoId, title, 168),
+          const SizedBox(height: 18),
+          Text(title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900, height: 1.1)),
+          if ((s.artist ?? '').isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(s.artist!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 14)),
+          ],
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(999)),
+            child: Text('${(s.seconds / 60).round()} minutes · most time on one song',
+                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// When (and how much) you listen — the hour, your usual day, and how many
+  /// artists you played.
+  Widget _whenYouListen(Insights d, PlayStats p) {
     return _story(
       grad: const [Color(0xFF1E5E44), Color(0xFF0A1610)],
       nowPlaying: _np(p),
@@ -678,17 +754,29 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Your Listening',
+          const Text('When you listen',
               style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
-          if (p.longestDayMs > 0)
-            _statLine(_dayLabel(p.longestDayMs),
-                'your biggest day · ${p.longestDayMinutes} min of music'),
-          if (p.topByMinutes.isNotEmpty && p.topByMinutes.first.seconds >= 60)
-            _statLine('${(p.topByMinutes.first.seconds / 60).round()} minutes',
-                'on "${p.topByMinutes.first.title ?? 'one song'}" — most time on a single song'),
           if (p.hourly.isNotEmpty) _statLine(_hourLabel(p.favoriteHour), 'is when you press play the most'),
           if (p.weekday.isNotEmpty) _statLine(_weekdays[p.favoriteWeekday], 'is your usual listening day'),
+          if (d.uniqueArtists > 0) _statLine('${d.uniqueArtists} artists', 'you listened to'),
+        ],
+      ),
+    );
+  }
+
+  /// Your run — discoveries and the longest streak, on their own card.
+  Widget _yourRun(PlayStats p) {
+    return _story(
+      grad: const [Color(0xFF6E2A55), Color(0xFF150A12)],
+      nowPlaying: _np(p),
+      focal: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Your run',
+              style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
           if (p.discoveries > 0) _statLine('${p.discoveries} new songs', 'you discovered'),
           if (p.longestStreak > 0) _statLine('${p.longestStreak}-day streak', 'your longest run of listening'),
         ],
