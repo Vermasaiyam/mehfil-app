@@ -1793,6 +1793,16 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Remove one song from offline — the manual counterpart to the automatic
+  /// backup. Evicts its cached bytes (auto-cached or pinned) so it no longer
+  /// shows in Downloads and won't play offline; the song itself is untouched.
+  Future<void> removeSongOffline(Track track) async {
+    final id = track.videoId;
+    if (id == null) return;
+    await handler.audioCache.remove(id);
+    notifyListeners();
+  }
+
   /// Clear ALL offline data in one go — every downloaded/auto-cached song AND the
   /// playlist download badges — then notify, so every surface (the Downloads
   /// card, playlist ticks, the queue, offline-mode gating) updates together and
