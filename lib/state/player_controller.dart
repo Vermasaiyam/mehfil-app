@@ -352,6 +352,10 @@ class PlayerController extends ChangeNotifier {
   ///
   /// Nothing when what's playing was never saved: there is no playlist to update.
   Future<void> _persistQueueEdit() async {
+    // Never persist while shuffled: the queue is in shuffle order, and writing
+    // that back would rewrite (and sync) the saved playlist into the shuffle.
+    // The original order returns when shuffle is turned off.
+    if (handler.shuffle) return;
     final id = _sourceInput;
     if (id == null) return;
     final entry = _saved(id);
@@ -1095,8 +1099,8 @@ class PlayerController extends ChangeNotifier {
 
     // Pre-warm the NEXT song while this one plays, so the queue advances without
     // the resolve lag — its audio is ready by the time it's reached (reused via
-    // each source's memo, exactly like the first-track pre-warm on load). In
-    // shuffle the real next is random, so this is a best-effort guess at index+1.
+    // each source's memo, exactly like the first-track pre-warm on load).
+    // Shuffle reorders the queue, so index+1 is the real next either way.
     final ci = handler.currentIndex;
     if (online && ci + 1 < tracks.length) {
       unawaited(handler.prewarm(tracks[ci + 1]));

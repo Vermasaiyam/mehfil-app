@@ -235,15 +235,52 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   bool _swallowHandoff = false;
 
   void setRepeat(RepeatMode mode) => repeat = mode;
+
+  /// Turn shuffle on/off. Shuffle REORDERS the queue itself (current song kept
+  /// first), so the "up next" list the listener sees is the order that actually
+  /// plays — the old random-bag jumped around while the queue view stayed in
+  /// original order, which never matched. Turning it off restores the original
+  /// order, keeping anything added while shuffled. Playback then just steps
+  /// linearly through whichever order is in effect.
   void setShuffle(bool on) {
+    if (on == shuffle) return;
     shuffle = on;
-    _shuffleBag.clear(); // a fresh cycle: each song plays once before repeating
+    if (_queue.isEmpty) return; // nothing to reorder; a later setQueue does it
+    if (on) {
+      _applyShuffle(lead: _index);
+    } else {
+      _restoreOrder();
+    }
+    _publishQueue();
   }
 
-  /// Indices already served this shuffle cycle, so shuffle plays every song once
-  /// before any repeats — the way Spotify's shuffle does, not pure random which
-  /// can play the same song twice in a row.
-  final Set<int> _shuffleBag = {};
+  /// The queue's order before shuffle, so turning shuffle off can restore it.
+  /// Null when not shuffled. Not persisted — shuffle is a per-session mode, so
+  /// after a restart a shuffled queue simply stays in its shuffled order.
+  List<Track>? _unshuffledOrder;
+
+  void _applyShuffle({required int lead}) {
+    if (_queue.isEmpty) return;
+    _unshuffledOrder = List.of(_queue);
+    final shuffled = shuffledWithLead(_queue, lead, _rng);
+    _queue
+      ..clear()
+      ..addAll(shuffled);
+    _index = 0; // the lead song is first
+  }
+
+  void _restoreOrder() {
+    final orig = _unshuffledOrder;
+    _unshuffledOrder = null;
+    if (orig == null) return;
+    final curr = current;
+    _queue
+      ..clear()
+      ..addAll(reconcileUnshuffled(orig, _queue));
+    _index = curr == null ? 0 : _queue.indexWhere((t) => identical(t, curr));
+    if (_index < 0) _index = 0;
+  }
+
   @override
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
   double get speed => _player.speed;
@@ -261,7 +298,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _queue
       ..clear()
       ..addAll(tracks);
-    _shuffleBag.clear(); // new list → a fresh shuffle cycle
+    if (shuffle && _queue.isNotEmpty) {
+      // Shuffle is on (e.g. Shuffle-play a list): reorder into play order with
+      // the chosen song leading, so the queue shown is the order that plays.
+      _applyShuffle(lead: startIndex);
+      startIndex = 0;
+    } else {
+      _unshuffledOrder = null;
+    }
     _publishQueue();
     await playAt(startIndex);
   }
@@ -909,11 +953,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// stops at the end when repeat is off.
   Future<void> _advance() async {
     if (_queue.isEmpty) return;
-    if (shuffle) {
-      final pick = _randomPlayable();
-      if (pick != null) await playAt(pick);
-      return;
-    }
+    // Shuffle reorders the queue itself (see _applyShuffle), so advancing is
+    // always a linear step — the order shown is the order that plays.
     final next = _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
     if (next != null) {
       await playAt(next);
@@ -933,9 +974,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       await _player.seek(Duration.zero);
       return;
     }
-    final prev = shuffle
-        ? _randomPlayable()
-        : _nextPlayable(forward: false, loop: repeat == RepeatMode.all);
+    final prev = _nextPlayable(forward: false, loop: repeat == RepeatMode.all);
     if (prev != null) {
       await playAt(prev);
     } else if (_queue.length <= 1 && onQueueEnd != null) {
@@ -1057,28 +1096,6 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return null;
   }
 
-  int? _randomPlayable() {
-    _shuffleBag.add(_index); // the current song counts as served
-    // Songs not yet played this cycle; when they run out the cycle resets so a
-    // long list keeps shuffling instead of stopping.
-    var pool = [
-      for (var i = 0; i < _queue.length; i++)
-        if (i != _index && !_queue[i].missing && !_shuffleBag.contains(i)) i,
-    ];
-    if (pool.isEmpty) {
-      _shuffleBag
-        ..clear()
-        ..add(_index);
-      pool = [
-        for (var i = 0; i < _queue.length; i++)
-          if (i != _index && !_queue[i].missing) i,
-      ];
-    }
-    if (pool.isEmpty) return null;
-    final pick = pool[_rng.nextInt(pool.length)];
-    _shuffleBag.add(pick);
-    return pick;
-  }
 
   /// One track as a MediaItem — what the lock screen, Android Auto and an
   /// assistant's browse tree all read.
@@ -1165,4 +1182,27 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     await _player.dispose();
     _resolver.dispose();
   }
+}
+
+/// A shuffled copy of [tracks] with the song at [lead] kept first, so shuffle
+/// starts on the song the listener chose; the rest follow in random order.
+/// Pure, so the ordering is unit-testable without the player.
+List<Track> shuffledWithLead(List<Track> tracks, int lead, Random rng) {
+  if (tracks.isEmpty) return const [];
+  final i = lead.clamp(0, tracks.length - 1);
+  final rest = [for (var j = 0; j < tracks.length; j++) if (j != i) tracks[j]]
+    ..shuffle(rng);
+  return [tracks[i], ...rest];
+}
+
+/// Turning shuffle off: put the songs still present back into their [original]
+/// order, then append any added while shuffled and drop any removed — so
+/// un-shuffling never loses or duplicates a song. Pure and unit-testable.
+List<Track> reconcileUnshuffled(List<Track> original, List<Track> current) {
+  bool has(List<Track> xs, Track t) =>
+      xs.any((x) => identical(x, t) || sameSong(x, t));
+  return [
+    for (final t in original) if (has(current, t)) t,
+    for (final t in current) if (!has(original, t)) t,
+  ];
 }
