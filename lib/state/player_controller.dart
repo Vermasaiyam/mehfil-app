@@ -1343,35 +1343,44 @@ class PlayerController extends ChangeNotifier {
 
   // ── sharing ──────────────────────────────────────────────────────────────
 
+  // The shareable web link for each kind — the same URL the share text carries,
+  // exposed so the share sheet can also offer "Copy link".
+  String linkForCurrent() => '${AppConfig.backendUrl}${_sourceLink(_sourceInput)}';
+  String linkForTrack(Track track) {
+    final id = track.videoId;
+    return (id != null && id.isNotEmpty)
+        ? '${AppConfig.backendUrl}/?v=$id'
+        : AppConfig.backendUrl;
+  }
+
+  String linkForList(SavedList entry) =>
+      '${AppConfig.backendUrl}${_sourceLink(entry.id)}';
+  String linkForApp() => AppConfig.backendUrl;
+  String linkForJam(String code) => '${AppConfig.backendUrl}/?jam=$code';
+
   /// Share what's playing. The Mehfil web link is always there; the original
   /// source link (YouTube/Spotify) rides along when we have one.
   Future<void> shareCurrent({String? imagePath}) async {
     final track = current;
     final what = track?.title ?? (_listTitle.isEmpty ? 'this' : '"$_listTitle"');
     await SharePlus.instance.share(ShareParams(
-        text: 'Listening to $what on Mehfil'
-            ' — ${AppConfig.backendUrl}${_sourceLink(_sourceInput)}',
+        text: 'Listening to $what on Mehfil — ${linkForCurrent()}',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
   /// Share ONE specific song (from a "…" menu), which may not be what's
   /// playing — so it links to that song on the web (`/?v=<id>`), not the queue.
   Future<void> shareTrack(Track track, {String? imagePath}) async {
-    final id = track.videoId;
-    final link = (id != null && id.isNotEmpty)
-        ? '${AppConfig.backendUrl}/?v=$id'
-        : AppConfig.backendUrl;
     final who = (track.artist ?? '').isNotEmpty ? ' by ${track.artist}' : '';
     await SharePlus.instance.share(ShareParams(
-        text: '${track.title}$who — playing on Mehfil. $link',
+        text: '${track.title}$who — playing on Mehfil. ${linkForTrack(track)}',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
   /// Share a saved playlist from the library / home tab.
   Future<void> shareList(SavedList entry, {String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(
-        text: 'Listen to "${entry.label}" on Mehfil'
-            ' — ${AppConfig.backendUrl}${_sourceLink(entry.id)}',
+        text: 'Listen to "${entry.label}" on Mehfil — ${linkForList(entry)}',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
@@ -1379,7 +1388,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> shareApp({String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(
         text: 'Mehfil — play any playlist, start to finish, with background'
-            ' audio. ${AppConfig.backendUrl}',
+            ' audio. ${linkForApp()}',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
@@ -1408,7 +1417,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> shareJam(String code, {String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(
         text: 'Join my Mehfil jam — same song, same second. Code $code'
-            '\n${AppConfig.backendUrl}/?jam=$code',
+            '\n${linkForJam(code)}',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 

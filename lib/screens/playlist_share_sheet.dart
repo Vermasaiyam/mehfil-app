@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
@@ -30,6 +31,8 @@ Future<void> showPlaylistShareSheet(BuildContext context, SavedList list) {
           .firstWhere((e) => e.id == list.id, orElse: () => list);
       return _ShareCard(list: live);
     },
+    images: [for (final t in list.tracks.take(4)) t.thumbnail],
+    copyLink: (c) async => c.linkForList(list),
     onShare: (c, path) => c.shareList(list, imagePath: path),
   );
 }
@@ -40,6 +43,8 @@ Future<void> showSongShareSheet(BuildContext context, Track track) {
     context,
     fileName: 'mehfil-song',
     card: (_) => _SongShareCard(track: track),
+    images: [track.thumbnail],
+    copyLink: (c) async => c.linkForTrack(track),
     onShare: (c, path) => c.shareTrack(track, imagePath: path),
   );
 }
@@ -50,6 +55,7 @@ Future<void> showAppShareSheet(BuildContext context) {
     context,
     fileName: 'mehfil',
     card: (_) => const _AppShareCard(),
+    copyLink: (c) async => c.linkForApp(),
     onShare: (c, path) => c.shareApp(imagePath: path),
   );
 }
@@ -60,6 +66,7 @@ Future<void> showJamShareSheet(BuildContext context, String code) {
     context,
     fileName: 'mehfil-jam',
     card: (_) => _JamShareCard(code: code),
+    copyLink: (c) async => c.linkForJam(code),
     onShare: (c, path) => c.shareJam(code, imagePath: path),
   );
 }
@@ -71,6 +78,7 @@ Future<void> showAllPlaylistsShareSheet(BuildContext context) {
     fileName: 'mehfil-playlists',
     card: (ctx) => _AllPlaylistsShareCard(
         lists: ctx.watch<PlayerController>().savedLists),
+    copyLink: (c) async => c.buildShareAllUrl(),
     onShare: (c, path) => c.shareAllPlaylists(imagePath: path),
   );
 }
@@ -83,6 +91,8 @@ Future<void> _openShareSheet(
   required String fileName,
   required Widget Function(BuildContext) card,
   required Future<void> Function(PlayerController, String? imagePath) onShare,
+  Future<String> Function(PlayerController)? copyLink,
+  List<String> images = const [],
 }) {
   final c = context.read<PlayerController>();
   return showModalBottomSheet<void>(
@@ -91,16 +101,34 @@ Future<void> _openShareSheet(
     isScrollControlled: true,
     builder: (_) => ChangeNotifierProvider.value(
       value: c,
-      child: _ShareSheet(fileName: fileName, card: card, onShare: onShare),
+      child: _ShareSheet(
+          fileName: fileName,
+          card: card,
+          onShare: onShare,
+          copyLink: copyLink,
+          images: images),
     ),
   );
 }
 
 class _ShareSheet extends StatefulWidget {
-  const _ShareSheet({required this.fileName, required this.card, required this.onShare});
+  const _ShareSheet(
+      {required this.fileName,
+      required this.card,
+      required this.onShare,
+      this.copyLink,
+      this.images = const []});
   final String fileName;
   final Widget Function(BuildContext) card;
   final Future<void> Function(PlayerController, String? imagePath) onShare;
+
+  /// Builds the plain web link to copy, when this kind supports one.
+  final Future<String> Function(PlayerController)? copyLink;
+
+  /// Cover URLs to warm into cache before the card is captured — otherwise the
+  /// boundary is snapped while the art is still a placeholder and a grey box
+  /// gets baked into the shared image.
+  final List<String> images;
 
   @override
   State<_ShareSheet> createState() => _ShareSheetState();
@@ -110,12 +138,47 @@ class _ShareSheetState extends State<_ShareSheet> {
   final GlobalKey _cardKey = GlobalKey();
   bool _sharing = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // Warm the cover(s) right away so the preview — and the captured PNG — show
+    // the real art instead of the placeholder.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _precache());
+  }
+
+  Future<void> _precache() async {
+    for (final url in widget.images) {
+      if (url.isEmpty || !mounted) continue;
+      try {
+        await precacheImage(CachedNetworkImageProvider(url), context)
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {/* leave the branded fallback for this one */}
+    }
+    if (mounted) setState(() {}); // rebuild the card now the cache is warm
+  }
+
+  Future<void> _copy() async {
+    final builder = widget.copyLink;
+    if (builder == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final c = context.read<PlayerController>();
+    try {
+      final link = await builder(c);
+      await Clipboard.setData(ClipboardData(text: link));
+      messenger.showSnackBar(const SnackBar(content: Text('Link copied')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't copy the link")));
+    }
+  }
+
   Future<void> _share() async {
     if (_sharing) return;
     setState(() => _sharing = true);
     final c = context.read<PlayerController>();
     String? path;
     try {
+      // Make sure the art is in cache before snapping the boundary.
+      await _precache();
       await WidgetsBinding.instance.endOfFrame;
       final obj = _cardKey.currentContext?.findRenderObject();
       if (obj is RenderRepaintBoundary) {
@@ -178,12 +241,45 @@ class _ShareSheetState extends State<_ShareSheet> {
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
               ),
             ),
+            if (widget.copyLink != null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Cream.c200,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: _sharing ? null : _copy,
+                  icon: const Icon(Icons.link_rounded, size: 20),
+                  label: const Text('Copy link',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 }
+
+/// A branded stand-in for cover art that hasn't loaded — a music glyph on the
+/// card's own gradient, so a missing image reads as intentional, not the ugly
+/// empty grey box that used to get baked into the shared PNG.
+Widget _coverFallback(double size) => Container(
+      width: size,
+      height: size,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF3A2F6A), Color(0xFF1A1530)],
+        ),
+      ),
+      child: Icon(Icons.music_note_rounded,
+          color: Colors.white.withValues(alpha: 0.5), size: size * 0.42),
+    );
 
 /// The share card itself — a self-contained image of the playlist.
 class _ShareCard extends StatelessWidget {
@@ -260,9 +356,8 @@ class _ShareCard extends StatelessWidget {
                         width: 36,
                         height: 36,
                         fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(width: 36, height: 36, color: Colors.white12),
-                        errorWidget: (_, __, ___) =>
-                            Container(width: 36, height: 36, color: Colors.white12),
+                        placeholder: (_, __) => _coverFallback(36),
+                        errorWidget: (_, __, ___) => _coverFallback(36),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -343,8 +438,8 @@ class _SongShareCard extends StatelessWidget {
               width: 220,
               height: 220,
               fit: BoxFit.cover,
-              placeholder: (_, __) => Container(width: 220, height: 220, color: Colors.white12),
-              errorWidget: (_, __, ___) => Container(width: 220, height: 220, color: Colors.white12),
+              placeholder: (_, __) => _coverFallback(220),
+              errorWidget: (_, __, ___) => _coverFallback(220),
             ),
           ),
           const SizedBox(height: 16),
