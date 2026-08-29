@@ -60,6 +60,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ubuntu-latest ships with only ~14GB free on /, and a Flutter + Android
+      # build (SDK, Gradle caches, --split-per-abi's several APKs, --obfuscate's
+      # symbols) fills it — the runner then dies flushing its own log with "No
+      # space left on device". Delete the big preinstalled toolchains this build
+      # never touches (.NET, Haskell/GHC, CodeQL, Swift) to free ~25GB. Best
+      # effort — a missing dir on a differently-provisioned runner is fine.
+      - name: Free disk space
+        run: |
+          echo "Before:"; df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/share/swift \
+                      /usr/local/share/boost /usr/local/share/powershell || true
+          sudo docker image prune --all --force || true
+          echo "After:"; df -h /
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
