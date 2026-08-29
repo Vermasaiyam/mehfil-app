@@ -1880,7 +1880,16 @@ class PlayerController extends ChangeNotifier {
   static final _listRe = RegExp(r'[?&]list=([A-Za-z0-9_-]+)');
   static final _vRe = RegExp(r'[?&]v=([A-Za-z0-9_-]{11})');
   static final _shortRe = RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})');
-  static final _shortsRe = RegExp(r'/shorts/([A-Za-z0-9_-]{11})');
+  // A video id in the PATH, not a `v=` query: a Short, the embed/old-watch paths
+  // and a premiere/live URL — `/shorts/…`, `/embed/…`, `/v/…`, `/live/…`. YouTube
+  // now hands these out as readily as `watch?v=`, and a Shorts/embed link carried
+  // no `v=`, so it was rejected as "not a link" and searched for as text instead.
+  static final _pathVidRe = RegExp(r'/(?:shorts|embed|live|v)/([A-Za-z0-9_-]{11})');
+
+  /// YouTube Music playlist links prefix the id with `VL`
+  /// (`music.youtube.com/playlist?list=VLPL…`). Enumeration wants the bare id.
+  static String _stripVL(String id) =>
+      id.length > 2 && id.startsWith('VL') ? id.substring(2) : id;
 
   static final _importHostRe = RegExp(
     r'(^|\.)(spotify\.com|music\.apple\.com|jiosaavn\.com|gaana\.com|deezer\.com)',
@@ -1923,9 +1932,10 @@ class PlayerController extends ChangeNotifier {
     // URL, which is exactly what the YouTube app hands you when you "share" a
     // playlist. (The website's loadList does the same: list first, video only if
     // there is no list.) RD… mixes and the private WL/LL lists don't count.
-    final m = _listRe.firstMatch(s);
-    final id = m?.group(1);
-    if (id != null && !id.startsWith('RD') && id != 'WL' && id != 'LL') return id;
+    final raw = _listRe.firstMatch(s)?.group(1);
+    if (raw == null) return null;
+    final id = _stripVL(raw);
+    if (!id.startsWith('RD') && id != 'WL' && id != 'LL') return id;
     return null;
   }
 
@@ -1936,8 +1946,10 @@ class PlayerController extends ChangeNotifier {
   /// by [_mixParams] earlier; this is the fallback for a `list=` with no seed, so
   /// a pasted YouTube radio link OPENS instead of being searched for as text.
   String? _openableListId(String s) {
-    final id = _listRe.firstMatch(s)?.group(1);
-    if (id == null || id == 'WL' || id == 'LL') return null;
+    final raw = _listRe.firstMatch(s)?.group(1);
+    if (raw == null) return null;
+    final id = _stripVL(raw);
+    if (id == 'WL' || id == 'LL') return null;
     return id;
   }
 
@@ -1971,7 +1983,7 @@ class PlayerController extends ChangeNotifier {
 
   String? _videoId(String s) {
     if (_idRe.hasMatch(s)) return s;
-    for (final re in [_vRe, _shortRe, _shortsRe]) {
+    for (final re in [_vRe, _shortRe, _pathVidRe]) {
       final m = re.firstMatch(s);
       if (m != null) return m.group(1);
     }
