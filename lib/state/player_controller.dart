@@ -1716,6 +1716,11 @@ class PlayerController extends ChangeNotifier {
           if (mgr.forOffline) {
             await handler.audioCache.markCached(id);
             await handler.audioCache.pin(id);
+            // A song just became available offline — tell the controller's own
+            // listeners (not just the download sheet) so the home Downloads card
+            // and its count appear/update the moment this song lands, instead of
+            // only when the whole run ends.
+            notifyListeners();
           }
           it.status = DlStatus.done;
           it.path = file.path;

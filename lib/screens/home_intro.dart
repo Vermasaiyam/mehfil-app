@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../main.dart' show navigatorKey;
 import '../models/track.dart';
 import '../services/greeting.dart';
 import '../services/insights.dart' show RecTrack;
@@ -643,8 +644,14 @@ class PlaylistOfflineButton extends StatelessWidget {
     final mgr = c.downloadListOffline(list.id, songs);
     // Open the live downloads list right away — the same widget the single-song
     // save opens — so the backup is visible with its per-song progress, not just
-    // the small ring on the card.
-    if (context.mounted) showDownloadsList(context, mgr);
+    // the small ring on the card. Use the ROOT navigator context, not this
+    // card's: when the songs had to be loaded first (await above), the home list
+    // rebuilds and the card's own context can go stale, silently skipping the
+    // sheet — the "widget didn't appear" bug on a not-yet-loaded playlist.
+    final navCtx = navigatorKey.currentContext;
+    // Safe: a FRESH read of the global navigator's context, not the awaited one.
+    // ignore: use_build_context_synchronously
+    if (navCtx != null) showDownloadsList(navCtx, mgr);
   }
 
   @override
