@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/track.dart';
-import '../services/debug_log.dart';
 import '../services/greeting.dart';
 import '../services/insights.dart' show RecTrack;
 import '../services/library_service.dart';
@@ -623,7 +622,6 @@ class PlaylistOfflineButton extends StatelessWidget {
 
   Future<void> _save(BuildContext context, PlayerController c) async {
     final messenger = ScaffoldMessenger.of(context);
-    mlog('dl', 'Save-offline tapped for "${list.id}" online=${c.online} loaded=${list.tracks.length}');
     if (!c.online) {
       messenger.showSnackBar(const SnackBar(
           content: Text("You're offline — connect to download.")));
@@ -638,7 +636,6 @@ class PlaylistOfflineButton extends StatelessWidget {
           .tracks;
     }
     if (songs.isEmpty) {
-      mlog('dl', 'Save-offline "${list.id}": no songs to download');
       messenger.showSnackBar(
           const SnackBar(content: Text("Couldn't load its songs to download.")));
       return;
