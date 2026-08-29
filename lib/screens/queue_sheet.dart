@@ -146,15 +146,14 @@ class _QueueListState extends State<_QueueList> {
           key: ValueKey('$i-${t.videoId ?? t.title}'),
           onTap: t.missing ? null : () => c.playAt(i),
           contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-          // The playing row gets a clear gold wash AND a gold
-          // outline, not just a gold title — so which song is
-          // playing is unmistakable at a glance.
-          tileColor: active ? Gold.c400.withValues(alpha: 0.18) : null,
+          // The playing row gets a soft gray wash (plus its gold title and
+          // badge) — enough to pick it out at a glance without shouting.
+          tileColor: active ? Colors.white.withValues(alpha: 0.09) : null,
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
               side: active
                   ? BorderSide(
-                      color: Gold.c400.withValues(alpha: 0.55), width: 1.5)
+                      color: Colors.white.withValues(alpha: 0.14), width: 1)
                   : BorderSide.none),
           leading: ClipRRect(
             borderRadius: BorderRadius.circular(6),
