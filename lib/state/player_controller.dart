@@ -1892,7 +1892,9 @@ class PlayerController extends ChangeNotifier {
       id.length > 2 && id.startsWith('VL') ? id.substring(2) : id;
 
   static final _importHostRe = RegExp(
-    r'(^|\.)(spotify\.com|music\.apple\.com|jiosaavn\.com|gaana\.com|deezer\.com)',
+    // `(^|\.)music\.apple\.com` already covers geo./embed./beta. subdomains;
+    // `itunes\.apple\.com` is Apple's separate legacy host (same import path).
+    r'(^|\.)(spotify\.com|music\.apple\.com|itunes\.apple\.com|jiosaavn\.com|gaana\.com|deezer\.com)',
     caseSensitive: false,
   );
 
