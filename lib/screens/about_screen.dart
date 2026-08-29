@@ -50,6 +50,30 @@ class AboutScreen extends StatelessWidget {
         'No to both. The playlists you save stay on your own device; signing in only makes them follow you across your devices.'),
   ];
 
+  /// EVERY LINE HERE WAS CHECKED AGAINST THE CODE, not written from memory of
+  /// what the app is meant to do. Where the honest answer is unflattering —
+  /// Google sees your playback, nobody has audited any of this — it is on the
+  /// screen rather than left out: that is the half people are actually trying
+  /// to find out, and omitting it is what makes a privacy notice worthless.
+  ///
+  /// The website carries the same text at /privacy. Change both together.
+  static const _privacy = [
+    ('Nothing about you is sold',
+        'Mehfil makes no money. There is no advertising, no analytics product to sell and no investor expecting either — which is the real reason this list is short, rather than any promise of virtue.'),
+    ('Your library lives on this phone',
+        'Saved playlists, downloads, where you stopped in a song and everything cached are stored on the phone itself. Nothing is copied anywhere unless you sign in, and uninstalling takes all of it with you.'),
+    ('Signing in is optional',
+        'Signed out, Mehfil has no idea who you are. Signed in, it stores your saved playlists, your listening totals, a name for each of your devices and your text-size setting — so your library appears on your other phone. That is the whole list.'),
+    ('Playing music means YouTube sees you',
+        'The music comes from YouTube, so Google receives the request, your IP address and which song. No player can honestly claim otherwise. Artwork and some audio load straight from Spotify, Apple, JioSaavn, Gaana or Deezer, so those companies see the same.'),
+    ('What the usage events contain',
+        'Counts and category names — that a playlist of 42 songs loaded, that an import happened, that an error had a particular code. Never a song title, a search, or a link you pasted.'),
+    ('The permissions, and why',
+        'Internet; a foreground service so playback survives you leaving the app; notifications, which is what puts the controls on your lock screen; a wake lock while something plays; and permission to install its own updates. It never asks for contacts, location, the microphone, the camera or your files.'),
+    ('Nobody independent has audited this',
+        'All of the above is written by the person who built it, and no outside party has verified any of it — so weigh it accordingly. What is offered instead is that the source is public and every claim here matches code you can read. If you check and find something wrong, write in and the correction goes up.'),
+  ];
+
   static const _links = [
     ('Email', 'vermasaiyam9@gmail.com', 'mailto:vermasaiyam9@gmail.com'),
     ('GitHub', '@Vermasaiyam', 'https://github.com/Vermasaiyam'),
@@ -118,6 +142,43 @@ class AboutScreen extends StatelessWidget {
                 ],
               ),
             ),
+          const SizedBox(height: 26),
+          _eyebrow('Privacy'),
+          const SizedBox(height: 6),
+          Text(
+            'Short version: there is no database of what you listen to, nothing '
+            'about you is sold, and there is no advertising. The longer version, '
+            'including the parts that are not flattering:',
+            style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.55),
+          ),
+          const SizedBox(height: 10),
+          for (final p in _privacy)
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                iconColor: Gold.c400,
+                collapsedIconColor: Cream.c600,
+                tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                title: Text(p.$1, style: const TextStyle(color: Cream.c50, fontSize: 14.5)),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(p.$2,
+                        style: const TextStyle(color: Cream.c400, fontSize: 13, height: 1.55)),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 12),
+          Center(
+            child: TextButton(
+              onPressed: () => launchUrl(Uri.parse('https://mehfilmusic.vercel.app/privacy'),
+                  mode: LaunchMode.externalApplication),
+              child: Text('Read the full privacy page',
+                  style: TextStyle(color: Gold.c400, fontSize: 13)),
+            ),
+          ),
           const SizedBox(height: 24),
           Center(
             child: OutlinedButton.icon(
