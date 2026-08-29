@@ -10,9 +10,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 class SettingsService extends ChangeNotifier {
   static const _textKey = 'mehfil.textScale.v1';
   static const _tourKey = 'mehfil.tourSeen.v1';
+  static const _autoBackupKey = 'mehfil.autoBackup.v1';
 
   bool _tourSeen = true; // assume seen until load says otherwise (no flash)
   bool get tourSeen => _tourSeen;
+
+  /// Whether songs are kept for offline automatically as they play (the
+  /// automatic offline backup). On by default; the listener can turn it off to
+  /// stop the app filling storage on its own — manual "Save offline" still works.
+  bool _autoBackupEnabled = true;
+  bool get autoBackupEnabled => _autoBackupEnabled;
 
   /// The hard ceiling on the OS text-scale we honour. Past this, buttons and
   /// rows stop fitting; the app grows text up to here and no further.
@@ -47,7 +54,16 @@ class SettingsService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _userScale = prefs.getDouble(_textKey) ?? 1.0;
     _tourSeen = prefs.getBool(_tourKey) ?? false;
+    _autoBackupEnabled = prefs.getBool(_autoBackupKey) ?? true;
     notifyListeners();
+  }
+
+  Future<void> setAutoBackupEnabled(bool on) async {
+    if (_autoBackupEnabled == on) return;
+    _autoBackupEnabled = on;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoBackupKey, on);
   }
 
   /// Apply a text scale pulled from the account (set on the website or another

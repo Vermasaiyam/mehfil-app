@@ -203,6 +203,9 @@ Future<void> main() async {
     audioHandler.onBuffering = networkQuality.reportBuffering;
     audioHandler.onOfflineMiss = _offlineMissNote;
     audioHandler.onRateLimited = _rateLimitedNote;
+    // Keep automatic offline backup in step with the listener's setting.
+    audioHandler.autoBackup = settings.autoBackupEnabled;
+    settings.addListener(() => audioHandler.autoBackup = settings.autoBackupEnabled);
 
     // Keep the home-screen widget in step with what's playing (de-duped inside).
     final homeWidget = HomeWidgetService();

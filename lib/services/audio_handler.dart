@@ -223,6 +223,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   bool _videoMode = false;
 
+  /// Whether songs played via the download fallback are kept for offline
+  /// afterwards (the automatic offline backup). Kept in sync with the listener's
+  /// setting; off means play-and-forget. Manual "Save offline" is unaffected.
+  bool autoBackup = true;
+
   /// One-shot: absorbs the single focus-loss the audio→video handoff produces.
   /// ponytail: swallows exactly the first interruption per Theater session; a
   /// device that never emits that handoff event would let one real call slip
@@ -650,7 +655,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           mlog('play', 'download-and-play FAILED to fetch id=$videoId');
           return false;
         }
-        await audioCache.markCached(videoId);
+        // The automatic offline backup: remember this song only when it's on.
+        // Off means play-and-forget — the file stays on disk untracked and a
+        // later cache clear removes it (clear() sweeps the dir, not just ids).
+        // ponytail: tiny orphan for a play-once-via-download song; download is
+        // the fallback path so it's rare, and Clear offline wipes it.
+        if (autoBackup) await audioCache.markCached(videoId);
       }
       if (token != _loadToken) return true; // superseded — stop, don't skip
       final size = await file.exists() ? await file.length() : -1;
