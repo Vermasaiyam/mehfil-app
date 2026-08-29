@@ -625,11 +625,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         return; // bytes already on disk — the play is instant anyway
       }
       // Primary: JioSaavn (memoised). A hit means YouTube is never used, so stop.
-      final dropLengthGate = track.artistIsUploader; // no queue yet; be lenient
+      // Keep the duration gate even for an uploader single (see _playViaJioSaavn)
+      // so a wrong-length cover of the same title is refused here too — else this
+      // warm memoises the wrong URL and the play path reuses it.
       final js = await _jiosaavn.audioUrl(
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
-        seconds: dropLengthGate ? null : track.seconds,
+        seconds: track.seconds,
       );
       if (js != null) return;
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
@@ -655,19 +657,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // searched for "<title> <artist>", so "Kesariya T-Series" finds nothing,
       // and scoring a hit against a channel name reads every real result as a
       // wrong-artist cover. The title alone resolves it. See Track.
-      // A lone searched song (a YouTube music video: artistIsUploader) has a
-      // runtime that routinely differs from JioSaavn's album audio — intros,
-      // outros, "full video" padding. JioSaavn's hard length gate then REFUSES
-      // the otherwise-correct match and we fall through to on-device YouTube,
-      // which is unreliable, so a single searched song plays nothing. In a
-      // playlist the gate is fine (skip to the next song that resolves), but for
-      // a 1-song queue there is nothing to skip to — so drop the length gate
-      // there and let the best-titled match play. See jiosaavn length gate.
-      final dropLengthGate = _queue.length <= 1 && track.artistIsUploader;
+      // The duration gate stays ON, even for a lone uploader single. Dropping it
+      // (to let the best-titled match play when on-device YouTube is flaky) let a
+      // same-title JioSaavn COVER — a different song, wrong length — play when the
+      // real track isn't in JioSaavn's catalogue: the "wrong audio" bug. With the
+      // gate on, that cover is refused and we fall through to the exact YouTube
+      // video (the id we already hold), or safely skip if even that fails. A
+      // wrong song is worse than a slower-but-right one. See jiosaavn length gate.
       final url = await _jiosaavn.audioUrl(
         track.title,
         artist: track.artistIsUploader ? null : track.artist,
-        seconds: dropLengthGate ? null : track.seconds,
+        seconds: track.seconds,
       );
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
