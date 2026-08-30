@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -41,16 +43,25 @@ class _AddToPlaylistSheet extends StatefulWidget {
 class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
   final TextEditingController _name = TextEditingController();
   bool _naming = false;
+  // Feedback shows INSIDE the sheet — a ScaffoldMessenger snackbar renders
+  // behind the still-open sheet, so the confirmation was never seen.
+  String? _note;
+  Timer? _noteTimer;
 
   @override
   void dispose() {
     _name.dispose();
+    _noteTimer?.cancel();
     super.dispose();
   }
 
   void _say(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    setState(() => _note = message);
+    _noteTimer?.cancel();
+    _noteTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _note = null);
+    });
   }
 
   Future<void> _put(PlayerController c, String id, String label) async {
@@ -99,6 +110,19 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Cream.c600, fontSize: 12)),
+            if (_note != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Gold.c400.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(_note!,
+                    style: const TextStyle(color: Gold.c400, fontSize: 12.5)),
+              ),
+            ],
             const SizedBox(height: 12),
 
             if (!_naming)

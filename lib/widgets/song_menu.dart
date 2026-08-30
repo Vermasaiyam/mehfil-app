@@ -8,6 +8,7 @@ import '../screens/download_sheet.dart';
 import '../screens/playlist_share_sheet.dart';
 import '../services/own_lists.dart' show sameSong;
 import '../state/player_controller.dart';
+import '../nav.dart';
 import '../theme.dart';
 
 /// The per-song "…" menu — a Spotify-style bottom sheet with EVERY action a song
@@ -51,7 +52,7 @@ class SongMenu extends StatelessWidget {
     final inLists =
         c.savedLists.where((l) => l.tracks.any((t) => sameSong(t, track))).toList();
 
-    showModalBottomSheet<void>(
+    openOnce('songmenu', () => showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       // Tall menus (a song in many playlists) overflowed the screen. Let the
@@ -185,7 +186,7 @@ class SongMenu extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 
 }

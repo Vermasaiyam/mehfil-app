@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/track.dart';
 import '../screens/queue_sheet.dart';
 import '../state/player_controller.dart';
+import '../nav.dart';
 import '../theme.dart';
 
 /// The playing playlist, already open, at the top of home.
@@ -102,13 +103,13 @@ class NowPlayingShelf extends StatelessWidget {
                   if (rest > 0)
                     InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => showModalBottomSheet(
-                        context: context,
-                        backgroundColor: Colors.transparent,
-                        isScrollControlled: true,
-                        builder: (_) => ChangeNotifierProvider.value(
-                            value: c, child: const QueueSheet()),
-                      ),
+                      onTap: () => openOnce('queue', () => showModalBottomSheet(
+                            context: context,
+                            backgroundColor: Colors.transparent,
+                            isScrollControlled: true,
+                            builder: (_) => ChangeNotifierProvider.value(
+                                value: c, child: const QueueSheet()),
+                          )),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         child: Row(

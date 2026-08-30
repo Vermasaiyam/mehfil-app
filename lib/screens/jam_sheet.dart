@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -48,6 +50,10 @@ class _JamSheet extends StatefulWidget {
 class _JamSheetState extends State<_JamSheet> {
   final TextEditingController _code = TextEditingController();
   bool _busy = false;
+  // Feedback shows INSIDE the sheet — a snackbar renders behind the still-open
+  // sheet, so a "not a code" / "no such jam" error was never seen.
+  String? _note;
+  Timer? _noteTimer;
 
   @override
   void initState() {
@@ -61,12 +67,17 @@ class _JamSheetState extends State<_JamSheet> {
   @override
   void dispose() {
     _code.dispose();
+    _noteTimer?.cancel();
     super.dispose();
   }
 
   void _say(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    setState(() => _note = message);
+    _noteTimer?.cancel();
+    _noteTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _note = null);
+    });
   }
 
   Future<void> _start(JamService jam, {required bool open}) async {
@@ -115,6 +126,19 @@ class _JamSheetState extends State<_JamSheet> {
             const SizedBox(height: 2),
             const Text('One song, every device, at the same moment',
                 style: TextStyle(color: Cream.c600, fontSize: 12)),
+            if (_note != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Gold.c400.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(_note!,
+                    style: const TextStyle(color: Gold.c400, fontSize: 12.5)),
+              ),
+            ],
             const SizedBox(height: 16),
             if (!signedIn)
               const Text(

@@ -309,6 +309,8 @@ class _StatsCard extends StatelessWidget {
 /// Ask for a new password and link it to the signed-in (Google) account, so it
 /// can also sign in with email + password. Shows the outcome as a snackbar.
 Future<void> _setPassword(BuildContext context, AuthService auth) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final nav = Navigator.of(context);
   final result = await showDialog<AuthResult>(
     context: context,
     builder: (_) => _SetPasswordDialog(
@@ -316,9 +318,11 @@ Future<void> _setPassword(BuildContext context, AuthService auth) async {
       auth: auth,
     ),
   );
-  if (result != null && result.message != null && context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(result.message!)));
+  if (result != null && result.message != null) {
+    // Close the account sheet first (as the Check-for-updates row does), so the
+    // outcome snackbar shows unobstructed instead of behind the sheet.
+    nav.maybePop();
+    messenger.showSnackBar(SnackBar(content: Text(result.message!)));
   }
 }
 
