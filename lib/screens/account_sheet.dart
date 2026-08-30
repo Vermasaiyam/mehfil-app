@@ -448,8 +448,10 @@ class _CheckUpdatesRowState extends State<_CheckUpdatesRow> {
     setState(() => _busy = false);
     if (updateService.forced) return; // the forced gate takes over the whole app
     final info = updateService.info;
+    // Close the sheet either way, so the banner OR the "latest version"
+    // snackbar shows unobstructed instead of behind the sheet.
+    nav.maybePop();
     if (info != null && info.status == UpdateStatus.optional) {
-      nav.maybePop(); // close the sheet so the banner shows unobstructed
       showUpdateBanner(updateService);
     } else {
       messenger.showSnackBar(
