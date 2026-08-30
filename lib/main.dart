@@ -296,6 +296,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // Text size follows the listener across the app and the website: push their
     // choice to the account, and adopt the account's on sign-in.
     settings.onScaleChanged = (scale) => unawaited(syncService.pushTextScale(scale));
+    settings.onTasteChanged =
+        (genres, artists) => unawaited(syncService.pushTaste(genres, artists));
     authService.onSignedIn = () async {
       final outcome = await syncService.syncOnSignIn();
       if (outcome.accountCount > 0 && outcome.choice != MergeChoice.keepDevice) {
@@ -313,6 +315,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       }
       // Refresh "On Repeat" from the now-signed-in account's combined log.
       unawaited(_controller.warmRecommendations());
+      // Adopt the account's onboarding taste (picked on the website or another
+      // device); if this device has one but the account doesn't yet, seed it.
+      final remoteTaste = await syncService.pullTaste();
+      if (remoteTaste != null) {
+        await settings.applyRemoteTaste(remoteTaste.genres, remoteTaste.artists);
+      } else if (settings.hasTaste) {
+        unawaited(syncService.pushTaste(settings.tasteGenres, settings.tasteArtists));
+      }
       // They have an account now — drop the "create an account" nudge.
       unawaited(reminderService.cancelGuestNudge());
     };

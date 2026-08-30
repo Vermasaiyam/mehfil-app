@@ -765,6 +765,36 @@ class SyncService {
     }
   }
 
+  /// Onboarding taste (picked genres + artists) → the account, so a fresh
+  /// install / the website starts personalized. Shares the same shape both apps
+  /// read. Fails open — a guest keeps it local.
+  Future<void> pushTaste(List<String> genres, List<String> artists) async {
+    final uid = _uid;
+    if (uid == null) return;
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'taste': {'genres': genres, 'artists': artists},
+      }, SetOptions(merge: true));
+    } catch (_) {/* stays local */}
+  }
+
+  Future<({List<String> genres, List<String> artists})?> pullTaste() async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final snap =
+          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final t = snap.data()?['taste'];
+      if (t is! Map) return null;
+      final g = (t['genres'] as List?)?.whereType<String>().toList() ?? const [];
+      final a = (t['artists'] as List?)?.whereType<String>().toList() ?? const [];
+      if (g.isEmpty && a.isEmpty) return null;
+      return (genres: g, artists: a);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ── share bundles (short "copy all my playlists" links) ──────────────────────
   static const _shareAlphabet = 'abcdefghijkmnpqrstuvwxyz23456789'; // no look-alikes
 
