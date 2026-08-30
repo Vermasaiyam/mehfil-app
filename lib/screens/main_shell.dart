@@ -25,6 +25,7 @@ import '../widgets/song_search.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
 import 'player_screen.dart';
+import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
 import 'search_results_sheet.dart';
 import 'settings_sheet.dart';
@@ -265,7 +266,14 @@ class _HomeTabState extends State<_HomeTab> {
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _input.clear();
-      pushOnce(context, PlayerScreen.route());
+      // A playlist link opens its detail screen (its 1st song is already playing
+      // from open()); a single song or video opens the player as before.
+      final list = c.currentList;
+      if (c.tracks.length > 1 && list != null) {
+        pushOnce(context, PlaylistDetailScreen.route(list));
+      } else {
+        pushOnce(context, PlayerScreen.route());
+      }
     }
   }
 
@@ -519,7 +527,14 @@ class _SearchTabState extends State<_SearchTab> {
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _input.clear();
-      pushOnce(context, PlayerScreen.route());
+      // A playlist link opens its detail screen (its 1st song is already playing
+      // from open()); a single song or video opens the player as before.
+      final list = c.currentList;
+      if (c.tracks.length > 1 && list != null) {
+        pushOnce(context, PlaylistDetailScreen.route(list));
+      } else {
+        pushOnce(context, PlayerScreen.route());
+      }
     }
   }
 

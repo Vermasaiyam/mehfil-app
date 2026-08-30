@@ -1179,6 +1179,11 @@ class PlayerController extends ChangeNotifier {
     return null;
   }
 
+  /// The saved entry for what's playing now — used to open a just-opened
+  /// playlist's detail screen. A playlist is auto-remembered by [_remember], so
+  /// this is non-null right after [open] resolves a multi-song link.
+  SavedList? get currentList => _entry();
+
   /// Auto-remember an opened PLAYLIST so it's saved on-device (and syncs). Single
   /// tracks aren't kept here — they live in the song index; the heart saves one
   /// explicitly. A typed name and a pin survive replays; play count/recency bump.
