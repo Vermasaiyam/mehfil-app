@@ -33,7 +33,6 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   StreamSubscription<MediaItem?>? _trackSub;
   String? _currentId;
   bool _loading = true;
-  bool _failed = false;
   bool _fullscreen = false;
   bool _exiting = false;
   bool _resumePlaying = true;
@@ -51,7 +50,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     WidgetsBinding.instance.addObserver(this);
     _resumePlaying = audioHandler.player.playing;
     final startAt = audioHandler.player.position;
-    _currentId = _c.current?.videoId;
+    _currentId = _mediaKey(_c.current);
     // Pause the audio engine; the video will carry the sound.
     _c.enterVideoMode();
     // While the video carries the sound, IT is what a phone call or another app
@@ -69,15 +68,23 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       if (mounted) setState(() {}); // the play/pause button follows
     };
     _load(startAt);
-    // Follow prev/next (and auto-advance): reload when the track changes.
+    // Follow prev/next (and auto-advance): reload when the track changes. Key off
+    // the MediaItem's own id (videoId OR searchQuery — always present), NOT the
+    // track's videoId, which is null for JioSaavn/imported songs until resolved:
+    // that null made next/prev change the heading while the video and its
+    // timeline stayed on the old song until you left to audio.
     _trackSub = audioHandler.mediaItem.listen((item) {
-      final id = _c.current?.videoId;
+      final id = item?.id;
       if (!_loading && id != null && id != _currentId) {
         _currentId = id;
         _load(Duration.zero);
       }
     });
   }
+
+  /// A song's stable MediaItem id — the same one [MehfilAudioHandler] publishes.
+  static String? _mediaKey(track) =>
+      track == null ? null : (track.videoId ?? track.searchQuery) as String?;
 
   /// LEAVING THE APP ON A VIDEO, WHICH CANNOT FOLLOW YOU.
   ///
@@ -97,10 +104,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   }
 
   Future<void> _load(Duration at) async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+    setState(() => _loading = true);
     final old = _video;
     _video = null;
     await old?.dispose();
@@ -108,10 +112,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     final url = await _c.currentVideoUrl();
     if (!mounted) return;
     if (url == null) {
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
+      await _failIntoAudio();
       return;
     }
     final v = VideoPlayerController.networkUrl(Uri.parse(url));
@@ -133,12 +134,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       });
     } catch (_) {
       await v.dispose();
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _failed = true;
-        });
-      }
+      if (mounted) await _failIntoAudio();
     }
   }
 
@@ -177,6 +173,33 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
           .exitVideoMode(pos, play: wasPlaying)
           .timeout(const Duration(seconds: 3));
     } catch (_) {/* videoMode is already cleared; resuming exactly matters less */}
+  }
+
+  /// Previous, from the VIDEO's clock: restart if we're past 3s in, otherwise
+  /// step to the previous track. (The audio engine is paused here, so its own
+  /// position is stale — see MehfilAudioHandler.skipToPrevious.)
+  void _prev() {
+    final v = _video;
+    if (v != null &&
+        v.value.isInitialized &&
+        v.value.position > const Duration(seconds: 3)) {
+      v.seekTo(Duration.zero);
+    } else {
+      _c.prev();
+    }
+  }
+
+  /// No playable video for this song. Never strand the listener on a dead screen
+  /// with the music paused: hand straight back to the audio engine so the song
+  /// keeps playing, and say why. Used instead of the old paused "_failed" screen.
+  bool _handledFail = false;
+  Future<void> _failIntoAudio() async {
+    if (!mounted || _exiting || _handledFail) return;
+    _handledFail = true;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await _exit(); // pops + exitVideoMode → audio resumes at this second
+    messenger?.showSnackBar(const SnackBar(
+        content: Text('No video for this one — playing as audio.')));
   }
 
   /// Seek the video by a signed [delta], clamped to its length. Drives the
@@ -287,7 +310,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     if (_loading) {
       return const CircularProgressIndicator(color: Gold.c400, strokeWidth: 2);
     }
-    if (_failed || v == null) {
+    if (v == null) {
       return Padding(
         padding: const EdgeInsets.all(28),
         child: Column(
@@ -469,7 +492,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               IconButton(
-                onPressed: c.prev,
+                onPressed: _prev,
                 icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 34),
               ),
               GestureDetector(

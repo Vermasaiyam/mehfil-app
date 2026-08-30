@@ -979,8 +979,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   @override
   Future<void> skipToPrevious() async {
     if (_queue.isEmpty) return;
-    // Restart the track if we're more than 3s in — the universal behaviour.
-    if (_player.position > const Duration(seconds: 3)) {
+    // Restart the track if we're more than 3s in — the universal behaviour. Only
+    // for audio: in video mode the engine is paused and its position is stale (it
+    // holds where audio was when Theater opened), so Theater does the restart
+    // from the VIDEO's position and calls this only when it wants the prev track.
+    if (!videoMode && _player.position > const Duration(seconds: 3)) {
       await _player.seek(Duration.zero);
       return;
     }
