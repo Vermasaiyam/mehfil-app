@@ -130,11 +130,14 @@ class TrackCarousel extends StatelessWidget {
       builder: (context, snap) {
         final tracks = snap.data ?? const <Track>[];
         if (tracks.isEmpty) return const SizedBox.shrink();
+        // Vertical list rather than a horizontal carousel, so it fills the
+        // screen. These always sit inside a parent scrollable, so a plain Column
+        // (no inner scroll) is correct.
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 20, bottom: 12),
+              padding: const EdgeInsets.only(top: 20, bottom: 8),
               child: Text(title,
                   style: const TextStyle(
                       color: Cream.c50,
@@ -142,21 +145,13 @@ class TrackCarousel extends StatelessWidget {
                       fontFamily: 'Montserrat',
                       fontWeight: FontWeight.w700)),
             ),
-            SizedBox(
-              height: 172,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
-                itemCount: tracks.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (_, i) => _Card(
-                  track: tracks[i],
-                  onTap: () => context
-                      .read<PlayerController>()
-                      .playTracks(tracks, startIndex: i, title: title),
-                ),
+            for (var i = 0; i < tracks.length; i++)
+              _Row(
+                track: tracks[i],
+                onTap: () => context
+                    .read<PlayerController>()
+                    .playTracks(tracks, startIndex: i, title: title),
               ),
-            ),
           ],
         );
       },
@@ -164,32 +159,41 @@ class TrackCarousel extends StatelessWidget {
   }
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.track, required this.onTap});
+class _Row extends StatelessWidget {
+  const _Row({required this.track, required this.onTap});
   final Track track;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return InkWell(
       onTap: onTap,
-      child: SizedBox(
-        width: 124,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
           children: [
-            Artwork(track: track, size: 124, radius: 14),
-            const SizedBox(height: 8),
-            Text(track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: Cream.c50, fontSize: 13, fontWeight: FontWeight.w600)),
-            if (track.artist != null && track.artist!.isNotEmpty)
-              Text(track.artist!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Cream.c400, fontSize: 11)),
+            Artwork(track: track, size: 50, radius: 8),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Cream.c50, fontSize: 14, fontWeight: FontWeight.w600)),
+                  if (track.artist != null && track.artist!.isNotEmpty)
+                    Text(track.artist!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Cream.c400, fontSize: 12)),
+                ],
+              ),
+            ),
+            const Icon(Icons.play_arrow_rounded, color: Cream.c400, size: 22),
           ],
         ),
       ),
