@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,9 +13,25 @@ class SettingsService extends ChangeNotifier {
   static const _textKey = 'mehfil.textScale.v1';
   static const _tourKey = 'mehfil.tourSeen.v1';
   static const _autoBackupKey = 'mehfil.autoBackup.v1';
+  static const _tasteKey = 'mehfil.taste.v1'; // {genres:[], artists:[]}
+  static const _tasteSeenKey = 'mehfil.tasteSeen.v1';
 
   bool _tourSeen = true; // assume seen until load says otherwise (no flash)
   bool get tourSeen => _tourSeen;
+
+  // ── First-run taste (genres + artists) for a personalized home ─────────────
+  bool _tasteSeen = true; // assume seen until load says otherwise (no flash)
+  bool get tasteSeen => _tasteSeen;
+  List<String> _tasteGenres = const [];
+  List<String> _tasteArtists = const [];
+  List<String> get tasteGenres => _tasteGenres;
+  List<String> get tasteArtists => _tasteArtists;
+  bool get hasTaste => _tasteGenres.isNotEmpty || _tasteArtists.isNotEmpty;
+
+  /// Called when the listener picks/edits their taste, so it can be pushed to
+  /// their account and picked up on the website / another device. Not called for
+  /// a remote value applied by [applyRemoteTaste].
+  void Function(List<String> genres, List<String> artists)? onTasteChanged;
 
   /// Whether songs are kept for offline automatically as they play (the
   /// automatic offline backup). On by default; the listener can turn it off to
@@ -54,8 +72,56 @@ class SettingsService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _userScale = prefs.getDouble(_textKey) ?? 1.0;
     _tourSeen = prefs.getBool(_tourKey) ?? false;
+    _tasteSeen = prefs.getBool(_tasteSeenKey) ?? false;
+    _readTaste(prefs.getString(_tasteKey));
     _autoBackupEnabled = prefs.getBool(_autoBackupKey) ?? true;
     notifyListeners();
+  }
+
+  void _readTaste(String? raw) {
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final j = jsonDecode(raw);
+      if (j is Map) {
+        _tasteGenres = (j['genres'] as List?)?.whereType<String>().toList() ?? const [];
+        _tasteArtists = (j['artists'] as List?)?.whereType<String>().toList() ?? const [];
+      }
+    } catch (_) {/* corrupt taste → treat as none */}
+  }
+
+  /// Record the listener's picked genres + artists (from the onboarding wizard
+  /// or a later edit), mark the wizard done, and sync to the account.
+  Future<void> setTaste(List<String> genres, List<String> artists) async {
+    _tasteGenres = List.unmodifiable(genres);
+    _tasteArtists = List.unmodifiable(artists);
+    _tasteSeen = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tasteKey, jsonEncode({'genres': genres, 'artists': artists}));
+    await prefs.setBool(_tasteSeenKey, true);
+    onTasteChanged?.call(_tasteGenres, _tasteArtists);
+  }
+
+  /// The listener skipped the wizard — remember not to nag, but leave taste
+  /// empty so home falls back to popular songs and they can pick later.
+  Future<void> markTasteSkipped() async {
+    _tasteSeen = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_tasteSeenKey, true);
+  }
+
+  /// Adopt a taste pulled from the account (set on the website or another
+  /// device). Persists locally but does NOT re-push it.
+  Future<void> applyRemoteTaste(List<String> genres, List<String> artists) async {
+    if (genres.isEmpty && artists.isEmpty) return;
+    _tasteGenres = List.unmodifiable(genres);
+    _tasteArtists = List.unmodifiable(artists);
+    _tasteSeen = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tasteKey, jsonEncode({'genres': genres, 'artists': artists}));
+    await prefs.setBool(_tasteSeenKey, true);
   }
 
   Future<void> setAutoBackupEnabled(bool on) async {

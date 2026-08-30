@@ -952,6 +952,16 @@ class PlayerController extends ChangeNotifier {
   /// card), keeping the whole mix as the queue so it plays on from there.
   Future<void> playRecommendedAt(int index) => playRecommended(startIndex: index);
 
+  /// Play an arbitrary list of tracks as a queue from [startIndex] (a home
+  /// "Made for you" / "Popular" shelf). Not saved as a list — rebuilt each time.
+  Future<void> playTracks(List<Track> tracks, {int startIndex = 0, String? title}) async {
+    if (tracks.isEmpty) return;
+    _sourceInput = null;
+    _listTitle = title ?? 'For you';
+    await handler.setQueue(tracks, startIndex: startIndex.clamp(0, tracks.length - 1));
+    notifyListeners();
+  }
+
   /// Play the Liked Songs as their own queue, in the order shown, from
   /// [startIndex]. Like On Repeat it isn't saved as a list — it's rebuilt from
   /// whatever the Liked view passes in.

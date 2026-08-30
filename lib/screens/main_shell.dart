@@ -29,6 +29,7 @@ import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
 import 'search_results_sheet.dart';
 import 'settings_sheet.dart';
+import 'onboarding_screen.dart';
 import 'songs_sections.dart';
 import 'tour.dart';
 
@@ -52,7 +53,22 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     replayTour = _startTour;
     _initShortcuts();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      // First-run personalization, but only when the home is sparse — a listener
+      // who already has playlists/songs is not interrupted (their taste is just
+      // marked handled so they're never nagged; they can still personalize from
+      // Settings). Shown INSTEAD of the tour this launch, so they don't stack.
+      if (!settings.tasteSeen) {
+        final songs = (await songsService.all()).length;
+        if (!mounted) return;
+        final lists = context.read<PlayerController>().savedLists.where((l) => l.count > 1).length;
+        if (songs < 8 && lists == 0) {
+          await Navigator.of(context).push(OnboardingScreen.route());
+          return;
+        }
+        settings.markTasteSkipped();
+      }
       if (!settings.tourSeen && mounted) {
         settings.markTourSeen();
         _startTour();

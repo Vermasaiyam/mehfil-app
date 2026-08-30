@@ -15,6 +15,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/now_playing_shelf.dart';
 import '../widgets/downloads_card.dart';
+import '../widgets/taste_shelf.dart';
 import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
@@ -55,6 +56,9 @@ class HomeIntro extends StatelessWidget {
           // What is running, already open. Renders nothing with an empty
           // queue, which is every visit that is not a browse.
           const NowPlayingShelf(),
+          // Personalized "Made for you" (from onboarding taste) or "Popular
+          // right now" (skipped/no taste) — so a fresh home is never empty.
+          const TasteShelf(),
           // "On Repeat" — your most-played, as a one-tap mix. Hides itself when
           // there is too little listening to build one.
           const _OnRepeat(),
