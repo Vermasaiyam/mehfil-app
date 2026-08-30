@@ -175,7 +175,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     if (mounted) setState(() {}); // keep the seek bar live
   }
 
-  Future<void> _exit() async {
+  Future<void> _exit({bool drop = false}) async {
     if (_exiting) return;
     _exiting = true;
     final c = _c; // capture before pop — context is unsafe once we're gone
@@ -192,7 +192,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     try {
       await _restoreOrientation();
       await c
-          .exitVideoMode(pos, play: wasPlaying)
+          .exitVideoMode(pos, play: wasPlaying, drop: drop)
           .timeout(const Duration(seconds: 3));
     } catch (_) {/* videoMode is already cleared; resuming exactly matters less */}
   }
@@ -219,9 +219,15 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     if (!mounted || _exiting || _handledFail) return;
     _handledFail = true;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    await _exit(); // pops + exitVideoMode → audio resumes at this second
-    messenger?.showSnackBar(const SnackBar(
-        content: Text('No video for this one — playing as audio.')));
+    // We only reached Theater for THIS song because its audio couldn't play; now
+    // the video failed too, so neither works — drop it and move on rather than
+    // bouncing back to the audio that already failed.
+    final audioBad = _c.current?.audioUnplayable ?? false;
+    await _exit(drop: audioBad); // pops + exitVideoMode
+    messenger?.showSnackBar(SnackBar(
+        content: Text(audioBad
+            ? "Sorry — this song can't be played right now."
+            : 'No video for this one — playing as audio.')));
   }
 
   /// Seek the video by a signed [delta], clamped to its length. Drives the

@@ -45,6 +45,12 @@ class Track {
   /// Nothing playable was found for this track; the queue skips it.
   bool missing;
 
+  /// The audio couldn't be resolved (JioSaavn miss + YouTube audio refused) but
+  /// a videoId is known, so the song still plays in Theater. Set when we route
+  /// it to video mode; runtime only, never persisted. Governs whether exiting
+  /// Theater resumes audio (false) or moves on (true, since audio can't play).
+  bool audioUnplayable = false;
+
   /// How long this song runs, where the source said so — YouTube's own listing
   /// or the import's metadata. The only signal that can tell the song from a
   /// COVER of it, since a cover shares the title; used to check that the audio

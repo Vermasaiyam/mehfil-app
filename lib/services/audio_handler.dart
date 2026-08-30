@@ -39,8 +39,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // candidate streams for this track (a codec/403 failure just moves to the
       // next stream) — don't let this async error skip the whole song underneath
       // it; playAt decides when a track is truly unplayable.
+      // audioUnplayable: already handed to Theater because its audio can't play —
+      // a late audio error must not skip it out from under the video switch.
       final t = current;
-      if (t != null && !videoMode && !t.missing && !_loading) _skipUnplayable(t);
+      if (t != null && !videoMode && !t.missing && !t.audioUnplayable && !_loading) {
+        _skipUnplayable(t);
+      }
     });
 
     // Advance the queue ourselves when a track ends — we own the order, so
@@ -120,6 +124,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Called when a list plays to its end with repeat off — the controller uses
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
+
+  /// The audio couldn't be resolved but a videoId IS known, so the song can
+  /// still play as video. The UI switches to Theater and returns true; false
+  /// (e.g. app in background) means it declined and the track is skipped as
+  /// before. Wired in main.
+  bool Function(Track track)? onAudioNeedsVideo;
 
   /// Fires with the length of each playback buffering episode — a passive
   /// network-quality signal (see NetworkQualityService). Wired in main.
@@ -600,6 +610,22 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         onRateLimited?.call();
         return;
       }
+      // Every audio path failed, but we DO hold a videoId — the muxed video can
+      // still play this song in Theater. Offer that instead of dropping it; the
+      // UI switches to video mode. Only when it declines (background, no nav) do
+      // we fall back to skipping.
+      if (onAudioNeedsVideo != null) {
+        track.audioUnplayable = true;
+        // _loading is cleared here (not in finally) because the UI is about to
+        // load the video and this playAt is done — leaving it set would block the
+        // event-stream skip guard against the wrong track.
+        if (token == _loadToken) _loading = false;
+        if (onAudioNeedsVideo!(track)) {
+          mlog('play', 'audio failed id=$videoId → switching to video mode');
+          return;
+        }
+        track.audioUnplayable = false; // declined — treat as unplayable
+      }
       mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
       _skipUnplayable(track);
     } finally {
@@ -819,6 +845,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   /// Skip a track that can't play. If that empties the queue while offline, jump
   /// to the offline backup rather than stopping in silence.
+  /// Neither audio nor video could play the current song (video fallback also
+  /// failed) — mark it and move on, exactly as an audio-only failure would.
+  void skipCurrentUnplayable() {
+    final t = current;
+    if (t != null) _skipUnplayable(t);
+  }
+
   void _skipUnplayable(Track track) {
     track.missing = true;
     _publishQueue();

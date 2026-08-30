@@ -14,7 +14,9 @@ import 'nav.dart';
 import 'screens/force_update_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
+import 'models/track.dart';
 import 'screens/player_screen.dart';
+import 'screens/theater_screen.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
@@ -66,6 +68,26 @@ void _rateLimitedNote() {
   scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
       content: Text('YouTube is busy on this network right now. Wait a minute and tap play again.'),
       duration: Duration(seconds: 5)));
+}
+
+/// A song's audio couldn't be resolved but its video can play — switch that
+/// song into Theater so the listener still hears it, rather than dropping it.
+/// Returns false (→ skip as before) if the app can't take over right now:
+/// backgrounded, or no navigator. Throttled so a run of unplayable tracks
+/// doesn't stack Theater pushes.
+DateTime _lastNeedsVideoNote = DateTime.fromMillisecondsSinceEpoch(0);
+bool _audioNeedsVideo(Track track) {
+  if (!audioHandler.inForeground) return false;
+  final nav = navigatorKey.currentState;
+  if (nav == null) return false;
+  final now = DateTime.now();
+  if (now.difference(_lastNeedsVideoNote).inSeconds >= 4) {
+    _lastNeedsVideoNote = now;
+    scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+        content: Text("Audio isn't available for this song — playing the video so you can still enjoy it.")));
+  }
+  pushOnceNav(nav, TheaterScreen.route());
+  return true;
 }
 
 /// The dismissible "a new version is available" banner, shown once when an
@@ -203,6 +225,7 @@ Future<void> main() async {
     audioHandler.onBuffering = networkQuality.reportBuffering;
     audioHandler.onOfflineMiss = _offlineMissNote;
     audioHandler.onRateLimited = _rateLimitedNote;
+    audioHandler.onAudioNeedsVideo = _audioNeedsVideo;
     // Keep automatic offline backup in step with the listener's setting.
     audioHandler.autoBackup = settings.autoBackupEnabled;
     settings.addListener(() => audioHandler.autoBackup = settings.autoBackupEnabled);

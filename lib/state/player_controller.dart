@@ -495,8 +495,21 @@ class PlayerController extends ChangeNotifier {
 
   /// Leave video mode and hand playback back to audio at [position]. Seek/play
   /// are best-effort — a stale or unresolved source must not block leaving.
-  Future<void> exitVideoMode(Duration position, {required bool play}) async {
+  Future<void> exitVideoMode(Duration position, {required bool play, bool drop = false}) async {
     handler.videoMode = false;
+    // This song reached Theater because its AUDIO couldn't play. There is
+    // nothing to resume into, so leaving moves on instead of restarting a
+    // failing source. [drop] (the video failed too) also marks it unplayable.
+    final t = current;
+    if (drop || (t?.audioUnplayable ?? false)) {
+      if (drop) {
+        handler.skipCurrentUnplayable();
+      } else {
+        await handler.skipToNext();
+      }
+      notifyListeners();
+      return;
+    }
     try {
       // The audio (JioSaavn) can be SHORTER than the video we came from. Seeking
       // to or past its end completes the track and the queue advances — so audio
