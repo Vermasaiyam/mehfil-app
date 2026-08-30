@@ -226,7 +226,8 @@ class HistoryBody extends StatelessWidget {
             line: 'Songs you listen to gather here, by day.',
           );
         }
-        return SelectableSongs(songs: history, groupByDate: true);
+        return SelectableSongs(
+            songs: history, groupByDate: true, onRemoveFromHistory: c.removeFromHistory);
       },
     );
   }
@@ -254,7 +255,14 @@ String _dayLabel(int ms) {
 /// Handles History's date headers when [groupByDate] is on.
 class SelectableSongs extends StatefulWidget {
   const SelectableSongs(
-      {super.key, required this.songs, this.groupByDate = false, this.header});
+      {super.key,
+      required this.songs,
+      this.groupByDate = false,
+      this.header,
+      this.onRemoveFromHistory});
+
+  /// When set (the History view), each row's menu offers "Remove from history".
+  final void Function(String videoId)? onRemoveFromHistory;
   final List<SongEntry> songs;
   final bool groupByDate;
 
@@ -293,6 +301,9 @@ class _SelectableSongsState extends State<SelectableSongs> {
         selected: _sel.contains(s.videoId),
         onSelectToggle: () => _toggle(s.videoId),
         onLongPress: () => _toggle(s.videoId),
+        onRemoveFromHistory: widget.onRemoveFromHistory == null
+            ? null
+            : () => widget.onRemoveFromHistory!(s.videoId),
       );
 
   @override

@@ -1258,6 +1258,12 @@ class PlayerController extends ChangeNotifier {
     if (t != null) await likeResolving(t);
   }
 
+  /// Remove a played song from this device's history.
+  Future<void> removeFromHistory(String videoId) async {
+    await songs.removeFromHistory(videoId);
+    notifyListeners();
+  }
+
   /// Like/unlike any track, resolving a videoId first when it has none (a
   /// recommendation / JioSaavn hit) — likes are keyed by videoId, so without one
   /// the like has nothing to stick to. Used by the recommendation rows' hearts.

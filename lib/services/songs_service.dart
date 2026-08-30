@@ -128,6 +128,26 @@ class SongsService {
     await _write();
   }
 
+  /// Drop a song from history. Keeps its like if it has one (only the play is
+  /// forgotten), otherwise removes the entry entirely. Local to this device.
+  Future<void> removeFromHistory(String videoId) async {
+    await _ensure();
+    final e = _byId[videoId];
+    if (e == null || e.playedAt == null) return;
+    if (e.likedAt != null) {
+      _byId[videoId] = SongEntry(
+        videoId: e.videoId,
+        title: e.title,
+        artist: e.artist,
+        artUrl: e.artUrl,
+        likedAt: e.likedAt, // keep the like; the play is dropped
+      );
+    } else {
+      _byId.remove(videoId);
+    }
+    await _write();
+  }
+
   /// Newest-first history (songs actually played).
   Future<List<SongEntry>> history() async {
     await _ensure();

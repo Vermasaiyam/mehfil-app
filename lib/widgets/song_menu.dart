@@ -20,12 +20,21 @@ import '../theme.dart';
 /// Self-contained: it reads the controller itself and figures out which lists
 /// the song is in, so a caller only hands it the track.
 class SongMenu extends StatelessWidget {
-  const SongMenu({super.key, required this.track, this.onQueue, this.color, this.size = 20});
+  const SongMenu(
+      {super.key,
+      required this.track,
+      this.onQueue,
+      this.onRemoveFromHistory,
+      this.color,
+      this.size = 20});
   final Track track;
 
   /// Optional override for "Add to queue" (e.g. to show a custom toast). When
   /// null the menu queues the track itself.
   final VoidCallback? onQueue;
+
+  /// When set (a history row), the menu offers "Remove from history".
+  final VoidCallback? onRemoveFromHistory;
 
   final Color? color;
   final double size;
@@ -36,13 +45,15 @@ class SongMenu extends StatelessWidget {
       tooltip: 'More',
       visualDensity: VisualDensity.compact,
       icon: Icon(Icons.more_vert_rounded, color: color ?? Cream.c400, size: size),
-      onPressed: () => open(context, track, onQueue: onQueue),
+      onPressed: () =>
+          open(context, track, onQueue: onQueue, onRemoveFromHistory: onRemoveFromHistory),
     );
   }
 
   /// Open the full song menu from ANY custom trigger (a compact overlay button on
   /// a carousel card, a long-press, etc.) — not only the built-in "…" button.
-  static void open(BuildContext context, Track track, {VoidCallback? onQueue}) {
+  static void open(BuildContext context, Track track,
+      {VoidCallback? onQueue, VoidCallback? onRemoveFromHistory}) {
     final c = context.read<PlayerController>();
     final messenger = ScaffoldMessenger.of(context);
     final liked = c.isSongLiked(track.videoId);
@@ -177,6 +188,12 @@ class SongMenu extends StatelessWidget {
                         _menuRow(sheetCtx, Icons.remove_circle_outline_rounded, 'Remove from ${l.label}', () {
                           c.removeFromOwnList(l.id, track);
                           messenger.showSnackBar(SnackBar(content: Text('Removed from ${l.label}')));
+                        }),
+                      // Only on a history row (the caller passes the callback).
+                      if (onRemoveFromHistory != null)
+                        _menuRow(sheetCtx, Icons.history_toggle_off_rounded, 'Remove from history', () {
+                          onRemoveFromHistory();
+                          messenger.showSnackBar(const SnackBar(content: Text('Removed from history')));
                         }),
                     ],
                   ),

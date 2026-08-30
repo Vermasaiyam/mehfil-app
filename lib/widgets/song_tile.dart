@@ -19,9 +19,13 @@ class SongTile extends StatelessWidget {
     this.selected = false,
     this.onSelectToggle,
     this.onLongPress,
+    this.onRemoveFromHistory,
   });
 
   final SongEntry song;
+
+  /// When set (a history row), the song menu offers "Remove from history".
+  final VoidCallback? onRemoveFromHistory;
 
   /// A multi-select is in progress: tap toggles selection, and a tick shows.
   final bool selecting;
@@ -96,7 +100,7 @@ class SongTile extends StatelessWidget {
               ),
               // The full song menu — queue, playlists, offline, download, remove —
               // the same one every other song surface shows.
-              SongMenu(track: song.toTrack()),
+              SongMenu(track: song.toTrack(), onRemoveFromHistory: onRemoveFromHistory),
             ],
           ],
         ),
