@@ -305,8 +305,16 @@ class _SeekState extends State<_Seek> {
   @override
   void initState() {
     super.initState();
-    _pos = audioHandler.player.position;
-    _dur = audioHandler.player.duration;
+    // A fresh player opened WHILE a track is switching (e.g. tapping a global
+    // search result from home pushes this screen mid-load) must not seed the bar
+    // from the raw player — it still reports the OUTGOING source's position, and
+    // if the media item already flipped, the id-change listener below never sees
+    // the change, so the old song's time and full progress bar would stick under
+    // the new title. Mid-load, seed zero + the new track's known length instead.
+    final loading = context.read<PlayerController>().buffering;
+    _pos = loading ? Duration.zero : audioHandler.player.position;
+    _dur = audioHandler.mediaItem.value?.duration ??
+        (loading ? null : audioHandler.player.duration);
     _itemId = audioHandler.mediaItem.value?.id;
     // Reset the bar the INSTANT the track changes. The position/duration streams
     // below still report the previous source until the new one finishes loading
