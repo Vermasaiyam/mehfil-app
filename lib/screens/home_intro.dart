@@ -405,42 +405,36 @@ class _OnRepeatState extends State<_OnRepeat> {
                     const Icon(Icons.expand_more_rounded, color: Colors.white70),
                   ],
                 ),
+                // Rows go straight into the ExpansionTile — NO inner scroll
+                // view. A nested SingleChildScrollView trapped the drag at its
+                // top/bottom edge instead of handing it to the home page; as
+                // plain children the whole thing is one scroll, so reaching the
+                // last song (or the top) flows on into the parent.
                 children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 264),
-                    child: SingleChildScrollView(
-                      physics: const ClampingScrollPhysics(),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (var i = 0; i < recs.length; i++)
-                            Builder(builder: (context) {
-                              final r = recs[i];
-                              final t = Track(
-                                  videoId: r.videoId,
-                                  title: r.title ?? 'Unknown',
-                                  artist: r.artist,
-                                  artUrl: r.art);
-                              return PlaylistSongRow(
-                                track: t,
-                                index: i,
-                                // Song-level, like Liked — the current song is
-                                // marked wherever it appears, not only when this
-                                // list is the one playing. Null-guarded so an
-                                // unresolved id can't light every row.
-                                active: curId != null && r.videoId == curId,
-                                onPlay: () => c.playRecommendedAt(i),
-                                onQueue: () {
-                                  c.addTrackToQueue(t);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Added to the queue')));
-                                },
-                              );
-                            }),
-                        ],
-                      ),
-                    ),
-                  ),
+                  for (var i = 0; i < recs.length; i++)
+                    Builder(builder: (context) {
+                      final r = recs[i];
+                      final t = Track(
+                          videoId: r.videoId,
+                          title: r.title ?? 'Unknown',
+                          artist: r.artist,
+                          artUrl: r.art);
+                      return PlaylistSongRow(
+                        track: t,
+                        index: i,
+                        // Song-level, like Liked — the current song is marked
+                        // wherever it appears, not only when this list is the
+                        // one playing. Null-guarded so an unresolved id can't
+                        // light every row.
+                        active: curId != null && r.videoId == curId,
+                        onPlay: () => c.playRecommendedAt(i),
+                        onQueue: () {
+                          c.addTrackToQueue(t);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Added to the queue')));
+                        },
+                      );
+                    }),
                 ],
               ),
             ),
