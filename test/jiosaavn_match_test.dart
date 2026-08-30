@@ -201,4 +201,28 @@ void main() {
           'Haseena');
     });
   });
+
+  group('strictLength (a track opened by exact video id)', () {
+    // A curated YouTube track: we hold the exact video, so a different-LENGTH
+    // recording of the same title must NOT play as audio over it. The film-cut
+    // forgiveness (album names the film) is for imports with no video to fall
+    // back to; here it is disabled so audio always matches the video.
+    test('a film-cut of a different length is refused when strict', () {
+      // Video is the 186s film cut; JioSaavn holds the 373s album cut of the
+      // same film. Default forgives it (namesTheFilm), strict refuses → video.
+      final results = [song('Bulleya', 'Amit Mishra', 373, 'Sultan')];
+      const ctx = 'Bulleya | Full Song | Sultan';
+      // Default: forgiven and played.
+      expect(saavn.pickBest(results, 'Bulleya', null, 186, ctx)?['title'], 'Bulleya');
+      // Strict: refused, so the exact video plays instead.
+      expect(saavn.pickBest(results, 'Bulleya', null, 186, ctx, false, true), isNull);
+    });
+
+    test('an exact-length match still plays when strict', () {
+      final results = [song('Bulleya', 'Amit Mishra', 188, 'Sultan')];
+      expect(
+          saavn.pickBest(results, 'Bulleya', null, 186, 'Bulleya | Sultan', false, true)?['title'],
+          'Bulleya');
+    });
+  });
 }

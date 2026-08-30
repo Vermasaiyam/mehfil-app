@@ -640,6 +640,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         artist: track.artistIsUploader ? null : track.artist,
         seconds: track.seconds,
         requireArtist: _requireArtist(track),
+        // We hold the exact video whenever there's a videoId, so refuse a
+        // length-mismatched JioSaavn match instead of playing a different-length
+        // recording over the real song — audio then always matches the video.
+        strictLength: track.videoId != null,
       );
       if (js != null) return;
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
@@ -656,6 +660,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         artist: track.artistIsUploader ? null : track.artist,
         seconds: track.seconds,
         requireArtist: _requireArtist(track),
+        // We hold the exact video whenever there's a videoId, so refuse a
+        // length-mismatched JioSaavn match instead of playing a different-length
+        // recording over the real song — audio then always matches the video.
+        strictLength: track.videoId != null,
       );
 
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
@@ -678,6 +686,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         artist: track.artistIsUploader ? null : track.artist,
         seconds: track.seconds,
         requireArtist: _requireArtist(track),
+        // We hold the exact video whenever there's a videoId, so refuse a
+        // length-mismatched JioSaavn match instead of playing a different-length
+        // recording over the real song — audio then always matches the video.
+        strictLength: track.videoId != null,
       );
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
