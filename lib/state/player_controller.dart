@@ -416,7 +416,11 @@ class PlayerController extends ChangeNotifier {
 
       final playlistId = _playlistId(text);
       if (playlistId != null) {
-        final list = await _resolver.playlistTracks(playlistId);
+        var list = await _resolver.playlistTracks(playlistId);
+        // Same backend page-scrape fallback the radio branch uses — an album
+        // (OLAK5…) or any list on-device youtube_explode can't enumerate still
+        // opens instead of failing with "may be private".
+        if (list.isEmpty) list = await _api.ytlist(playlistId);
         if (list.isEmpty) {
           return (tracks: <Track>[], title: '', error: 'That playlist could not be opened. It may be private.');
         }
@@ -1924,12 +1928,38 @@ class PlayerController extends ChangeNotifier {
   static final _importHostRe = RegExp(
     // `(^|\.)music\.apple\.com` already covers geo./embed./beta. subdomains;
     // `itunes\.apple\.com` is Apple's separate legacy host (same import path).
-    r'(^|\.)(spotify\.com|music\.apple\.com|itunes\.apple\.com|jiosaavn\.com|gaana\.com|deezer\.com)',
+    // Anchored ($) and matched against the URL HOST, not the whole string, so a
+    // search like "best of gaana.com songs" isn't force-routed to /api/import.
+    r'(^|\.)(spotify\.com|music\.apple\.com|itunes\.apple\.com|jiosaavn\.com|gaana\.com|deezer\.com)$',
     caseSensitive: false,
   );
 
-  bool _isImportLink(String s) =>
-      s.startsWith('spotify:') || _importHostRe.hasMatch(s);
+  static final _ytHostRe = RegExp(
+    r'(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$',
+    caseSensitive: false,
+  );
+
+  /// Lists that have no fixed, public track list, so we never try to open them:
+  /// Watch Later, Liked (LL), uploads (UL), Liked Music (LM).
+  static const _closedLists = {'WL', 'LL', 'UL', 'LM'};
+
+  /// The host of a pasted URL (www-stripped), or null if [s] isn't a URL. Lets
+  /// host checks run against the HOST rather than anywhere in the string — so a
+  /// stray "spotify.com" in a search phrase, or a non-YouTube `/embed/` id,
+  /// isn't mistaken for a link. Bare (scheme-less) hosts are parsed too.
+  static String? _hostOf(String s) {
+    final t = s.trim();
+    var uri = Uri.tryParse(t);
+    if (uri != null && uri.host.isEmpty) uri = Uri.tryParse('https://$t');
+    final h = uri?.host ?? '';
+    return h.isEmpty ? null : h.replaceFirst(RegExp(r'^www\.'), '');
+  }
+
+  bool _isImportLink(String s) {
+    if (s.startsWith('spotify:')) return true;
+    final host = _hostOf(s);
+    return host != null && _importHostRe.hasMatch(host);
+  }
 
   String _titleFromInput(String s) {
     if (s.contains('spotify')) return 'Spotify playlist';
@@ -1963,11 +1993,11 @@ class PlayerController extends ChangeNotifier {
     // Prefer the playlist whenever list= is present — even on a watch?v=…&list=…
     // URL, which is exactly what the YouTube app hands you when you "share" a
     // playlist. (The website's loadList does the same: list first, video only if
-    // there is no list.) RD… mixes and the private WL/LL lists don't count.
+    // there is no list.) RD… mixes and the closed WL/LL/UL/LM lists don't count.
     final raw = _listRe.firstMatch(s)?.group(1);
     if (raw == null) return null;
     final id = _stripVL(raw);
-    if (!id.startsWith('RD') && id != 'WL' && id != 'LL') return id;
+    if (!id.startsWith('RD') && !_closedLists.contains(id)) return id;
     return null;
   }
 
@@ -1981,7 +2011,7 @@ class PlayerController extends ChangeNotifier {
     final raw = _listRe.firstMatch(s)?.group(1);
     if (raw == null) return null;
     final id = _stripVL(raw);
-    if (id == 'WL' || id == 'LL') return null;
+    if (_closedLists.contains(id)) return null;
     return id;
   }
 
@@ -2014,7 +2044,12 @@ class PlayerController extends ChangeNotifier {
   }
 
   String? _videoId(String s) {
-    if (_idRe.hasMatch(s)) return s;
+    if (_idRe.hasMatch(s)) return s; // a bare 11-char id (no URL)
+    // A URL-borne id must be on a YouTube host — otherwise a non-YouTube
+    // "/embed/<11 chars>" (e.g. vimeo.com/embed/…) was opened as a YouTube
+    // video id and then failed, instead of being searched for.
+    final host = _hostOf(s);
+    if (host == null || !_ytHostRe.hasMatch(host)) return null;
     for (final re in [_vRe, _shortRe, _pathVidRe]) {
       final m = re.firstMatch(s);
       if (m != null) return m.group(1);
