@@ -571,6 +571,14 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               IconButton(
+                onPressed: c.toggleLikeCurrent,
+                tooltip: c.isCurrentLiked ? 'Unlike' : 'Like',
+                icon: Icon(
+                    c.isCurrentLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                    color: c.isCurrentLiked ? Gold.c400 : Cream.c200,
+                    size: 26),
+              ),
+              IconButton(
                 onPressed: _prev,
                 icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 34),
               ),
