@@ -54,38 +54,58 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     replayTour = _startTour;
     _initShortcuts();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    // Wait for auth to settle before the first-run flow, so a signed-in user
+    // reinstalling isn't wrongly shown the wizard (their taste comes from their
+    // account) and the sign-in nudge never fires at a signed-in listener. A
+    // guest reaches `ready` just as fast (the auth listener fires with null).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // First-run personalization, but only when the home is sparse — a listener
-      // who already has playlists/songs is not interrupted (their taste is just
-      // marked handled so they're never nagged; they can still personalize from
-      // Settings). Shown INSTEAD of the tour this launch, so they don't stack.
-      if (!settings.tasteSeen) {
-        final songs = (await songsService.all()).length;
-        if (!mounted) return;
-        final lists = context.read<PlayerController>().savedLists.where((l) => l.count > 1).length;
-        if (songs < 8 && lists == 0) {
-          await Navigator.of(context).push(OnboardingScreen.route());
-        } else {
-          settings.markTasteSkipped();
-        }
-      }
-      if (!mounted) return;
-      // One-time sign-in nudge for guests, right after personalizing — the
-      // story is "we made your home; sign in to keep it across devices". Shown
-      // INSTEAD of the tour this launch so first-run popups don't stack.
-      if (!settings.loginPromptSeen && authService.user == null) {
-        settings.markLoginPromptSeen();
-        if (await _askToSignIn() && mounted) {
-          await showAuthSheet(context);
-        }
-        return;
-      }
-      if (!settings.tourSeen && mounted) {
-        settings.markTourSeen();
-        _startTour();
+      if (authService.ready) {
+        _startFirstRunFlow();
+      } else {
+        authService.addListener(_onAuthReady);
       }
     });
+  }
+
+  void _onAuthReady() {
+    if (!authService.ready) return;
+    authService.removeListener(_onAuthReady);
+    if (mounted) _startFirstRunFlow();
+  }
+
+  /// First-run: personalize (new guests, sparse home), then nudge sign-in, then
+  /// the guided tour — one at a time so they never stack.
+  Future<void> _startFirstRunFlow() async {
+    if (!mounted) return;
+    final signedIn = authService.user != null;
+    var shownWizard = false;
+    // Taste wizard — only a brand-new GUEST with a sparse home. A signed-in
+    // listener's taste comes from their account; an existing one with content is
+    // not interrupted (marked handled so it never nags; Settings still offers it).
+    if (!settings.tasteSeen && !signedIn) {
+      final songs = (await songsService.all()).length;
+      if (!mounted) return;
+      final lists = context.read<PlayerController>().savedLists.where((l) => l.count > 1).length;
+      if (songs < 8 && lists == 0) {
+        shownWizard = true;
+        await Navigator.of(context).push(OnboardingScreen.route());
+      } else {
+        settings.markTasteSkipped();
+      }
+    }
+    if (!mounted) return;
+    // Sign-in nudge — only right after a new guest saw the wizard, so existing
+    // and signed-in listeners are never nagged.
+    if (shownWizard && !settings.loginPromptSeen && authService.user == null) {
+      settings.markLoginPromptSeen();
+      if (await _askToSignIn() && mounted) await showAuthSheet(context);
+      return;
+    }
+    if (!settings.tourSeen && mounted) {
+      settings.markTourSeen();
+      _startTour();
+    }
   }
 
   /// The one-time first-run nudge. Returns true if the listener chose to sign in.
