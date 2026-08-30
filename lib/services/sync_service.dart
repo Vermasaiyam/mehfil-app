@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track.dart';
@@ -451,11 +453,15 @@ class SyncService {
       if (!force && prefs.getString(_deviceStatsPushedKey(uid)) == print) return false;
 
       await _ensureBaseline(uid, s);
+      final pkg = await PackageInfo.fromPlatform();
       await _devices(uid).doc(await DeviceId.get()).set({
         'dSeconds': dSeconds,
         'dSongs': dSongs,
         if (s.since > 0) 'since': s.since,
         'events': events.map((e) => e.toJson()).toList(),
+        'platform': Platform.operatingSystem,
+        'version': pkg.version,
+        'build': pkg.buildNumber,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       await prefs.setString(_deviceStatsPushedKey(uid), print);
