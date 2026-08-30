@@ -966,11 +966,21 @@ class MiniBar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Previous',
-                    onPressed: controller.prev,
-                    icon: const Icon(Icons.skip_previous_rounded, color: Cream.c200),
+                  // Like the current song, in place of Previous — a one-tap
+                  // like from the mini bar (Consumer so the heart repaints on
+                  // toggle without the whole bar rebuilding).
+                  Consumer<PlayerController>(
+                    builder: (context, c, _) {
+                      final liked = c.isCurrentLiked;
+                      return IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: liked ? 'Unlike' : 'Like',
+                        onPressed: c.toggleLikeCurrent,
+                        icon: Icon(
+                            liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            color: liked ? Gold.c400 : Cream.c200),
+                      );
+                    },
                   ),
                   StreamBuilder<bool>(
                     stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
