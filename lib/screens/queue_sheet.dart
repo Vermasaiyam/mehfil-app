@@ -6,6 +6,7 @@ import '../services/insights.dart' show RecTrack;
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/shimmer.dart';
+import '../widgets/taste_shelf.dart';
 
 /// "Up next" — the whole queue, reorderable, with a box at the top to add a
 /// song or merge another playlist without interrupting what's playing. The
@@ -374,9 +375,21 @@ class _EmptyQueueState extends State<_EmptyQueue> {
       builder: (context, snap) {
         final recs = snap.data ?? const <RecTrack>[];
         if (recs.length < 4) {
-          return Center(
-            child: Text('Load a playlist and every track lands here.',
-                style: TextStyle(color: Cream.c600, fontSize: 13)),
+          // Not enough play history for On Repeat yet — fill the empty queue
+          // with taste/popular recommendations so it's never a dead end. The
+          // shelves hide when they have nothing; the hint stays below.
+          return ListView(
+            controller: widget.scroll,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              const TasteShelf(),
+              const ArtistShelves(),
+              const SizedBox(height: 24),
+              Center(
+                child: Text('Load a playlist and every track lands here.',
+                    style: TextStyle(color: Cream.c600, fontSize: 13)),
+              ),
+            ],
           );
         }
         final c = context.read<PlayerController>();
