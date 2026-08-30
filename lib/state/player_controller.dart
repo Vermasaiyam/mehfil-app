@@ -533,6 +533,16 @@ class PlayerController extends ChangeNotifier {
     return _resolver.muxedUrl(id);
   }
 
+  /// The current track's video-quality variants (best first), for Theater's
+  /// quality menu. Empty when there's no video.
+  Future<List<({String label, String url})>> currentVideoVariants() async {
+    final t = current;
+    if (t == null) return const [];
+    final id = await _resolver.ensureVideoId(t);
+    if (id == null) return const [];
+    return _resolver.muxedVariants(id);
+  }
+
   // ── search your songs ──────────────────────────────────────────────────────
 
   Future<List<IndexedSong>> searchSongs(String query) => songIndex.search(query);

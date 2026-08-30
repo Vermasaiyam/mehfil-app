@@ -37,6 +37,11 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   bool _fullscreen = false;
   bool _exiting = false;
   bool _resumePlaying = true;
+  /// Video-quality variants for the current song (best first) and the label the
+  /// listener picked. The choice is remembered across songs; when a song lacks
+  /// that exact label it falls back to the highest it does have.
+  List<({String label, String url})> _variants = const [];
+  String? _quality;
   /// Whether the floating chrome (title + transport) shows over a fullscreen
   /// video. A tap toggles it — the way every full-screen player, and the
   /// website's own immersive mode, work. A tap must NOT collapse fullscreen;
@@ -116,13 +121,16 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // and initialise (a fast double-Next), the video we build is already stale —
     // the tail below reloads to whatever is current by then.
     final loadingKey = _mediaKey(_c.current);
-    final url = await _c.currentVideoUrl();
+    final variants = await _c.currentVideoVariants();
     if (!mounted) return;
-    if (url == null) {
+    if (variants.isEmpty) {
       await _failIntoAudio();
       return;
     }
-    final v = VideoPlayerController.networkUrl(Uri.parse(url));
+    // Honour the remembered quality if this song has it, else the best on offer.
+    final chosen = variants.firstWhere((x) => x.label == _quality,
+        orElse: () => variants.first);
+    final v = VideoPlayerController.networkUrl(Uri.parse(chosen.url));
     try {
       await v.initialize();
       if (!mounted) {
@@ -143,6 +151,8 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
         _video = v;
         _loading = false;
         _currentId = loadingKey; // this song is now the one on screen
+        _variants = variants;
+        _quality = chosen.label;
       });
       // Advanced again during the load? Reconcile to the current song.
       if (_mediaKey(_c.current) != loadingKey) unawaited(_load(Duration.zero));
@@ -150,6 +160,14 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       await v.dispose();
       if (mounted) await _failIntoAudio();
     }
+  }
+
+  /// Switch the video to another quality, keeping the same spot and play state.
+  Future<void> _setQuality(String label) async {
+    if (label == _quality || _loading) return;
+    _resumePlaying = _video?.value.isPlaying ?? true;
+    _quality = label;
+    await _load(_video?.value.position ?? Duration.zero);
   }
 
   bool _advancing = false;
@@ -324,12 +342,44 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
               style: const TextStyle(color: Cream.c50, fontSize: 15, fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
             ),
           ),
+          _qualityButton(),
           TextButton.icon(
             onPressed: _exit,
             icon: const Icon(Icons.headphones_rounded, size: 16, color: Cream.c200),
             label: const Text('Just listen', style: TextStyle(color: Cream.c200, fontSize: 12)),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Video-quality picker — only when the song offers more than one muxed
+  /// quality (they top out around 720p). The choice is remembered across songs.
+  Widget _qualityButton() {
+    if (_variants.length < 2) return const SizedBox.shrink();
+    return PopupMenuButton<String>(
+      tooltip: 'Video quality',
+      color: AppInk.c800,
+      initialValue: _quality,
+      onSelected: _setQuality,
+      itemBuilder: (_) => [
+        for (final x in _variants)
+          PopupMenuItem(
+            value: x.label,
+            child: Text(x.label,
+                style: TextStyle(
+                    color: x.label == _quality ? Gold.c400 : Cream.c200,
+                    fontSize: 13,
+                    fontWeight: x.label == _quality ? FontWeight.w700 : FontWeight.w400)),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.hd_rounded, size: 16, color: Cream.c200),
+          const SizedBox(width: 3),
+          Text(_quality ?? '', style: const TextStyle(color: Cream.c200, fontSize: 12)),
+        ]),
       ),
     );
   }
@@ -432,6 +482,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
                               color: Cream.c50, fontSize: 15, fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
                         ),
                       ),
+                      _qualityButton(),
                     ],
                   ),
                 ),

@@ -272,6 +272,21 @@ class Resolver {
     return muxed.first.url.toString();
   }
 
+  /// The muxed variants for Theater's quality menu, best first, one per quality
+  /// label (e.g. "720p", "360p"). Empty when none — Theater then falls to audio.
+  Future<List<({String label, String url})>> muxedVariants(String videoId) async {
+    final manifest = await _manifest(videoId);
+    if (manifest == null) return const [];
+    final seen = <String>{};
+    final out = <({String label, String url})>[];
+    for (final s in manifest.muxed.sortByVideoQuality()) {
+      if (seen.add(s.qualityLabel)) {
+        out.add((label: s.qualityLabel, url: s.url.toString()));
+      }
+    }
+    return out;
+  }
+
   /// Best matching video id for a song name. Null when nothing was found.
   Future<String?> searchId(String query) async {
     try {
