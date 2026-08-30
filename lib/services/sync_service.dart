@@ -404,23 +404,31 @@ class SyncService {
   Future<DeviceBaseline> _ensureBaseline(String uid, Stats local) async {
     final db = FirebaseFirestore.instance;
     final ref = db.collection('users').doc(uid);
-    final snap = await ref.get();
-    final b = snap.data()?['baseline'];
-    if (b is Map) return DeviceBaseline.fromJson(Map<String, dynamic>.from(b));
+    // A TRANSACTION, not read-then-set: the "frozen once" guarantee is the whole
+    // point of the baseline, and a plain get()+set let two devices first-pushing
+    // at the same instant both see "no baseline" and both write — the later one
+    // wins and its (smaller) totals become the floor, permanently undercounting
+    // the account. The transaction re-runs on conflict, so the second device
+    // sees the first's baseline and keeps it.
+    return db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final b = snap.data()?['baseline'];
+      if (b is Map) return DeviceBaseline.fromJson(Map<String, dynamic>.from(b));
 
-    final t = snap.data()?['totals'];
-    final totals = t is Map ? Stats.fromJson(Map<String, dynamic>.from(t)) : const Stats();
-    final since = [local.since, totals.since].where((v) => v > 0).fold<int>(
-        1 << 62, (a, v) => v < a ? v : a);
-    final baseline = DeviceBaseline(
-      seconds: local.seconds > totals.seconds ? local.seconds : totals.seconds,
-      songs: local.songs > totals.songs ? local.songs : totals.songs,
-      days: local.days > totals.days ? local.days : totals.days,
-      since: since == 1 << 62 ? 0 : since,
-      migratedAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    await ref.set({'baseline': baseline.toJson()}, SetOptions(merge: true));
-    return baseline;
+      final t = snap.data()?['totals'];
+      final totals = t is Map ? Stats.fromJson(Map<String, dynamic>.from(t)) : const Stats();
+      final since = [local.since, totals.since].where((v) => v > 0).fold<int>(
+          1 << 62, (a, v) => v < a ? v : a);
+      final baseline = DeviceBaseline(
+        seconds: local.seconds > totals.seconds ? local.seconds : totals.seconds,
+        songs: local.songs > totals.songs ? local.songs : totals.songs,
+        days: local.days > totals.days ? local.days : totals.days,
+        since: since == 1 << 62 ? 0 : since,
+        migratedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      tx.set(ref, {'baseline': baseline.toJson()}, SetOptions(merge: true));
+      return baseline;
+    });
   }
 
   String _deviceFingerprint(int dSeconds, int dSongs, List<PlayEvent> events) =>

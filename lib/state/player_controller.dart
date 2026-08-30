@@ -114,7 +114,14 @@ class PlayerController extends ChangeNotifier {
 
   void _scheduleSync() {
     _syncDebounce?.cancel();
-    _syncDebounce = Timer(_syncQuiet, () => unawaited(sync?.pushEverything()));
+    _syncDebounce = Timer(_syncQuiet, () {
+      // Songs (history + liked) ride along too — they were only pushed on
+      // sign-in/out, manual Sync-all, or the daily 3am pass, so a like made and
+      // never re-synced lagged up to a day (or was lost if data was cleared
+      // first). Both are fingerprint-guarded, so an unchanged side is a no-op.
+      unawaited(sync?.pushEverything());
+      unawaited(sync?.pushSongs());
+    });
   }
   /// The last meaningful playback signature (playing|state|index) — used to skip
   /// UI repaints on pure position ticks. See the playbackState listener.
@@ -143,6 +150,12 @@ class PlayerController extends ChangeNotifier {
   Future<void> pushToAccount() async {
     _syncDebounce?.cancel();
     await sync?.pushEverything();
+    // Likes/history and this device's listening (+ play log) also flush on the
+    // way to the background — not just playlists — so a session's likes and
+    // stats reach the account without waiting for the daily sync. Both skip
+    // themselves when nothing changed.
+    await sync?.pushSongs();
+    await sync?.pushDeviceStats();
   }
 
   /// Reload the on-device library + liked cache into the UI — used after a sync
@@ -1143,6 +1156,7 @@ class PlayerController extends ChangeNotifier {
       nowLiked ? _likedIds.add(id) : _likedIds.remove(id);
     }
     notifyListeners();
+    _scheduleSync(); // a like now reaches the account (debounced), not only at 3am
   }
 
   Future<void> toggleLikeCurrent() async {
