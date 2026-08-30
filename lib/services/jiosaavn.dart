@@ -19,6 +19,9 @@ import 'debug_log.dart';
 class JioSaavnService {
   static const _search =
       'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=6&p=1&q=';
+  // Same endpoint, more hits — for the search RESULTS list (not audio matching).
+  static const _searchList =
+      'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=20&p=1&q=';
 
   // JioSaavn encrypts each song's media URL with single DES-ECB under this fixed
   // key (public — the same key every JioSaavn client uses). pointycastle ships
@@ -301,6 +304,84 @@ class JioSaavnService {
   /// live cut closer in length to the video still loses.
   static const _lengthMatch = 4;
   static const _lengthMiss = 5;
+
+  /// Fast catalogue search for the results LIST — one JSON call, no YouTube
+  /// scrape, so results appear quickly (the scrape is what people reported as
+  /// slow). Playable hits only, in JioSaavn's own order; empty on any failure,
+  /// so the caller falls back to YouTube search. Returns display fields only —
+  /// no videoId (that resolves on play, like any JioSaavn-first track).
+  Future<List<({String title, String? artist, String? image, int? seconds})>> search(
+      String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    try {
+      final res = await http
+          .get(Uri.parse('$_searchList${Uri.encodeQueryComponent(q)}'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return const [];
+      return parseSearchResults(jsonDecode(res.body));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Map JioSaavn's search JSON to display rows — playable hits only, titles and
+  /// artists HTML-decoded, cover art bumped to 500×500. Split out so it can be
+  /// tested without a network call.
+  @visibleForTesting
+  List<({String title, String? artist, String? image, int? seconds})> parseSearchResults(
+      dynamic body) {
+    final results = (body is Map ? body['results'] : null) as List?;
+    if (results == null) return const [];
+    final out = <({String title, String? artist, String? image, int? seconds})>[];
+    for (final r in results) {
+      if (r is! Map) continue;
+      final info = r['more_info'];
+      if (info is! Map || info['encrypted_media_url'] == null) continue; // unplayable
+      final title = _unescape((r['title'] ?? '').toString());
+      if (title.isEmpty) continue;
+      out.add((
+        title: title,
+        artist: _artistOf(r),
+        image: _hiRes((r['image'] ?? '').toString()),
+        seconds: int.tryParse('${info['duration'] ?? ''}'),
+      ));
+    }
+    return out;
+  }
+
+  String? _artistOf(Map r) {
+    final info = r['more_info'];
+    final map = info is Map ? info['artistMap'] : null;
+    final primary = map is Map ? map['primary_artists'] : null;
+    if (primary is List && primary.isNotEmpty) {
+      final names = primary
+          .whereType<Map>()
+          .map((a) => _unescape((a['name'] ?? '').toString()))
+          .where((s) => s.isNotEmpty)
+          .toList();
+      if (names.isNotEmpty) return names.take(2).join(', ');
+    }
+    final sub = _unescape((r['subtitle'] ?? '').toString());
+    if (sub.isEmpty) return null;
+    final dash = sub.indexOf(' - ');
+    return dash > 0 ? sub.substring(0, dash) : sub;
+  }
+
+  String? _hiRes(String url) {
+    if (url.isEmpty) return null;
+    return url.replaceAll('50x50', '500x500').replaceAll('150x150', '500x500');
+  }
+
+  /// Minimal HTML-entity decode for JioSaavn's titles ("&amp;", "&#039;", …).
+  static String _unescape(String s) => s
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#039;', "'")
+      .replaceAll('&#39;', "'")
+      .replaceAll('&apos;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>');
 
   /// Choose the result best matching [wantTitle] (+ [artist]); null-safe. Mirrors
   /// the website's scorer (lib/saavnMatch.ts).

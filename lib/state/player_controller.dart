@@ -282,6 +282,14 @@ class PlayerController extends ChangeNotifier {
     return _resolver.searchResults(query);
   }
 
+  /// Fast search over JioSaavn (one JSON call) — far quicker than the YouTube
+  /// scrape, which people reported as slow. The results sheet shows these first
+  /// and falls back to YouTube when JioSaavn has nothing (non-Indian songs).
+  Future<List<Track>> searchJioSaavn(String query) async {
+    if (!online || query.trim().isEmpty) return const [];
+    return handler.jioSaavnSearch(query);
+  }
+
   /// Play a single chosen search result as a one-song queue.
   Future<void> playSearchResult(Track track) async {
     mlog('open', 'playSearchResult "${track.title}" videoId=${track.videoId}');

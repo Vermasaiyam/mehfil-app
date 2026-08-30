@@ -42,8 +42,21 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
   }
 
   Future<void> _run() async {
-    final results = await context.read<PlayerController>().searchYouTube(widget.query);
-    if (mounted) setState(() => _results = results);
+    final c = context.read<PlayerController>();
+    // Kick off BOTH at once. JioSaavn is a single fast JSON call and usually
+    // returns first, so results show quickly (the YouTube scrape was the slow
+    // part people reported). Fall back to YouTube only when JioSaavn has nothing
+    // — starting them together means that fallback adds no extra wait.
+    final saavnF = c.searchJioSaavn(widget.query);
+    final ytF = c.searchYouTube(widget.query);
+    final saavn = await saavnF;
+    if (!mounted) return;
+    if (saavn.isNotEmpty) {
+      setState(() => _results = saavn);
+      return;
+    }
+    final yt = await ytF;
+    if (mounted) setState(() => _results = yt);
   }
 
   void _play(Track t) {
