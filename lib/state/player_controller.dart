@@ -176,6 +176,14 @@ class PlayerController extends ChangeNotifier {
   bool loading = false;
   String? error;
 
+  /// Clear a stale "nothing found" / open error — a plain text search doesn't go
+  /// through open() (which clears it), so it would otherwise linger under the bar.
+  void clearError() {
+    if (error == null) return;
+    error = null;
+    notifyListeners();
+  }
+
   /// What the current queue was opened from, for saving and sharing.
   String? _sourceInput;
   String _listTitle = '';

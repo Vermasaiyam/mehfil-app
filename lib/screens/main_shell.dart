@@ -336,6 +336,7 @@ class _HomeTabState extends State<_HomeTab> {
     FocusScope.of(context).unfocus();
     // A plain search offers a list to pick from; a link opens straight away.
     if (!c.looksLikeLink(text)) {
+      c.clearError(); // drop any stale "nothing found" from a previous open
       showSearchResults(context, text);
       return;
     }
@@ -597,6 +598,7 @@ class _SearchTabState extends State<_SearchTab> {
     FocusScope.of(context).unfocus();
     // A plain search offers a list to pick from; a link opens straight away.
     if (!c.looksLikeLink(text)) {
+      c.clearError(); // drop any stale "nothing found" from a previous open
       showSearchResults(context, text);
       return;
     }
