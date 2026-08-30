@@ -42,19 +42,46 @@ class QueueSheet extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Queue',
-                        style: TextStyle(
-                            color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(
-                      c.tracks.isEmpty
-                          ? 'Nothing queued yet'
-                          : c.current != null
-                              ? 'Now playing · ${c.current!.title}'
-                              : '${c.listTitle} · ${c.tracks.length} songs',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Cream.c400, fontSize: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Queue',
+                                  style: TextStyle(
+                                      color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 2),
+                              Text(
+                                c.tracks.isEmpty
+                                    ? 'Nothing queued yet'
+                                    : c.current != null
+                                        ? 'Now playing · ${c.current!.title}'
+                                        : '${c.listTitle} · ${c.tracks.length} songs',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Cream.c400, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // Play/pause the queue: pause when playing, resume when
+                        // paused, else start from the current song (the 1st if
+                        // nothing is active). Hidden with an empty queue.
+                        if (c.tracks.isNotEmpty) ...[
+                          const SizedBox(width: 12),
+                          GestureDetector(
+                            onTap: c.togglePlayFromQueue,
+                            child: Container(
+                              width: 52,
+                              height: 52,
+                              decoration: const BoxDecoration(color: Gold.c400, shape: BoxShape.circle),
+                              child: Icon(c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                  color: AppInk.c900, size: 30),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 12),
                     const _AddToQueue(),

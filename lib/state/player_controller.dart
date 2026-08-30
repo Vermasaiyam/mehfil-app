@@ -886,6 +886,19 @@ class PlayerController extends ChangeNotifier {
   Future<void> playAt(int index) => handler.playAt(index);
   Future<void> toggle() =>
       handler.player.playing ? handler.pause() : handler.play();
+
+  /// The queue sheet's play/pause: pause when playing; resume when paused
+  /// mid-song; otherwise start from the current song — or the 1st if nothing is
+  /// active yet. Does nothing with an empty queue.
+  Future<void> togglePlayFromQueue() async {
+    if (playing) return toggle();
+    if (tracks.isEmpty) return;
+    if (handler.player.processingState == ProcessingState.ready) {
+      return toggle(); // a loaded, paused song — resume where it left off
+    }
+    final i = currentIndex;
+    return playAt(i < 0 ? 0 : i); // start (or restart) from current / the 1st
+  }
   Future<void> next() => handler.skipToNext();
   Future<void> prev() => handler.skipToPrevious();
 
