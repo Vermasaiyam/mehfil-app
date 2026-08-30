@@ -45,6 +45,11 @@ class Track {
   /// Nothing playable was found for this track; the queue skips it.
   bool missing;
 
+  /// A ready-to-play JioSaavn media URL carried straight from search, so playing
+  /// a picked result skips the second search/resolve round-trip. Runtime only,
+  /// never persisted (the CDN URL can expire) — a restored track re-resolves.
+  String? saavnUrl;
+
   /// The audio couldn't be resolved (JioSaavn miss + YouTube audio refused) but
   /// a videoId is known, so the song still plays in Theater. Set when we route
   /// it to video mode; runtime only, never persisted. Governs whether exiting

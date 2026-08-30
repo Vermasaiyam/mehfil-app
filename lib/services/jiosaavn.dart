@@ -310,8 +310,8 @@ class JioSaavnService {
   /// slow). Playable hits only, in JioSaavn's own order; empty on any failure,
   /// so the caller falls back to YouTube search. Returns display fields only —
   /// no videoId (that resolves on play, like any JioSaavn-first track).
-  Future<List<({String title, String? artist, String? image, int? seconds})>> search(
-      String query) async {
+  Future<List<({String title, String? artist, String? image, int? seconds, String? url})>>
+      search(String query) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
     try {
@@ -329,22 +329,34 @@ class JioSaavnService {
   /// artists HTML-decoded, cover art bumped to 500×500. Split out so it can be
   /// tested without a network call.
   @visibleForTesting
-  List<({String title, String? artist, String? image, int? seconds})> parseSearchResults(
-      dynamic body) {
+  List<({String title, String? artist, String? image, int? seconds, String? url})>
+      parseSearchResults(dynamic body) {
     final results = (body is Map ? body['results'] : null) as List?;
     if (results == null) return const [];
-    final out = <({String title, String? artist, String? image, int? seconds})>[];
+    final out = <({String title, String? artist, String? image, int? seconds, String? url})>[];
     for (final r in results) {
       if (r is! Map) continue;
       final info = r['more_info'];
-      if (info is! Map || info['encrypted_media_url'] == null) continue; // unplayable
+      final enc = info is Map ? info['encrypted_media_url'] : null;
+      if (enc is! String || enc.isEmpty) continue; // unplayable
       final title = _unescape((r['title'] ?? '').toString());
       if (title.isEmpty) continue;
+      // Resolve the media URL now, from the search response itself, so playing
+      // this pick needs no second search — the exact same steps audioUrl uses.
+      String? url;
+      try {
+        url = _decrypt(enc);
+        final has320 = info['320kbps'] == true || info['320kbps'] == 'true';
+        if (has320) url = url.replaceFirst('_96.mp4', '_320.mp4');
+      } catch (_) {
+        url = null; // couldn't decrypt — play falls back to a fresh resolve
+      }
       out.add((
         title: title,
         artist: _artistOf(r),
         image: _hiRes((r['image'] ?? '').toString()),
         seconds: int.tryParse('${info['duration'] ?? ''}'),
+        url: url,
       ));
     }
     return out;

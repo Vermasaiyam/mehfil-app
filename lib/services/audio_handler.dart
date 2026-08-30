@@ -688,7 +688,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final hits = await _jiosaavn.search(query);
     return [
       for (final h in hits)
-        Track(title: h.title, artist: h.artist, artUrl: h.image, seconds: h.seconds),
+        Track(title: h.title, artist: h.artist, artUrl: h.image, seconds: h.seconds)
+          ..saavnUrl = h.url,
     ];
   }
 
@@ -706,6 +707,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
   /// no match, so the caller falls back to YouTube.
   Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {
+    // Fast path: a track picked from JioSaavn search already carries its exact
+    // media URL, so play it straight away — no second search/resolve round-trip
+    // (the delay people felt after searching). A stale URL just falls through to
+    // a fresh resolve below.
+    final hint = track.saavnUrl;
+    if (hint != null) {
+      try {
+        if (token != _loadToken) return true;
+        await _player.setUrl(hint);
+        if (token != _loadToken) return true;
+        if (play && !videoMode) await _player.play();
+        mlog('play', 'jiosaavn hint ${play ? "playing" : "cued"} "${track.title}"');
+        return true;
+      } catch (e) {
+        track.saavnUrl = null; // don't retry a URL that just failed
+        mlog('play', 'jiosaavn hint failed "${track.title}" — re-resolving: ${e.toString().split("\n").first}');
+      }
+    }
     try {
       // NOT track.artist when that is the uploader's channel: JioSaavn is
       // searched for "<title> <artist>", so "Kesariya T-Series" finds nothing,

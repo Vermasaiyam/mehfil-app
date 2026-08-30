@@ -35,6 +35,9 @@ void main() {
     expect(out.first.artist, 'Arijit Singh');
     expect(out.first.seconds, 268);
     expect(out.first.image, contains('500x500'));
+    // 'enc' isn't valid encrypted data, so the URL stays null and play falls
+    // back to a fresh resolve — the row is still returned.
+    expect(out.first.url, isNull);
   });
 
   test('empty on a malformed body', () {
