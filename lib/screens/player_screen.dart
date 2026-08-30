@@ -271,14 +271,15 @@ class _TitleBlock extends StatelessWidget {
         const SizedBox(width: 12),
         IconButton(
           tooltip: controller.isCurrentLiked ? 'Remove from liked' : 'Add to liked',
-          onPressed: controller.canLike ? controller.toggleLikeCurrent : null,
+          // Always tappable — toggleLikeCurrent resolves a videoId first for a
+          // track that plays without one (a recommendation / JioSaavn hit), so
+          // the like sticks instead of the button being greyed out.
+          onPressed: controller.toggleLikeCurrent,
           icon: Icon(
             controller.isCurrentLiked
                 ? Icons.favorite_rounded
                 : Icons.favorite_border_rounded,
-            color: controller.isCurrentLiked
-                ? Gold.c400
-                : (controller.canLike ? Cream.c200 : Cream.c600),
+            color: controller.isCurrentLiked ? Gold.c400 : Cream.c200,
             size: 26,
           ),
         ),

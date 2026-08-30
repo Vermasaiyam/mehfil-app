@@ -1159,6 +1159,7 @@ class PlayerController extends ChangeNotifier {
   final Set<String> _likedIds = {};
   String? _lastHistoryId;
   int _lastPrewarmIndex = -1;
+  Track? _resolvingId; // the null-videoId track we're resolving an id for
 
   Future<void> _loadLikedCache() async {
     final liked = await songs.liked();
@@ -1186,10 +1187,19 @@ class PlayerController extends ChangeNotifier {
       unawaited(handler.prewarm(tracks[ci + 1]));
     }
 
-    // History + Mixes are keyed by videoId (the sync/dedup key), so a track
-    // that hasn't resolved one yet is recorded when it does, not here.
+    // History + Mixes are keyed by videoId (the sync/dedup key). A recommendation
+    // / JioSaavn track plays with no videoId, so it can't be recorded or liked —
+    // resolve one in the background (once per track); the next tick then records
+    // it via the path below, exactly as an imported track that resolves does.
     final id = t.videoId;
-    if (id == null || id == _lastHistoryId) return;
+    if (id == null) {
+      if (online && !identical(t, _resolvingId)) {
+        _resolvingId = t;
+        unawaited(_resolveVideoId(t));
+      }
+      return;
+    }
+    if (id == _lastHistoryId) return;
     _lastHistoryId = id;
     unawaited(songs.record(t));
     // A song played on its OWN collects into "Mixes" (web parity) — a search
@@ -1224,7 +1234,28 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> toggleLikeCurrent() async {
     final t = current;
-    if (t != null) await toggleLike(t);
+    if (t == null) return;
+    // Like is keyed by videoId — resolve one first for a track that plays without
+    // it (a recommendation / JioSaavn hit), so an immediate like actually sticks.
+    if (t.videoId == null && online) {
+      try {
+        await _resolver.ensureVideoId(t);
+      } catch (_) {}
+    }
+    if (t.videoId == null) return; // couldn't resolve — nothing to key the like on
+    await toggleLike(t);
+  }
+
+  /// Resolve a playing track's videoId in the background so history + likes (both
+  /// videoId-keyed) can hold it. Repaints so the like button reflects it.
+  Future<void> _resolveVideoId(Track t) async {
+    try {
+      await _resolver.ensureVideoId(t);
+      if (t.videoId != null) {
+        notifyListeners();
+        handler.refreshMediaState();
+      }
+    } catch (_) {/* stays unrecorded until it resolves */}
   }
 
   /// Play a liked / history song straight off — jump to it if it's already in
