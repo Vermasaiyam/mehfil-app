@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
 import '../models/track.dart';
@@ -609,7 +610,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         _directStreamOk = false;
       }
 
-      // 4. Download the bytes with youtube_explode (its Dart HTTP works where
+      // 4. Progressive stream through Dart HTTP — plays as bytes arrive, so it
+      //    starts almost at once instead of waiting for a whole file that
+      //    googlevideo serves at ~playback speed (the "audio takes minutes while
+      //    video is instant" report). Falls through to a full download if it
+      //    can't start.
+      if (await _playViaProgressive(videoId, track, token)) return;
+      if (token != _loadToken) return;
+
+      // 5. Download the bytes with youtube_explode (its Dart HTTP works where
       //    the player's doesn't) and play the local file. Slower to start, but
       //    it actually plays — and caches the song for instant replay next time.
       if (await _playViaDownload(videoId, track, token)) return;
@@ -808,6 +817,29 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       return true;
     } catch (e) {
       mlog('play', 'download-and-play error id=$videoId: ${e.toString().split("\n").first}');
+      return false;
+    }
+  }
+
+  /// Stream the audio PROGRESSIVELY through Dart HTTP — the stack that reaches
+  /// googlevideo on devices where the player's own (ExoPlayer) HTTP is refused,
+  /// which otherwise forces a full download before playback. That download is
+  /// served at roughly playback speed, so it took as long as the song ("audio
+  /// takes minutes while video is instant"). Streaming plays as bytes arrive.
+  /// Returns false on any failure so the caller falls back to download-and-play.
+  Future<bool> _playViaProgressive(String videoId, Track track, int token,
+      {bool play = true}) async {
+    try {
+      final src = await _resolver.bestAudioSource(videoId);
+      if (src == null || token != _loadToken) return false;
+      await _player.setAudioSource(
+          _ProgressiveAudioSource(src.url, src.headers, src.total, src.mime));
+      if (token != _loadToken) return true;
+      if (play && !videoMode) await _player.play();
+      mlog('play', 'progressive ${play ? "playing" : "cued"} "${track.title}"');
+      return true;
+    } catch (e) {
+      mlog('play', 'progressive failed "${track.title}": ${e.toString().split("\n").first}');
       return false;
     }
   }
@@ -1350,4 +1382,58 @@ List<Track> reconcileUnshuffled(List<Track> original, List<Track> current) {
     for (final t in original) if (has(current, t)) t,
     for (final t in current) if (!has(original, t)) t,
   ];
+}
+
+/// A just_audio source that streams a googlevideo audio URL through Dart HTTP,
+/// so playback starts as bytes arrive instead of after a full download (which
+/// googlevideo serves at ~playback speed, so it took as long as the song).
+/// Ranged via the `&range=` query param — googlevideo's own mechanism; the
+/// Range header is not reliably honoured. The client is closed when the range's
+/// stream ends.
+class _ProgressiveAudioSource extends StreamAudioSource {
+  _ProgressiveAudioSource(this.url, this.headers, this.total, this.mime);
+  final String url;
+  final Map<String, String> headers;
+  final int total;
+  final String mime;
+
+  @override
+  Future<StreamAudioResponse> request([int? start, int? end]) async {
+    start ??= 0;
+    end ??= total;
+    final client = http.Client();
+    final ranged = '$url&range=$start-${end - 1}';
+    final res = await client
+        .send(http.Request('GET', Uri.parse(ranged))..headers.addAll(headers));
+    // Forward the bytes through a controller so the client is closed whether the
+    // range finishes normally OR just_audio cancels it (a seek mid-stream).
+    final controller = StreamController<List<int>>();
+    StreamSubscription<List<int>>? sub;
+    void cleanup() {
+      sub?.cancel();
+      client.close();
+    }
+
+    sub = res.stream.listen(
+      controller.add,
+      onError: (Object e, StackTrace s) {
+        controller.addError(e, s);
+        controller.close();
+        cleanup();
+      },
+      onDone: () {
+        controller.close();
+        cleanup();
+      },
+      cancelOnError: true,
+    );
+    controller.onCancel = cleanup;
+    return StreamAudioResponse(
+      sourceLength: total,
+      contentLength: end - start,
+      offset: start,
+      stream: controller.stream,
+      contentType: res.headers['content-type'] ?? mime,
+    );
+  }
 }

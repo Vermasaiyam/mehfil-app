@@ -405,6 +405,26 @@ class Resolver {
     return (mp4.isEmpty ? audio.toList() : mp4).sortByBitrate().last;
   }
 
+  /// The best audio stream's URL + size, for PROGRESSIVE playback (streaming it
+  /// via Dart HTTP through a StreamAudioSource, so play starts as bytes arrive
+  /// instead of after the whole file). Headers match [playbackHeaders]. Null if
+  /// no manifest / no audio. Bounded so a bad network can't hang.
+  Future<({String url, Map<String, String> headers, int total, String mime})?>
+      bestAudioSource(String videoId) async {
+    final manifest =
+        await _manifest(videoId).timeout(const Duration(seconds: 20), onTimeout: () => null);
+    if (manifest == null) return null;
+    final info = _bestAudio(manifest);
+    if (info == null || info.size.totalBytes <= 0) return null;
+    final mime = info.container == StreamContainer.webM ? 'audio/webm' : 'audio/mp4';
+    return (
+      url: info.url.toString(),
+      headers: playbackHeaders,
+      total: info.size.totalBytes,
+      mime: mime,
+    );
+  }
+
   /// Download a song's audio (.m4a) or muxed video (.mp4) to [file]. Uses
   /// youtube_explode's own downloader (handles ranges/throttling). [onProgress]
   /// reports 0..1 when the total size is known. Returns false on any failure.
