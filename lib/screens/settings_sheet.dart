@@ -5,6 +5,7 @@ import '../main.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'onboarding_screen.dart';
 
 /// The listener's own controls — currently text size, matching the website's
 /// Normal / Large / Larger. Kept behind a sheet so the main screen stays quiet.
@@ -35,6 +36,35 @@ class SettingsSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          Text('Your music',
+              style: TextStyle(
+                  color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+              set.hasTaste
+                  ? 'Personalized from the genres and artists you picked.'
+                  : 'Tell us what you like for a home made for you.',
+              style: TextStyle(color: Cream.c400, fontSize: 13)),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                final nav = Navigator.of(context);
+                nav.pop(); // close this sheet first so the wizard is on top
+                nav.push(OnboardingScreen.route());
+              },
+              icon: const Icon(Icons.tune_rounded, size: 18, color: Gold.c400),
+              label: Text(set.hasTaste ? 'Update your taste' : 'Personalize your music',
+                  style: const TextStyle(color: Cream.c50, fontSize: 14)),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
           Text('Text size',
               style: TextStyle(
                   color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
