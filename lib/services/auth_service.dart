@@ -43,6 +43,7 @@ class AuthService extends ChangeNotifier {
     FirebaseAuth.instance.authStateChanges().listen((u) {
       _user = u == null ? null : _toAccount(u);
       ready = true;
+      FirebaseService.setSignedIn(u != null); // segment guests vs signed-in
       notifyListeners();
 
       final newUid = u?.uid;

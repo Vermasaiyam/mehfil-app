@@ -39,4 +39,14 @@ class FirebaseService {
       _analytics?.logEvent(name: name, parameters: params);
     } catch (_) {/* analytics must never break playback */}
   }
+
+  /// Tag every event this device sends with whether it has an account, so
+  /// Analytics can tell guest listeners from signed-in ones. Set on each
+  /// auth-state change.
+  static void setSignedIn(bool signedIn) {
+    if (!_enabled) return;
+    try {
+      _analytics?.setUserProperty(name: 'signed_in', value: signedIn ? 'yes' : 'no');
+    } catch (_) {/* analytics must never break playback */}
+  }
 }
