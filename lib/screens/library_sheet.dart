@@ -6,6 +6,7 @@ import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/connectors.dart';
+import '../widgets/taste_shelf.dart';
 import '../widgets/song_search.dart';
 import 'home_intro.dart' show PlaylistCard;
 import 'playlist_share_sheet.dart';
@@ -152,6 +153,10 @@ class LibraryBody extends StatelessWidget {
                 ],
               ),
             ),
+        // Recommendations fill the library too — so it's never a dead end, even
+        // with no playlists yet. Each shelf hides itself when it has nothing.
+        const TasteShelf(),
+        const ArtistShelves(),
       ],
     );
   }

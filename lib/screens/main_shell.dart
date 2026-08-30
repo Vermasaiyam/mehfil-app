@@ -17,6 +17,7 @@ import '../theme.dart';
 import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
+import '../widgets/taste_shelf.dart';
 import '../services/network_quality.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/offline_dialog.dart';
@@ -650,6 +651,10 @@ class _SearchTabState extends State<_SearchTab> {
                 const SongCarousel(title: 'Songs you love', liked: true),
                 const SizedBox(height: 22),
                 const RecentlyPlayedList(),
+                // Recommendations fill the search page too — personalized from
+                // taste, then what you've been playing.
+                const TasteShelf(),
+                const ArtistShelves(),
               ],
             ),
           ),
