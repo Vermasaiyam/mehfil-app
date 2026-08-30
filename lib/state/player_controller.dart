@@ -952,6 +952,24 @@ class PlayerController extends ChangeNotifier {
   /// card), keeping the whole mix as the queue so it plays on from there.
   Future<void> playRecommendedAt(int index) => playRecommended(startIndex: index);
 
+  /// The artists this device has played most (distinct songs per artist, in the
+  /// listener's history), for a "Because you listened to {artist}" shelf. Only
+  /// artists with at least [minSongs] played count, so a one-off doesn't show.
+  Future<List<String>> topArtists({int limit = 2, int minSongs = 2}) async {
+    final entries = await songs.history();
+    final tally = <String, int>{};
+    final order = <String>[]; // first-seen order (history is recency-first)
+    for (final e in entries) {
+      final a = e.artist?.trim();
+      if (a == null || a.isEmpty) continue;
+      if (!tally.containsKey(a)) order.add(a);
+      tally[a] = (tally[a] ?? 0) + 1;
+    }
+    final picks = order.where((a) => (tally[a] ?? 0) >= minSongs).toList()
+      ..sort((a, b) => (tally[b] ?? 0).compareTo(tally[a] ?? 0));
+    return picks.take(limit).toList();
+  }
+
   /// Play an arbitrary list of tracks as a queue from [startIndex] (a home
   /// "Made for you" / "Popular" shelf). Not saved as a list — rebuilt each time.
   Future<void> playTracks(List<Track> tracks, {int startIndex = 0, String? title}) async {

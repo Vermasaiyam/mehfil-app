@@ -59,6 +59,9 @@ class HomeIntro extends StatelessWidget {
           // Personalized "Made for you" (from onboarding taste) or "Popular
           // right now" (skipped/no taste) — so a fresh home is never empty.
           const TasteShelf(),
+          // "Because you listened to {artist}" — implicit taste from what gets
+          // played. Renders nothing until there's enough history.
+          const ArtistShelves(),
           // "On Repeat" — your most-played, as a one-tap mix. Hides itself when
           // there is too little listening to build one.
           const _OnRepeat(),

@@ -40,24 +40,6 @@ class _TasteShelfState extends State<TasteShelf> {
     return kPopularSeeds.take(3).toList();
   }
 
-  Future<List<Track>> _load(List<String> seeds) async {
-    final c = context.read<PlayerController>();
-    // A few searches in parallel, a handful of songs each, de-duplicated.
-    final lists = await Future.wait(seeds.map((q) => c.searchJioSaavn(q)));
-    final seen = <String>{};
-    final out = <Track>[];
-    // Round-robin across seeds so the shelf isn't all one artist up front.
-    for (var i = 0; i < 4; i++) {
-      for (final list in lists) {
-        if (i >= list.length) continue;
-        final t = list[i];
-        final key = '${t.title}|${t.artist}'.toLowerCase();
-        if (seen.add(key)) out.add(t);
-      }
-    }
-    return out.take(18).toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsService>();
@@ -65,15 +47,89 @@ class _TasteShelfState extends State<TasteShelf> {
     final sig = '${s.hasTaste}:${seeds.join(",")}';
     if (sig != _sig) {
       _sig = sig;
-      _future = _load(seeds);
+      _future = searchSeeds(context, seeds);
     }
-    final title = s.hasTaste ? 'Made for you' : 'Popular right now';
-
-    return FutureBuilder<List<Track>>(
+    return TrackCarousel(
+      title: s.hasTaste ? 'Made for you' : 'Popular right now',
       future: _future,
+    );
+  }
+}
+
+/// "Because you listened to {artist}" rows for this device's most-played
+/// artists — implicit taste from what actually gets played, alongside the
+/// explicit onboarding picks. Renders nothing until there's enough history.
+class ArtistShelves extends StatefulWidget {
+  const ArtistShelves({super.key});
+
+  @override
+  State<ArtistShelves> createState() => _ArtistShelvesState();
+}
+
+class _ArtistShelvesState extends State<ArtistShelves> {
+  // Futures built ONCE when the artists load — never in build(), or a FutureBuilder
+  // would restart the search on every rebuild (every scroll tick).
+  List<({String artist, Future<List<Track>> future})> _shelves = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final artists = await context.read<PlayerController>().topArtists();
+    if (!mounted) return;
+    setState(() => _shelves = [
+          for (final a in artists) (artist: a, future: searchSeeds(context, [a])),
+        ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_shelves.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final s in _shelves)
+          TrackCarousel(title: 'Because you listened to ${s.artist}', future: s.future),
+      ],
+    );
+  }
+}
+
+/// A handful of JioSaavn searches for [seeds], merged round-robin and
+/// de-duplicated into one list of playable tracks.
+Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) async {
+  final c = context.read<PlayerController>();
+  final lists = await Future.wait(seeds.map((q) => c.searchJioSaavn(q)));
+  final seen = <String>{};
+  final out = <Track>[];
+  for (var i = 0; i < 4; i++) {
+    for (final list in lists) {
+      if (i >= list.length) continue;
+      final t = list[i];
+      final key = '${t.title}|${t.artist}'.toLowerCase();
+      if (seen.add(key)) out.add(t);
+    }
+  }
+  return out.take(18).toList();
+}
+
+/// A titled horizontal row of song cards from a future; hides itself while
+/// loading or when the future is empty. Tapping a card plays the row as a queue.
+class TrackCarousel extends StatelessWidget {
+  const TrackCarousel({super.key, required this.title, required this.future});
+  final String title;
+  final Future<List<Track>>? future;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Track>>(
+      future: future,
       builder: (context, snap) {
         final tracks = snap.data ?? const <Track>[];
-        if (tracks.isEmpty) return const SizedBox.shrink(); // loading or empty
+        if (tracks.isEmpty) return const SizedBox.shrink();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
