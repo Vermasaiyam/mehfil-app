@@ -520,6 +520,20 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
     // ── Online ──
     _setMediaItem(track, buffering: false);
+    // Already known this session to be video-only (its audio failed before) and
+    // we still hold its videoId — go straight to Theater instead of grinding
+    // through the same failing audio attempts again. This is what makes a
+    // recurring video-only song open the video INSTANTLY, so it never feels like
+    // a network stall. Background (onAudioNeedsVideo returns false) still resolves
+    // audio normally so a locked phone isn't yanked into video.
+    if (track.audioUnplayable && track.videoId != null && onAudioNeedsVideo != null && !videoMode) {
+      if (token == _loadToken) _loading = false; // returning before the try/finally
+      if (onAudioNeedsVideo!(track)) {
+        mlog('play', 'known video-only "${track.title}" → straight to video');
+        return;
+      }
+      track.audioUnplayable = false; // declined (background) — resolve as usual
+    }
     // _loading tells the event-stream listener not to skip this track while
     // we're still resolving it — a source's async "Source error" (or a stale one
     // from a prior attempt) must not skip the song out from under the fallbacks.
