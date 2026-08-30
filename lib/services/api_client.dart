@@ -124,7 +124,8 @@ class ApiClient {
   Future<List<Track>> ytlist(String list) async {
     final header = await _encKeyHeader();
     final res = await http.get(
-      Uri.parse('${AppConfig.backendUrl}/api/ytlist?list=${Uri.encodeQueryComponent(list)}'),
+      // A limit MUST be sent: the route reads Number(null)=0 as "1 song".
+      Uri.parse('${AppConfig.backendUrl}/api/ytlist?list=${Uri.encodeQueryComponent(list)}&limit=200'),
       headers: {
         ..._appHeader,
         if (header != null) 'X-Enc-Key': header,
