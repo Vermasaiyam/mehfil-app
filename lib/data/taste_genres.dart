@@ -1,8 +1,9 @@
 /// The onboarding wizard's picker seed: genres, each with a curated list of
 /// popular artists. Mehfil has no catalogue of its own — songs are fetched at
 /// runtime by searching JioSaavn for the picked artists/genres — so this is
-/// only the list the listener chooses FROM. JioSaavn-catalogue-friendly
-/// (Indian-music-heavy with global pop). Kept in step with the website's copy
+/// only the list the listener chooses FROM. Broad, Spotify-style coverage,
+/// JioSaavn-catalogue-friendly (Indian languages + global pop/hip-hop/EDM/K-pop/
+/// Latin/R&B, which JioSaavn carries). Kept in step with the website's copy
 /// (lib/tasteGenres.ts) so the two apps offer the same choices.
 class Genre {
   const Genre(this.id, this.label, this.emoji, this.artists);
@@ -64,21 +65,80 @@ const List<Genre> kGenres = [
     'Marshmello', 'David Guetta', 'KSHMR', 'Ritviz', 'DJ Snake', 'Calvin Harris',
     'Zaeden',
   ]),
+  Genre('rock', 'Rock', '🤘', [
+    'Coldplay', 'Linkin Park', 'Imagine Dragons', 'Arctic Monkeys',
+    'The Local Train', 'Indian Ocean', 'Parikrama', 'OneRepublic', 'Maroon 5',
+    'Agnee', 'Green Day', 'Nirvana',
+  ]),
+  Genre('kpop', 'K-Pop', '🇰🇷', [
+    'BTS', 'BLACKPINK', 'TWICE', 'Stray Kids', 'SEVENTEEN', 'EXO', 'NCT 127',
+    'Red Velvet', 'IU', 'TXT', 'ITZY', 'aespa',
+  ]),
+  Genre('latin', 'Latin', '💃', [
+    'Bad Bunny', 'Shakira', 'J Balvin', 'Karol G', 'Daddy Yankee', 'Maluma',
+    'Rosalía', 'Ozuna', 'Enrique Iglesias', 'Luis Fonsi', 'Rauw Alejandro',
+    'Anitta',
+  ]),
+  Genre('rnb', 'R&B / Soul', '🎷', [
+    'The Weeknd', 'SZA', 'Frank Ocean', 'Beyoncé', 'Rihanna', 'Usher',
+    'Chris Brown', 'Alicia Keys', 'John Legend', 'Miguel', 'Daniel Caesar',
+    'H.E.R.',
+  ]),
   Genre('tamil', 'Tamil', '🌴', [
     'A.R. Rahman', 'Anirudh Ravichander', 'Yuvan Shankar Raja', 'Sid Sriram',
     'Harris Jayaraj', 'G.V. Prakash Kumar', 'Santhosh Narayanan',
     'Devi Sri Prasad', 'Shankar Mahadevan', 'Hiphop Tamizha', 'D. Imman',
     'Dhanush',
   ]),
+  Genre('telugu', 'Telugu', '🌟', [
+    'Devi Sri Prasad', 'Thaman S', 'Anirudh Ravichander', 'Sid Sriram',
+    'S. P. Balasubrahmanyam', 'Armaan Malik', 'Mangli', 'Kaala Bhairava',
+    'M. M. Keeravani', 'Sunidhi Chauhan', 'Chinmayi', 'Geetha Madhuri',
+  ]),
+  Genre('kannada', 'Kannada', '🌺', [
+    'Vijay Prakash', 'Sonu Nigam', 'Sanjith Hegde', 'Vasuki Vaibhav',
+    'Armaan Malik', 'Arjun Janya', 'V. Harikrishna', 'Raghu Dixit',
+    'Chandan Shetty', 'Shreya Ghoshal', 'Anirudh Ravichander', 'Rajesh Krishnan',
+  ]),
+  Genre('malayalam', 'Malayalam', '🥥', [
+    'K. J. Yesudas', 'Vidyasagar', 'Gopi Sundar', 'Sushin Shyam',
+    'Vineeth Sreenivasan', 'Shreya Ghoshal', 'Sithara Krishnakumar',
+    'Najim Arshad', 'K. S. Chithra', 'Vijay Yesudas', 'Dabzee', 'Sooraj Santhosh',
+  ]),
+  Genre('bengali', 'Bengali', '🎻', [
+    'Arijit Singh', 'Shreya Ghoshal', 'Anupam Roy', 'Rupankar', 'Nachiketa',
+    'Rupam Islam', 'Lagnajita Chakraborty', 'Iman Chakraborty', 'Shaan',
+    'Kabir Suman', 'Anweshaa', 'Somlata',
+  ]),
+  Genre('marathi', 'Marathi', '🚩', [
+    'Ajay-Atul', 'Shankar Mahadevan', 'Avadhoot Gupte', 'Bela Shende',
+    'Vaishali Samant', 'Adarsh Shinde', 'Hariharan', 'Swapnil Bandodkar',
+    'Rahul Deshpande', 'Sonu Nigam', 'Shreya Ghoshal', 'Nilesh Moharir',
+  ]),
+  Genre('bhojpuri', 'Bhojpuri', '🌾', [
+    'Pawan Singh', 'Khesari Lal Yadav', 'Dinesh Lal Yadav', 'Ritesh Pandey',
+    'Pramod Premi Yadav', 'Arvind Akela Kallu', 'Ankush Raja', 'Neelkamal Singh',
+    'Shilpi Raj', 'Antra Singh Priyanka', 'Gunjan Singh', 'Samar Singh',
+  ]),
   Genre('ghazal', 'Ghazal', '🌹', [
     'Jagjit Singh', 'Ghulam Ali', 'Mehdi Hassan', 'Pankaj Udhas', 'Talat Aziz',
     'Anup Jalota', 'Begum Akhtar', 'Hariharan', 'Farida Khanum', 'Chitra Singh',
     'Rahat Fateh Ali Khan', 'Abida Parveen',
   ]),
-  Genre('rock', 'Rock', '🤘', [
-    'Coldplay', 'Linkin Park', 'Imagine Dragons', 'Arctic Monkeys',
-    'The Local Train', 'Indian Ocean', 'Parikrama', 'OneRepublic', 'Maroon 5',
-    'Agnee', 'Green Day', 'Nirvana',
+  Genre('lofi', 'Lo-fi & Chill', '🌙', [
+    'Prateek Kuhad', 'Anuv Jain', 'Ritviz', 'Taba Chake', 'Lauv', 'Joji',
+    'Powfu', 'Rex Orange County', 'Clairo', 'Cigarettes After Sex',
+    'Arijit Singh', 'Zaeden',
+  ]),
+  Genre('workout', 'Workout', '🏋️', [
+    'Eminem', 'Imagine Dragons', 'David Guetta', 'Dua Lipa', 'Badshah',
+    'Yo Yo Honey Singh', 'The Weeknd', 'Marshmello', 'KSHMR', 'Diljit Dosanjh',
+    'DJ Snake', 'Sia',
+  ]),
+  Genre('classical', 'Classical', '🎼', [
+    'Ravi Shankar', 'Zakir Hussain', 'Pandit Bhimsen Joshi', 'Hariprasad Chaurasia',
+    'L. Subramaniam', 'Shivkumar Sharma', 'Ludovico Einaudi', 'Ólafur Arnalds',
+    'M. S. Subbulakshmi', 'Kaushiki Chakraborty', 'Rahul Sharma', 'Niladri Kumar',
   ]),
 ];
 
