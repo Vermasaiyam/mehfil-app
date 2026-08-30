@@ -5,6 +5,15 @@ import '../services/auth_service.dart';
 import '../services/security_service.dart';
 import '../theme.dart';
 
+/// Open the sign-in / sign-up sheet. Shared so the first-run nudge and the
+/// account screen open exactly the same sheet.
+Future<void> showAuthSheet(BuildContext context) => showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => const AuthSheet(),
+    );
+
 /// Signing in — Google, or an email and password. An UPGRADE, never a gate:
 /// everything works without it; this only makes your library follow you between
 /// this app and the website.

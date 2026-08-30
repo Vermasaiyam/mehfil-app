@@ -29,6 +29,7 @@ import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
 import 'search_results_sheet.dart';
 import 'settings_sheet.dart';
+import 'auth_sheet.dart';
 import 'onboarding_screen.dart';
 import 'songs_sections.dart';
 import 'tour.dart';
@@ -65,15 +66,54 @@ class _MainShellState extends State<MainShell> {
         final lists = context.read<PlayerController>().savedLists.where((l) => l.count > 1).length;
         if (songs < 8 && lists == 0) {
           await Navigator.of(context).push(OnboardingScreen.route());
-          return;
+        } else {
+          settings.markTasteSkipped();
         }
-        settings.markTasteSkipped();
+      }
+      if (!mounted) return;
+      // One-time sign-in nudge for guests, right after personalizing — the
+      // story is "we made your home; sign in to keep it across devices". Shown
+      // INSTEAD of the tour this launch so first-run popups don't stack.
+      if (!settings.loginPromptSeen && authService.user == null) {
+        settings.markLoginPromptSeen();
+        if (await _askToSignIn() && mounted) {
+          await showAuthSheet(context);
+        }
+        return;
       }
       if (!settings.tourSeen && mounted) {
         settings.markTourSeen();
         _startTour();
       }
     });
+  }
+
+  /// The one-time first-run nudge. Returns true if the listener chose to sign in.
+  Future<bool> _askToSignIn() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppInk.c700,
+        title: const Text('Save your music', style: TextStyle(color: Cream.c50)),
+        content: const Text(
+          'Sign in to keep your playlists, likes and taste across your phone and the website. '
+          'It stays free — everything works without an account too.',
+          style: TextStyle(color: Cream.c200, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Not now', style: TextStyle(color: Cream.c400)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: Gold.c400, foregroundColor: AppInk.c900),
+            child: const Text('Sign in'),
+          ),
+        ],
+      ),
+    );
+    return go ?? false;
   }
 
   // ── launcher shortcuts (long-press the app icon) — ported from ecommerce_app ─

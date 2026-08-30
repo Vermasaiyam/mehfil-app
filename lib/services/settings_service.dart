@@ -15,6 +15,16 @@ class SettingsService extends ChangeNotifier {
   static const _autoBackupKey = 'mehfil.autoBackup.v1';
   static const _tasteKey = 'mehfil.taste.v1'; // {genres:[], artists:[]}
   static const _tasteSeenKey = 'mehfil.tasteSeen.v1';
+  static const _loginPromptKey = 'mehfil.loginPrompt.v1';
+
+  /// Whether the one-time first-run "sign in to sync" nudge has been shown.
+  bool _loginPromptSeen = true; // assume seen until load says otherwise
+  bool get loginPromptSeen => _loginPromptSeen;
+  Future<void> markLoginPromptSeen() async {
+    _loginPromptSeen = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_loginPromptKey, true);
+  }
 
   bool _tourSeen = true; // assume seen until load says otherwise (no flash)
   bool get tourSeen => _tourSeen;
@@ -73,6 +83,7 @@ class SettingsService extends ChangeNotifier {
     _userScale = prefs.getDouble(_textKey) ?? 1.0;
     _tourSeen = prefs.getBool(_tourKey) ?? false;
     _tasteSeen = prefs.getBool(_tasteSeenKey) ?? false;
+    _loginPromptSeen = prefs.getBool(_loginPromptKey) ?? false;
     _readTaste(prefs.getString(_tasteKey));
     _autoBackupEnabled = prefs.getBool(_autoBackupKey) ?? true;
     notifyListeners();
