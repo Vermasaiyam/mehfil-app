@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
+import 'auth_sheet.dart';
 import '../services/jam.dart';
 import '../services/jam_service.dart';
 import '../theme.dart';
@@ -140,11 +141,22 @@ class _JamSheetState extends State<_JamSheet> {
               ),
             ],
             const SizedBox(height: 16),
-            if (!signedIn)
+            if (!signedIn) ...[
               const Text(
-                'Sign in first — a jam needs to know who is who.',
+                'A jam needs to know who is who — sign in to start or join one.',
                 style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.5),
-              )
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => showAuthSheet(context),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: Gold.c400, foregroundColor: AppInk.c900),
+                  child: const Text('Sign in'),
+                ),
+              ),
+            ]
             else if (jam.room != null)
               _InRoom(jam: jam, say: _say)
             else

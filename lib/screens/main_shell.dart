@@ -829,7 +829,13 @@ class _JamButton extends StatelessWidget {
     final jam = context.watch<JamService>();
     final room = jam.room;
     return TextButton.icon(
-      onPressed: () => showJamSheet(context),
+      // A jam needs an account (it must know who is who) — a guest gets the
+      // sign-in prompt instead of a sheet that only says "sign in".
+      onPressed: () async {
+        if (await requireSignIn(context, 'start a jam') && context.mounted) {
+          showJamSheet(context);
+        }
+      },
       icon: Icon(Icons.groups_rounded,
           color: room != null ? Gold.c400 : Cream.c600, size: 18),
       label: Text(room?.code ?? 'Jam',
@@ -854,6 +860,11 @@ class _SyncButtonState extends State<_SyncButton> {
   bool _upToDate = false;
 
   Future<void> _sync() async {
+    // Syncing needs an account — prompt sign-in instead of a dead-end snackbar.
+    if (context.read<AuthService>().user == null) {
+      await requireSignIn(context, 'sync your library to your profile');
+      return;
+    }
     final c = context.read<PlayerController>();
     final messenger = ScaffoldMessenger.of(context);
     if (!c.online) {

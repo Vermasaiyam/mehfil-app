@@ -14,6 +14,38 @@ Future<void> showAuthSheet(BuildContext context) => showModalBottomSheet(
       builder: (_) => const AuthSheet(),
     );
 
+/// Gate a feature that needs an account. If already signed in, returns true —
+/// go ahead. If not, shows a prompt whose "Sign in" opens the auth sheet, and
+/// returns false. [reason] completes "Sign in to …" (e.g. "start a jam").
+Future<bool> requireSignIn(BuildContext context, String reason) async {
+  if (context.read<AuthService>().user != null) return true;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppInk.c700,
+      title: const Text('Sign in needed', style: TextStyle(color: Cream.c50)),
+      content: Text(
+        'Sign in to $reason. It stays free — this just needs an account so it '
+        'can follow you across devices.',
+        style: const TextStyle(color: Cream.c200, height: 1.4),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Not now', style: TextStyle(color: Cream.c400)),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          style: FilledButton.styleFrom(backgroundColor: Gold.c400, foregroundColor: AppInk.c900),
+          child: const Text('Sign in'),
+        ),
+      ],
+    ),
+  );
+  if (go == true && context.mounted) await showAuthSheet(context);
+  return false;
+}
+
 /// Signing in — Google, or an email and password. An UPGRADE, never a gate:
 /// everything works without it; this only makes your library follow you between
 /// this app and the website.
