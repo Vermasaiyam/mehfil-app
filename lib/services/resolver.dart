@@ -261,17 +261,6 @@ class Resolver {
     }
   }
 
-  /// A direct, playable VIDEO+audio (muxed) stream URL, for Theater mode. Muxed
-  /// streams top out around 720p — plenty for a phone, and a single URL a plain
-  /// video player can take. Null if none (then Theater falls back to audio).
-  Future<String?> muxedUrl(String videoId) async {
-    final manifest = await _manifest(videoId);
-    if (manifest == null) return null;
-    final muxed = manifest.muxed.sortByVideoQuality();
-    if (muxed.isEmpty) return null;
-    return muxed.first.url.toString();
-  }
-
   /// The muxed variants for Theater's quality menu, best first, one per quality
   /// label (e.g. "720p", "360p"). Empty when none — Theater then falls to audio.
   Future<List<({String label, String url})>> muxedVariants(String videoId) async {

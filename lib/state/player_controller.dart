@@ -532,15 +532,6 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A muxed (video+audio) stream URL for the current track, for Theater.
-  Future<String?> currentVideoUrl() async {
-    final t = current;
-    if (t == null) return null;
-    final id = await _resolver.ensureVideoId(t);
-    if (id == null) return null;
-    return _resolver.muxedUrl(id);
-  }
-
   /// The current track's video-quality variants (best first), for Theater's
   /// quality menu. Empty when there's no video.
   Future<List<({String label, String url})>> currentVideoVariants() async {
