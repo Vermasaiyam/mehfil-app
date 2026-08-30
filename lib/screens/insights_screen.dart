@@ -65,6 +65,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
           final stats = snap.data?.$3 ?? watchedStats;
           final data = computeInsights(songs, stats,
               range: _range, now: DateTime.now(), events: events);
+          // The Recap is ALWAYS all-time (RecapScreen ignores the chip), so gate
+          // its card on all-time readiness — otherwise narrowing the range to
+          // "Today" hid an available Recap. Reuse `data` when already all-time.
+          final recapReady = (_range == InsightsRange.all
+                  ? data
+                  : computeInsights(songs, stats,
+                      range: InsightsRange.all, now: DateTime.now(), events: events))
+              .recapReady;
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
             children: [
@@ -72,7 +80,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
               const SizedBox(height: 14),
               // Hidden until there is a real top-five to show — a one-song "recap"
               // reads as broken. Appears on its own once you have listened enough.
-              if (data.recapReady) ...[
+              if (recapReady) ...[
                 GestureDetector(
                   onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const RecapScreen())),

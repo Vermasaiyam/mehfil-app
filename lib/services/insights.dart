@@ -488,8 +488,11 @@ PlayStats _computePlayStats(List<PlayEvent> events, int startMs, DateTime now) {
       topSongs: const [],
       topByMinutes: const [],
       topArtists: const [],
-      hourly: const <int>[],
-      weekday: const <int>[],
+      // Full-length zero buckets, not empty lists: favoriteHour/favoriteWeekday
+      // index hourly[0..23]/weekday[0..6] and would RangeError on an empty log
+      // if a caller ever read them without a hasData guard.
+      hourly: List<int>.filled(24, 0),
+      weekday: List<int>.filled(7, 0),
       sessions: 0,
       longestSessionMin: 0,
       avgSessionMin: 0,
