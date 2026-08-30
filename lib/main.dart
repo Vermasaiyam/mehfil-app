@@ -262,6 +262,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     super.initState();
     _controller = PlayerController(audioHandler,
         stats: statsService, songs: songsService, sync: syncService, playLog: playLog);
+    // The media notification's like button ↔ the current song's liked state.
+    audioHandler.isCurrentLiked = () => _controller.isCurrentLiked;
+    audioHandler.onToggleLike = () => _controller.toggleLikeCurrent();
     // Feed the graded network state into the player so its offline-mode gating
     // (Spotify-style: only cached content stays live) tracks the connection.
     _controller.setNetworkQuality(networkQuality.quality);

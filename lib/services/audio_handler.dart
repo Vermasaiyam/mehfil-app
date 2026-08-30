@@ -1179,6 +1179,36 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// buttons repaint.
   void Function()? onRemoteModeChange;
 
+  /// Whether the current song is liked, and a toggle — for the media
+  /// notification's like button. Wired in main to the controller.
+  bool Function()? isCurrentLiked;
+  Future<void> Function()? onToggleLike;
+
+  /// The notification's custom buttons (like, repeat) route here. Standard
+  /// transport buttons keep going to their own overrides.
+  @override
+  Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
+    switch (name) {
+      case 'like':
+        await onToggleLike?.call();
+        break;
+      case 'repeat':
+        setRepeat(RepeatMode.values[(repeat.index + 1) % RepeatMode.values.length]);
+        onRemoteModeChange?.call();
+        break;
+    }
+    _broadcastState(_player.playbackEvent); // repaint the button's icon
+  }
+
+  /// Repaint the media notification now — used when like/repeat change from the
+  /// in-app buttons (which fire no playback event of their own).
+  void refreshMediaState() => _broadcastState(_player.playbackEvent);
+
+  String get _repeatIcon => switch (repeat) {
+        RepeatMode.one => 'drawable/ic_repeat_one',
+        _ => 'drawable/ic_repeat', // off and all share the glyph (monochrome)
+      };
+
   int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;
     for (var i = _index + step; i >= 0 && i < _queue.length; i += step) {
@@ -1249,18 +1279,28 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // Sound is coming out, so the rate limit is behind us — a later one starts
     // its own sweep rather than inheriting this one's count.
     if (playing) _rateLimitSkips = 0;
+    final liked = isCurrentLiked?.call() ?? false;
     playbackState.add(playbackState.value.copyWith(
+      // Like on the left, repeat on the right, transport in the middle — the
+      // Spotify layout. Compact view keeps ONLY the transport (indices 1-3), so
+      // the collapsed notification is unchanged; like/repeat show when expanded.
       controls: [
+        MediaControl.custom(
+          androidIcon: liked ? 'drawable/ic_liked' : 'drawable/ic_like',
+          label: liked ? 'Unlike' : 'Like',
+          name: 'like',
+        ),
         MediaControl.skipToPrevious,
         if (playing) MediaControl.pause else MediaControl.play,
         MediaControl.skipToNext,
+        MediaControl.custom(androidIcon: _repeatIcon, label: 'Repeat', name: 'repeat'),
       ],
       systemActions: const {
         MediaAction.seek,
         MediaAction.seekForward,
         MediaAction.seekBackward,
       },
-      androidCompactActionIndices: const [0, 1, 2],
+      androidCompactActionIndices: const [1, 2, 3],
       processingState: switch (_player.processingState) {
         // just_audio drops to idle for an instant between one setUrl and the
         // next. Reported as idle, Android tears the media notification down and

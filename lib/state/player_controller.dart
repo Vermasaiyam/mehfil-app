@@ -1078,6 +1078,7 @@ class PlayerController extends ChangeNotifier {
   /// off → all → one → off, the website's cycle.
   void cycleRepeat() {
     handler.setRepeat(RepeatMode.values[(handler.repeat.index + 1) % 3]);
+    handler.refreshMediaState(); // update the notification's repeat icon
     notifyListeners();
   }
 
@@ -1217,6 +1218,7 @@ class PlayerController extends ChangeNotifier {
       nowLiked ? _likedIds.add(id) : _likedIds.remove(id);
     }
     notifyListeners();
+    handler.refreshMediaState(); // update the notification's like button
     _scheduleSync(); // a like now reaches the account (debounced), not only at 3am
   }
 
