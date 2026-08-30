@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
 import '../main.dart';
+import '../services/audio_handler.dart' show RepeatMode;
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
@@ -75,10 +76,11 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // timeline stayed on the old song until you left to audio.
     _trackSub = audioHandler.mediaItem.listen((item) {
       final id = item?.id;
-      if (!_loading && id != null && id != _currentId) {
-        _currentId = id;
-        _load(Duration.zero);
-      }
+      if (id == null || id == _currentId) return;
+      // Don't start a second load over one already running (fast double-Next):
+      // that stranded the video on an intermediate song while the title showed
+      // the newest. _load's tail reconciles to whatever is current when it ends.
+      if (!_loading) _load(Duration.zero);
     });
   }
 
@@ -108,7 +110,12 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     final old = _video;
     _video = null;
     await old?.dispose();
+    if (!mounted) return;
 
+    // The song this load is FOR. If the queue advances again while we resolve
+    // and initialise (a fast double-Next), the video we build is already stale —
+    // the tail below reloads to whatever is current by then.
+    final loadingKey = _mediaKey(_c.current);
     final url = await _c.currentVideoUrl();
     if (!mounted) return;
     if (url == null) {
@@ -127,11 +134,18 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       // Honour the speed the listener chose in the player — the video ignored
       // it before, playing at 1x however fast the audio was set to go.
       await v.setPlaybackSpeed(_c.speed);
+      if (!mounted) {
+        await v.dispose();
+        return;
+      }
       v.addListener(_onTick);
       setState(() {
         _video = v;
         _loading = false;
+        _currentId = loadingKey; // this song is now the one on screen
       });
+      // Advanced again during the load? Reconcile to the current song.
+      if (_mediaKey(_c.current) != loadingKey) unawaited(_load(Duration.zero));
     } catch (_) {
       await v.dispose();
       if (mounted) await _failIntoAudio();
@@ -147,8 +161,16 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
         v.value.position >= d - const Duration(milliseconds: 400) &&
         !v.value.isPlaying &&
         !_advancing) {
-      _advancing = true;
-      _c.next().then((_) => _advancing = false);
+      // Repeat-One replays the SAME song here too — the audio engine's repeat-one
+      // branch is skipped in video mode, so without this a watched song on
+      // Repeat-One wrongly advanced to the next track.
+      if (_c.repeat == RepeatMode.one) {
+        v.seekTo(Duration.zero);
+        v.play();
+      } else {
+        _advancing = true;
+        _c.next().then((_) => _advancing = false);
+      }
     }
     if (mounted) setState(() {}); // keep the seek bar live
   }

@@ -1106,6 +1106,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (!_queue[i].missing) return i;
       }
     }
+    // Repeat-all with only the current track playable (e.g. a one-song queue)
+    // loops it, rather than falling through to the next saved playlist.
+    if (!_queue[_index].missing) return _index;
     return null;
   }
 

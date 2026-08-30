@@ -1103,6 +1103,7 @@ class PlayerController extends ChangeNotifier {
 
   final Set<String> _likedIds = {};
   String? _lastHistoryId;
+  int _lastPrewarmIndex = -1;
 
   Future<void> _loadLikedCache() async {
     final liked = await songs.liked();
@@ -1117,10 +1118,25 @@ class PlayerController extends ChangeNotifier {
   void _maybeRecordHistory() {
     if (!playing) return;
     final t = current;
-    final id = t?.videoId;
+    if (t == null) return;
+
+    // Pre-warm the NEXT song the moment THIS one is playing, so the queue
+    // advances without the resolve lag. Done BEFORE the videoId gate below:
+    // JioSaavn/imported songs play with a null videoId, and prewarming used to
+    // sit past that gate, so those queues paid the full resolve on every skip.
+    // Deduped by index so it fires once per song, not on every playback tick.
+    final ci = handler.currentIndex;
+    if (ci != _lastPrewarmIndex && online && ci + 1 < tracks.length) {
+      _lastPrewarmIndex = ci;
+      unawaited(handler.prewarm(tracks[ci + 1]));
+    }
+
+    // History + Mixes are keyed by videoId (the sync/dedup key), so a track
+    // that hasn't resolved one yet is recorded when it does, not here.
+    final id = t.videoId;
     if (id == null || id == _lastHistoryId) return;
     _lastHistoryId = id;
-    unawaited(songs.record(t!));
+    unawaited(songs.record(t));
     // A song played on its OWN collects into "Mixes" (web parity) — a search
     // hit, a single-track link, a lone song tapped. NOT a song that happens to
     // be the only one in a LIST you played: Liked Songs, Mixes itself, or a
@@ -1133,15 +1149,6 @@ class PlayerController extends ChangeNotifier {
         src == onRepeatId ||
         savedLists.any((e) => e.id == src);
     if (tracks.length == 1 && !fromList) unawaited(addToMixes(t));
-
-    // Pre-warm the NEXT song while this one plays, so the queue advances without
-    // the resolve lag — its audio is ready by the time it's reached (reused via
-    // each source's memo, exactly like the first-track pre-warm on load).
-    // Shuffle reorders the queue, so index+1 is the real next either way.
-    final ci = handler.currentIndex;
-    if (online && ci + 1 < tracks.length) {
-      unawaited(handler.prewarm(tracks[ci + 1]));
-    }
   }
 
   bool isSongLiked(String? videoId) =>
