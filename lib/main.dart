@@ -290,6 +290,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       }
       // Refresh "On Repeat" from the now-signed-in account's combined log.
       unawaited(_controller.warmRecommendations());
+      // They have an account now — drop the "create an account" nudge.
+      unawaited(reminderService.cancelGuestNudge());
     };
     authService.onBeforeSignOut = () async {
       await syncService.pushEverything(force: true);
@@ -310,6 +312,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // only — no server, no Firebase. See ReminderService.
     unawaited(reminderService.init().then((_) {
       reminderService.bumpActivity();
+      // Still a guest? Queue the one-time "create a free account" nudge. If a
+      // saved session restores in a moment, onSignedIn cancels it.
+      if (authService.user == null) {
+        unawaited(reminderService.scheduleGuestNudge());
+      }
       if (reminderService.consumePendingAction() == 'play') {
         unawaited(_controller.playRecommended());
       }
