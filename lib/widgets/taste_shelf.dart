@@ -166,6 +166,9 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // watch so the heart fills the moment a like resolves + records.
+    final c = context.watch<PlayerController>();
+    final liked = c.isSongLiked(track.videoId);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -193,7 +196,13 @@ class _Row extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.play_arrow_rounded, color: Cream.c400, size: 22),
+            IconButton(
+              onPressed: () => c.likeResolving(track),
+              tooltip: liked ? 'Unlike' : 'Like',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: liked ? Gold.c400 : Cream.c400, size: 20),
+            ),
           ],
         ),
       ),

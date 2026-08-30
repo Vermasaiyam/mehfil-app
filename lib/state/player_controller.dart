@@ -1234,9 +1234,13 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> toggleLikeCurrent() async {
     final t = current;
-    if (t == null) return;
-    // Like is keyed by videoId — resolve one first for a track that plays without
-    // it (a recommendation / JioSaavn hit), so an immediate like actually sticks.
+    if (t != null) await likeResolving(t);
+  }
+
+  /// Like/unlike any track, resolving a videoId first when it has none (a
+  /// recommendation / JioSaavn hit) — likes are keyed by videoId, so without one
+  /// the like has nothing to stick to. Used by the recommendation rows' hearts.
+  Future<void> likeResolving(Track t) async {
     if (t.videoId == null && online) {
       try {
         await _resolver.ensureVideoId(t);
