@@ -79,26 +79,37 @@ class _MainShellState extends State<MainShell> {
   /// then nudge sign-in, then the guided tour — one at a time so they never stack.
   Future<void> _startFirstRunFlow() async {
     if (!mounted) return;
-    // A signed-in listener's taste may already live on their account (picked on
-    // another device) — adopt it before deciding, so someone already onboarded
-    // isn't asked again.
-    if (authService.user != null && !settings.hasTaste) {
-      final remote = await syncService.pullTaste();
-      if (!mounted) return;
-      if (remote != null) await settings.applyRemoteTaste(remote.genres, remote.artists);
-    }
     var shownWizard = false;
     // Taste wizard for ANYONE (guest or signed-in) with no taste yet and too
-    // little listening to personalize from (< 10 songs). With more, it's skipped:
+    // little listening to personalize from (< 10 songs). With more it's skipped:
     // the home's "Because you listened" + the auto-radio take over from habits.
+    //
+    // The decision is made from LOCAL data — no Firebase read on a returning
+    // device. The one read is ONLY when a signed-in listener looks sparse locally
+    // (< 10 songs, no taste): that can't tell a brand-new account from a fresh
+    // device whose account hasn't synced down yet, so we confirm against the
+    // account before deciding.
     if (!settings.tasteSeen && !settings.hasTaste) {
-      final songs = (await songsService.all()).length;
+      var songs = (await songsService.all()).length;
       if (!mounted) return;
-      if (songs < 10) {
-        shownWizard = true;
-        await Navigator.of(context).push(OnboardingScreen.route());
-      } else {
-        settings.markTasteSkipped();
+      if (authService.user != null && songs < 10) {
+        final remote = await syncService.pullTaste();
+        if (!mounted) return;
+        if (remote != null) {
+          await settings.applyRemoteTaste(remote.genres, remote.artists);
+        } else {
+          await syncService.pullSongs();
+          songs = (await songsService.all()).length;
+        }
+        if (!mounted) return;
+      }
+      if (!settings.hasTaste) {
+        if (songs < 10) {
+          shownWizard = true;
+          await Navigator.of(context).push(OnboardingScreen.route());
+        } else {
+          settings.markTasteSkipped();
+        }
       }
     }
     if (!mounted) return;
