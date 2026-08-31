@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -67,19 +68,19 @@ class ArtistShelves extends StatefulWidget {
 }
 
 class _ArtistShelvesState extends State<ArtistShelves> {
-  // Futures built ONCE when the artists load — never in build(), or a FutureBuilder
+  // Futures built ONCE per artist set — never in build(), or a FutureBuilder
   // would restart the search on every rebuild (every scroll tick).
   List<({String artist, Future<List<Track>> future})> _shelves = const [];
+  List<String> _artists = const [];
+  int _loadedVersion = -1;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
+  Future<void> _reload() async {
     final artists = await context.read<PlayerController>().topArtists();
     if (!mounted) return;
+    // Only rebuild the (network-fetching) futures when the top artists actually
+    // change, so a recVersion bump that doesn't move the top-2 doesn't refetch.
+    if (listEquals(artists, _artists)) return;
+    _artists = artists;
     setState(() => _shelves = [
           for (final a in artists) (artist: a, future: searchSeeds(context, [a])),
         ]);
@@ -87,6 +88,13 @@ class _ArtistShelvesState extends State<ArtistShelves> {
 
   @override
   Widget build(BuildContext context) {
+    // Reload when the recommendation source moves (a new song played, a sign-in
+    // warm) so "Because you listened" reflects the session, not just app start.
+    final version = context.select<PlayerController, int>((c) => c.recVersion);
+    if (version != _loadedVersion) {
+      _loadedVersion = version;
+      _reload();
+    }
     if (_shelves.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -1292,6 +1292,11 @@ class PlayerController extends ChangeNotifier {
     if (id == _lastHistoryId) return;
     _lastHistoryId = id;
     unawaited(songs.record(t));
+    // A new song entered history — refresh the recommendation shelves (On Repeat
+    // and "Because you listened to X") so they reflect this session, not just
+    // what was there at launch. Once per new song, so not a rebuild storm.
+    _recVersion++;
+    notifyListeners();
     // A song played on its OWN collects into "Mixes" (web parity) — a search
     // hit, a single-track link, a lone song tapped. NOT a song that happens to
     // be the only one in a LIST you played: Liked Songs, Mixes itself, or a
