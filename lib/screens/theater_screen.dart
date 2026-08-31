@@ -148,6 +148,10 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
         return;
       }
       await v.seekTo(at);
+      // Re-arm the focus-handoff swallow: this play() re-grabs audio focus and
+      // re-emits the handoff the handler must ignore, on every (re)load — not
+      // just the first when entering Theater.
+      audioHandler.armVideoHandoff();
       await v.play();
       // Honour the speed the listener chose in the player — the video ignored
       // it before, playing at 1x however fast the audio was set to go.

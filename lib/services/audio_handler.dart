@@ -245,6 +245,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// through unpaused — acceptable versus the video stopping every time.
   bool _swallowHandoff = false;
 
+  /// Re-arm the audio-focus handoff swallow. Entering Theater arms it once (the
+  /// setter above), but every video (re)load — a skip, an auto-advance, a
+  /// quality change — restarts video_player, which grabs audio focus again and
+  /// re-emits the same handoff interruption; without re-arming, _handleInterruption
+  /// pauses the video a beat after it started (the "plays a second then stops"
+  /// bug, recurring on every song after the first).
+  void armVideoHandoff() {
+    if (_videoMode) _swallowHandoff = true;
+  }
+
   void setRepeat(RepeatMode mode) => repeat = mode;
 
   /// Turn shuffle on/off. Shuffle REORDERS the queue itself (current song kept
