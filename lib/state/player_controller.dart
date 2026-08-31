@@ -988,12 +988,20 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> toggle() {
+    // In video mode — Theater, or a video-only song playing minimized in the
+    // mini bar — the VIDEO carries the sound and the audio engine is cued
+    // silent, so toggle the video (read ITS play state, not the engine's).
+    if (handler.videoMode) {
+      return (handler.isVideoPlaying?.call() ?? false)
+          ? handler.pause()
+          : handler.play();
+    }
     if (handler.player.playing) return handler.pause();
     // A video-only song has no audio to resume — pressing play means play the
-    // VIDEO. Set the play intent, then open its now-playing surface (Theater for
-    // a video-only song), instead of starting a dead audio source.
+    // VIDEO. Set the play intent, then open its now-playing surface (Theater),
+    // instead of starting a dead audio source.
     final t = current;
-    if (t != null && t.audioUnplayable && t.videoId != null && !handler.videoMode) {
+    if (t != null && t.audioUnplayable && t.videoId != null) {
       final r = handler.play();
       _openPlayer();
       return r;

@@ -135,6 +135,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// before. Wired in main.
   bool Function(Track track)? onAudioNeedsVideo;
 
+  /// True while a video-only song is playing MINIMIZED — Theater is closed but
+  /// its video keeps going in the mini bar. Set by the mini-video holder. Read
+  /// in [playAt] to end that video the moment playback moves to another song.
+  bool videoMinimized = false;
+
+  /// Tear down the minimized mini-bar video (dispose its controller, clear its
+  /// hooks). Called from [playAt]/[clearQueue] when playback leaves the song the
+  /// minimized video belongs to. Wired in main to the mini-video holder.
+  void Function()? onExitMiniVideo;
+
   /// Fires with the length of each playback buffering episode — a passive
   /// network-quality signal (see NetworkQualityService). Wired in main.
   void Function(Duration bufferedFor)? onBuffering;
@@ -542,6 +552,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final token = ++_loadToken;
     final track = _queue[index];
     mlog('play', 'playAt($index) "${track.title}" videoId=${track.videoId} token=$token');
+
+    // A minimized video (a video-only song playing in the mini bar) is tied to
+    // the song it belongs to. Moving to ANY new song — a tap, prev/next, or that
+    // clip ending — ends it here, in the ONE place every song change funnels
+    // through, so the mini video is torn down and video mode cleared BEFORE the
+    // short-circuit below decides how to play the new song. Without this, video
+    // mode would linger and the next (audio) song would cue silently.
+    if (videoMinimized) {
+      onExitMiniVideo?.call();
+      videoMinimized = false;
+      videoMode = false;
+    }
 
     // Silence the outgoing track and zero its clock up front. Until the new
     // source loads, just_audio keeps PLAYING the previous one and reporting its
@@ -1233,6 +1255,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// player away. Clears the notification and the current item, and bumps the
   /// load token so any in-flight resolve is discarded.
   Future<void> clearQueue() async {
+    if (videoMinimized) {
+      onExitMiniVideo?.call();
+      videoMinimized = false;
+      videoMode = false;
+    }
     _loadToken++;
     await stop();
     _queue.clear();

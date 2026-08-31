@@ -14,6 +14,95 @@ import '../widgets/glass.dart';
 import '../widgets/seek_overlay.dart';
 import 'player_screen.dart' show SpeedSheet;
 
+/// A video-only song keeps playing in the mini bar after you leave the full
+/// Theater — the website's persistent mini player. Theater hands its live
+/// controller here on minimize (attach) and takes it back on reopen (reclaim);
+/// [MiniBar] renders whatever is held. Only one at a time. All the cross-song
+/// cleanup funnels through ONE place — the handler's playAt calls
+/// [MehfilAudioHandler.onExitMiniVideo] (wired to [clear]) whenever playback
+/// moves off this song — so video mode can never linger onto an audio track.
+class MiniVideo {
+  final ValueNotifier<VideoPlayerController?> notifier =
+      ValueNotifier<VideoPlayerController?>(null);
+  VoidCallback? _tick;
+  int _lastSec = -1;
+  bool _ending = false;
+
+  VideoPlayerController? get controller => notifier.value;
+
+  /// Keep [v] playing in the mini bar. Drives the media session from the video's
+  /// clock, routes the handler's interruption/seek to this video (it carries the
+  /// sound now), and advances the queue when the clip ends.
+  void attach(VideoPlayerController v) {
+    if (notifier.value != null && notifier.value != v) _teardown();
+    _lastSec = -1;
+    _ending = false;
+    notifier.value = v;
+    audioHandler.videoMinimized = true;
+    audioHandler.isVideoPlaying = () => v.value.isPlaying;
+    audioHandler.onVideoSeek = (pos) async {
+      if (!v.value.isInitialized) return;
+      await v.seekTo(pos);
+      audioHandler.updateVideoProgress(pos);
+    };
+    audioHandler.onInterruption = (resume) {
+      if (!v.value.isInitialized) return;
+      resume ? v.play() : v.pause();
+      audioHandler.updateVideoProgress(v.value.position);
+    };
+    _tick = () {
+      if (!v.value.isInitialized) return;
+      final sec = v.value.position.inSeconds;
+      if (sec != _lastSec) {
+        _lastSec = sec;
+        audioHandler.updateVideoProgress(v.value.position);
+      }
+      final d = v.value.duration;
+      if (d > Duration.zero &&
+          v.value.position >= d - const Duration(milliseconds: 400) &&
+          !v.value.isPlaying &&
+          !_ending) {
+        _ending = true;
+        // Moving to the next song tears this down via playAt -> onExitMiniVideo.
+        audioHandler.skipToNext();
+      }
+    };
+    v.addListener(_tick!);
+    audioHandler.refreshMediaState();
+  }
+
+  /// Theater reopened — hand the controller back (still playing). The mini
+  /// ticker is removed so Theater drives it; the notifier clears so the mini bar
+  /// stops rendering it. videoMinimized goes false — Theater owns it now.
+  VideoPlayerController? reclaim() {
+    final v = notifier.value;
+    if (v != null && _tick != null) v.removeListener(_tick!);
+    _tick = null;
+    audioHandler.videoMinimized = false;
+    notifier.value = null;
+    return v;
+  }
+
+  /// Nothing will reclaim it (playback moved on, or the queue was cleared) —
+  /// dispose and clear the hooks so the handler reads the audio engine again.
+  /// Safe when nothing is held.
+  void clear() => _teardown();
+
+  void _teardown() {
+    final v = notifier.value;
+    if (v != null && _tick != null) v.removeListener(_tick!);
+    _tick = null;
+    notifier.value = null;
+    audioHandler.isVideoPlaying = null;
+    audioHandler.onVideoSeek = null;
+    audioHandler.onInterruption = null;
+    v?.dispose();
+  }
+}
+
+/// The single mini-bar video holder.
+final miniVideo = MiniVideo();
+
 /// Theater — the website's "Watch video". The same song, as video, playing in
 /// the app. Audio-only background is untouched: entering here pauses the audio
 /// engine and the video carries the sound; leaving hands playback straight back
@@ -37,6 +126,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   bool _fullscreen = false;
   bool _exiting = false;
   bool _resumePlaying = true;
+  /// The video was handed to the mini-bar holder on minimize, so dispose() must
+  /// not tear it (or the handler's video hooks) down — the mini bar owns it now.
+  bool _handedOff = false;
   /// An interruption (e.g. headphones unplugged) that arrived while a video was
   /// still loading, so onInterruption couldn't reach it — honoured by _load so
   /// the freshly-loaded video doesn't start playing out the speaker.
@@ -58,17 +150,12 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Auto-play the video when we're here BECAUSE the audio couldn't play (a
-    // video-only song, or a switch-to-video fallback): there's nothing to
-    // "resume", the listener asked for the song and it should just play. A
-    // manually-opened "Watch video" on a normal song still follows its play
-    // state — playing stays playing, a paused song stays paused.
-    _resumePlaying = audioHandler.player.playing ||
-        (audioHandler.current?.audioUnplayable ?? false);
-    final startAt = audioHandler.player.position;
     _currentId = _mediaKey(_c.current);
-    // Pause the audio engine; the video will carry the sound.
-    _c.enterVideoMode();
+    // Reopening a video that was playing MINIMIZED in the mini bar: take that
+    // live controller back (still playing, at its spot) instead of building a
+    // fresh one. Video mode is already on, so we do NOT re-enter it (that would
+    // pause the very video we're adopting).
+    final adopted = miniVideo.reclaim();
     // While the video carries the sound, IT is what a phone call or another app
     // has to stop — the handler owns that decision for both players, so tell it
     // how to reach this video and how to see whether it is playing.
@@ -98,7 +185,26 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       audioHandler.updateVideoProgress(pos);
       if (mounted) setState(() {});
     };
-    _load(startAt, play: _resumePlaying);
+    if (adopted != null && adopted.value.isInitialized) {
+      // Adopt the minimized video as-is — still playing, at its position.
+      _video = adopted;
+      _loading = false;
+      _resumePlaying = adopted.value.isPlaying;
+      adopted.addListener(_onTick);
+      unawaited(_loadVariantsOnly()); // repopulate the quality menu
+      audioHandler.refreshMediaState();
+    } else {
+      // Fresh open. Auto-play when we're here BECAUSE the audio couldn't play (a
+      // video-only song, or a switch-to-video fallback): there's nothing to
+      // "resume", the listener asked for the song and it should just play. A
+      // manually-opened "Watch video" on a normal song still follows its play
+      // state — playing stays playing, a paused song stays paused.
+      _resumePlaying = audioHandler.player.playing ||
+          (audioHandler.current?.audioUnplayable ?? false);
+      final startAt = audioHandler.player.position;
+      _c.enterVideoMode(); // pause the audio engine; the video carries the sound
+      _load(startAt, play: _resumePlaying);
+    }
     // Follow prev/next (and auto-advance): reload when the track changes. Key off
     // the MediaItem's own id (videoId OR searchQuery — always present), NOT the
     // track's videoId, which is null for JioSaavn/imported songs until resolved:
@@ -198,6 +304,19 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     }
   }
 
+  /// Repopulate the quality menu when we adopt a minimized video (which skips
+  /// the normal _load that would have fetched the variants). Best-effort — the
+  /// menu just stays hidden if it can't be built.
+  Future<void> _loadVariantsOnly() async {
+    final variants = await _c.currentVideoVariants();
+    if (!mounted || variants.isEmpty) return;
+    setState(() {
+      _variants = variants;
+      _quality =
+          variants.firstWhere((x) => x.label == _quality, orElse: () => variants.first).label;
+    });
+  }
+
   /// Switch the video to another quality, keeping the same spot and play state.
   Future<void> _setQuality(String label) async {
     if (label == _quality || _loading) return;
@@ -245,6 +364,23 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     final pos = _video?.value.position ?? audioHandler.player.position;
     final wasPlaying = _video?.value.isPlaying ?? _resumePlaying;
     _trackSub?.cancel();
+    final v = _video;
+
+    // Minimizing a video-only song: there's no audio to hand back to, so keep
+    // the video PLAYING in the mini bar instead of stopping. Hand the live
+    // controller to the holder (video mode stays on) and leave — dispose() must
+    // not tear it down, so null our reference and mark it handed off.
+    final videoOnly = c.current?.audioUnplayable ?? false;
+    if (!drop && videoOnly && v != null && v.value.isInitialized) {
+      _video = null;
+      _handedOff = true;
+      v.removeListener(_onTick);
+      miniVideo.attach(v);
+      await _restoreOrientation();
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+
     _video?.removeListener(_onTick);
     // Leave FIRST — cleanup and the audio hand-off must never trap the user on
     // this screen (a stuck seek/play would otherwise freeze the top bar). The
@@ -325,13 +461,17 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    // Hand interruptions back to the audio player alone.
-    audioHandler.onInterruption = null;
-    audioHandler.isVideoPlaying = null;
-    audioHandler.onVideoSeek = null;
+    // If the video was handed to the mini bar, the holder owns it AND the
+    // handler's video hooks now — leave both alone. Otherwise hand interruptions
+    // back to the audio player and tear the controller down.
+    if (!_handedOff) {
+      audioHandler.onInterruption = null;
+      audioHandler.isVideoPlaying = null;
+      audioHandler.onVideoSeek = null;
+      _video?.removeListener(_onTick);
+      _video?.dispose();
+    }
     _trackSub?.cancel();
-    _video?.removeListener(_onTick);
-    _video?.dispose();
     super.dispose();
   }
 

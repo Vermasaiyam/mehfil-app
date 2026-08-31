@@ -310,6 +310,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       final nav = navigatorKey.currentState;
       if (nav != null) pushNowPlaying(nav);
     };
+    // When playback leaves a minimized video-only song (a new song, prev/next,
+    // or that clip ending), the handler tears its mini-bar video down here — the
+    // one cleanup path, so video mode can never linger onto an audio track.
+    audioHandler.onExitMiniVideo = miniVideo.clear;
     // Feed the graded network state into the player so its offline-mode gating
     // (Spotify-style: only cached content stays live) tracks the connection.
     _controller.setNetworkQuality(networkQuality.quality);

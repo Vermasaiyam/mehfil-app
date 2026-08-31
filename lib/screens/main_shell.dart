@@ -6,8 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quick_actions/quick_actions.dart';
+import 'package:video_player/video_player.dart';
 
 import '../main.dart';
+import '../models/track.dart';
+import 'theater_screen.dart' show miniVideo;
 import '../nav.dart';
 import '../services/auth_service.dart';
 import '../services/security_service.dart';
@@ -984,7 +987,7 @@ class MiniBar extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
               child: Row(
                 children: [
-                  Artwork(track: track, size: 40, radius: 9, shadow: false),
+                  _MiniArt(track: track),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -1047,6 +1050,45 @@ class MiniBar extends StatelessWidget {
         ),
       ),
       ),
+    );
+  }
+}
+
+/// The mini-bar leading tile: the song's artwork normally, but the LIVE video
+/// for a video-only song that's playing minimized — the website's persistent
+/// mini player. Rebuilds when the holder gains or loses a controller.
+class _MiniArt extends StatelessWidget {
+  const _MiniArt({required this.track});
+  final Track? track;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<VideoPlayerController?>(
+      valueListenable: miniVideo.notifier,
+      builder: (_, vc, __) {
+        if (vc != null &&
+            vc.value.isInitialized &&
+            (track?.audioUnplayable ?? false)) {
+          final size = vc.value.size;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(9),
+            child: SizedBox(
+              width: 56,
+              height: 40,
+              child: FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width: size.width <= 0 ? 16 : size.width,
+                  height: size.height <= 0 ? 9 : size.height,
+                  child: VideoPlayer(vc),
+                ),
+              ),
+            ),
+          );
+        }
+        return Artwork(track: track, size: 40, radius: 9, shadow: false);
+      },
     );
   }
 }
