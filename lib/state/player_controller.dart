@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../config.dart';
+import '../data/taste_genres.dart';
 import '../models/track.dart';
 import '../services/api_client.dart';
 import '../services/audio_handler.dart';
@@ -827,7 +828,10 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _onQueueEnd() async {
     if (savedLists.isEmpty) {
-      await handler.pause();
+      // No playlist to roll into — keep the music going with an auto-radio of
+      // recommendations (based on what's been played, else popular) so it never
+      // dead-ends. Falls back to pausing only if nothing can be fetched.
+      await _playRadio();
       return;
     }
     // Guard a runaway: if ends fire back-to-back (empty/broken lists), stop
@@ -839,13 +843,54 @@ class PlayerController extends ChangeNotifier {
         : 0;
     _lastChainAt = now;
     if (_rapidHops > savedLists.length) {
-      await handler.pause();
+      // Rolled through every list — keep going with auto-radio rather than stop.
+      await _playRadio();
       return;
     }
     final ids = savedLists.map((e) => e.id).toList();
     final cur = ids.indexOf(_sourceInput ?? '');
     final next = cur < 0 ? 0 : (cur + 1) % savedLists.length;
     await openSaved(savedLists[next]);
+  }
+
+  /// Keep the music going when a queue ends and there's nowhere to roll into:
+  /// play a fresh batch of recommendations (a "radio"), so the listener is never
+  /// stranded on a stopped player. Pauses only if nothing can be fetched.
+  Future<void> _playRadio() async {
+    final radio = await _radioTracks();
+    if (radio.isEmpty) {
+      await handler.pause();
+      return;
+    }
+    await playTracks(radio, title: 'Radio');
+  }
+
+  /// Songs for the auto-radio — from the artists the listener actually plays
+  /// (history first, then the queue that just ended), falling back to popular
+  /// when there's no listening yet. De-duplicated; empty offline / on failure.
+  Future<List<Track>> _radioTracks() async {
+    if (!online) return const [];
+    final seeds = <String>[];
+    for (final a in await topArtists(limit: 3, minSongs: 1)) {
+      if (!seeds.contains(a)) seeds.add(a);
+    }
+    for (final t in tracks) {
+      final a = t.artist?.trim();
+      if (a != null && a.isNotEmpty && !seeds.contains(a)) seeds.add(a);
+      if (seeds.length >= 4) break;
+    }
+    if (seeds.isEmpty) seeds.addAll(kPopularSeeds.take(3));
+    final lists = await Future.wait(seeds.take(4).map(searchJioSaavn));
+    final seen = <String>{};
+    final out = <Track>[];
+    for (var i = 0; i < 6; i++) {
+      for (final l in lists) {
+        if (i >= l.length) continue;
+        final t = l[i];
+        if (seen.add('${t.title}|${t.artist}'.toLowerCase())) out.add(t);
+      }
+    }
+    return out.take(20).toList();
   }
 
   /// The offline backup queue: every CACHED song, most-recently-played first.
