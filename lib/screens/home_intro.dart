@@ -345,6 +345,12 @@ class _OnRepeatState extends State<_OnRepeat> {
             : all;
         if (recs.length < 4) return const SizedBox.shrink();
         final curId = c.current?.videoId;
+        // The exact list on screen, so a tap plays the row shown, not a freshly
+        // recomputed mix that may have reordered since this rendered.
+        final recTracks = [
+          for (final r in recs)
+            Track(videoId: r.videoId, title: r.title ?? 'Unknown', artist: r.artist, artUrl: r.art),
+        ];
         final first = recs.first;
         final art = (first.art != null && first.art!.isNotEmpty)
             ? first.art!
@@ -407,7 +413,7 @@ class _OnRepeatState extends State<_OnRepeat> {
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.play_circle_fill_rounded,
                           color: Colors.white, size: 30),
-                      onPressed: () => c.playRecommended(),
+                      onPressed: () => c.playRecommendedList(recTracks),
                     ),
                     const Icon(Icons.expand_more_rounded, color: Colors.white70),
                   ],
@@ -434,7 +440,7 @@ class _OnRepeatState extends State<_OnRepeat> {
                         // one playing. Null-guarded so an unresolved id can't
                         // light every row.
                         active: curId != null && r.videoId == curId,
-                        onPlay: () => c.playRecommendedAt(i),
+                        onPlay: () => c.playRecommendedList(recTracks, startIndex: i),
                         onQueue: () {
                           c.addTrackToQueue(t);
                           ScaffoldMessenger.of(context).showSnackBar(

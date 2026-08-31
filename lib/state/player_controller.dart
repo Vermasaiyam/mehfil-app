@@ -1052,9 +1052,18 @@ class PlayerController extends ChangeNotifier {
     return true;
   }
 
-  /// Play one song of the On Repeat mix by index (tapping a row in the expanded
-  /// card), keeping the whole mix as the queue so it plays on from there.
-  Future<void> playRecommendedAt(int index) => playRecommended(startIndex: index);
+  /// Play the On Repeat mix EXACTLY as it is shown (tapping a row in the expanded
+  /// card), rather than recomputing it. recommended() rebuilds from live history,
+  /// so if a song crossed into history between the card rendering and the tap, a
+  /// recompute could reorder the list and play a different song than the row the
+  /// listener actually tapped. Playing the rendered list keeps tap == row.
+  Future<void> playRecommendedList(List<Track> tracks, {int startIndex = 0}) async {
+    if (tracks.isEmpty) return;
+    _sourceInput = onRepeatId;
+    _listTitle = 'On Repeat';
+    await handler.setQueue(tracks, startIndex: startIndex.clamp(0, tracks.length - 1));
+    notifyListeners();
+  }
 
   /// The artists this device has played most (distinct songs per artist, in the
   /// listener's history), for a "Because you listened to {artist}" shelf. Only
