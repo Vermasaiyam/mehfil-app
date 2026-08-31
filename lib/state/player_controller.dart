@@ -997,10 +997,20 @@ class PlayerController extends ChangeNotifier {
           : handler.play();
     }
     if (handler.player.playing) return handler.pause();
+    final t = current;
+    // Nothing resumable under the play button: cold start only CUES the last
+    // song (paused), and a video-only song can't be cued at all — so the engine
+    // sits idle and handler.play() would do nothing (the "reopened the app,
+    // pressed play, silence" report). Resolve it from scratch via playAt, which
+    // also routes a video-only song to its video. A song merely paused mid-play
+    // is `ready` and just resumes.
+    if (t != null && handler.player.processingState == ProcessingState.idle) {
+      final i = currentIndex;
+      return playAt(i < 0 ? 0 : i, fromUser: false);
+    }
     // A video-only song has no audio to resume — pressing play means play the
     // VIDEO. Set the play intent, then open its now-playing surface (Theater),
     // instead of starting a dead audio source.
-    final t = current;
     if (t != null && t.audioUnplayable && t.videoId != null) {
       final r = handler.play();
       _openPlayer();
