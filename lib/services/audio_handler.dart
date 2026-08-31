@@ -209,6 +209,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// from under the retry loop (see the listener in the constructor).
   bool _loading = false;
 
+  /// Whether the track now loading is meant to START PLAYING once its source is
+  /// ready (a tap / skip / auto-advance), as opposed to being merely cued (the
+  /// cold-start restore, which sits paused at a saved position). `just_audio`
+  /// only reports `playing == true` AFTER play() is called — which is after the
+  /// resolve+setUrl, seconds later — so until then the play/pause button showed
+  /// PLAY even though the song was opened to play (the "tap a song, it opens on
+  /// the play button, not pause" report). While this is set and we're still
+  /// loading, the button reports PLAYING optimistically, so a tapped song shows
+  /// pause the instant it opens. Cleared by an explicit pause and by restore().
+  bool _intendPlaying = false;
+
   /// A ceiling on any single `setUrl`. A JioSaavn CDN redirect (or a googlevideo
   /// URL) can connect and then deliver nothing — `setUrl` never returns, no error
   /// fires, and the track sits at 0:00 with `--:--` forever (the "waited minutes
@@ -445,6 +456,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // if the cue errors (a cued source that fails is not an unplayable song —
     // we just fall through, and cold start has no gesture to skip on anyway).
     _loading = true;
+    _intendPlaying = false; // cold start cues at the saved position, paused
     try {
       var cued = false;
 
@@ -541,7 +553,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // _loading is set first so the momentary idle doesn't tear down the media
     // notification (see _broadcastState).
     _loading = true;
+    _intendPlaying = true; // a tap/skip/auto-advance opens the song to PLAY
     _cancelStall(); // a new load supersedes any pending stall check
+    _broadcastState(_player.playbackEvent); // flip the button to pause at once
     await _player.stop();
     if (token != _loadToken) return; // a newer tap superseded us during stop()
 
@@ -1169,6 +1183,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // Deliberate: from here on this is the listener's choice, so a later
     // interruption ending has nothing of ours to undo.
     _interrupted = false;
+    _intendPlaying = true;
     // In Theater the video carries the sound and the audio engine is only cued —
     // a lock-screen / Bluetooth / Android Auto play must resume the VIDEO, not
     // start the silent engine on top of it (two streams at once).
@@ -1183,6 +1198,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   @override
   Future<void> pause() async {
     _interrupted = false;
+    _intendPlaying = false; // an explicit pause overrides the loading optimism
     if (videoMode) {
       onInterruption?.call(false);
       refreshMediaState();
@@ -1468,7 +1484,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // show ITS play state and clock — the audio engine is paused-and-cued, so
     // reading _player here froze the icon on "paused" and stuck the seek bar.
     final vid = videoMode;
-    final playing = vid ? (isVideoPlaying?.call() ?? false) : _player.playing;
+    // While a tapped/skipped song is still resolving, just_audio hasn't been
+    // told to play yet (that happens after setUrl), so _player.playing is false
+    // and the button would read PLAY on a song opened to play. Report the intent
+    // optimistically until the real source takes over. Cleared by an explicit
+    // pause and by the cold-start restore (which cues paused).
+    final playing = vid
+        ? (isVideoPlaying?.call() ?? false)
+        : (_player.playing || (_loading && _intendPlaying));
     // Sound is coming out, so the rate limit is behind us — a later one starts
     // its own sweep rather than inheriting this one's count.
     if (playing) _rateLimitSkips = 0;
