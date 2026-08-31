@@ -715,7 +715,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (js != null) return;
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
       final vid = videoId ?? await _resolver.ensureVideoId(track);
-      if (vid != null) await _resolver.prewarm(vid);
+      if (vid == null) return;
+      await _resolver.prewarm(vid); // warm the stream candidates (memoised)
+      // The big switch gap is here: a song JioSaavn doesn't have pays the whole
+      // YouTube stream/download ladder AT the skip. Warming the candidates above
+      // still leaves the bytes to fetch. So fetch them NOW, during the current
+      // song — it's the same file the skip would download anyway, just earlier,
+      // and the next play then reuses it as an instant local file (setFilePath).
+      // Gated to the offline-backup setting so a play-and-forget user isn't made
+      // to keep it; markCached only after a COMPLETE download, so an interrupted
+      // warm never leaves a truncated file behind to be played.
+      if (autoBackup) {
+        final file = await audioCache.fileFor(vid);
+        if (!(await audioCache.isCached(vid) && await file.exists())) {
+          if (await _resolver.downloadTo(vid, file, video: false)) {
+            await audioCache.markCached(vid);
+          }
+        }
+      }
     } catch (_) {/* best-effort */}
   }
 
