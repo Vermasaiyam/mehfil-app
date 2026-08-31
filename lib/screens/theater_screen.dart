@@ -37,6 +37,10 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   bool _fullscreen = false;
   bool _exiting = false;
   bool _resumePlaying = true;
+  /// An interruption (e.g. headphones unplugged) that arrived while a video was
+  /// still loading, so onInterruption couldn't reach it — honoured by _load so
+  /// the freshly-loaded video doesn't start playing out the speaker.
+  bool _pausePending = false;
   /// Video-quality variants for the current song (best first) and the label the
   /// listener picked. The choice is remembered across songs; when a song lacks
   /// that exact label it falls back to the highest it does have.
@@ -65,7 +69,12 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     audioHandler.isVideoPlaying = () => _video?.value.isPlaying ?? false;
     audioHandler.onInterruption = (resume) {
       final v = _video;
-      if (v == null || !v.value.isInitialized) return;
+      if (v == null || !v.value.isInitialized) {
+        // No video to act on yet (still loading) — remember a pause so _load
+        // doesn't start it playing when it finishes.
+        _pausePending = !resume;
+        return;
+      }
       if (resume) {
         v.play();
       } else {
@@ -83,7 +92,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       audioHandler.updateVideoProgress(pos);
       if (mounted) setState(() {});
     };
-    _load(startAt);
+    _load(startAt, play: _resumePlaying);
     // Follow prev/next (and auto-advance): reload when the track changes. Key off
     // the MediaItem's own id (videoId OR searchQuery — always present), NOT the
     // track's videoId, which is null for JioSaavn/imported songs until resolved:
@@ -120,7 +129,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     }
   }
 
-  Future<void> _load(Duration at) async {
+  Future<void> _load(Duration at, {bool play = true}) async {
     setState(() => _loading = true);
     final old = _video;
     _video = null;
@@ -148,11 +157,18 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
         return;
       }
       await v.seekTo(at);
-      // Re-arm the focus-handoff swallow: this play() re-grabs audio focus and
-      // re-emits the handoff the handler must ignore, on every (re)load — not
-      // just the first when entering Theater.
-      audioHandler.armVideoHandoff();
-      await v.play();
+      // Play only if the song was playing (a paused song opened in Theater, or a
+      // quality switch while paused, must stay paused), and not if an interruption
+      // (headphones unplugged) landed while this was still loading.
+      final shouldPlay = play && !_pausePending;
+      _pausePending = false;
+      if (shouldPlay) {
+        // Re-arm the focus-handoff swallow: this play() re-grabs audio focus and
+        // re-emits the handoff the handler must ignore, on every (re)load — not
+        // just the first when entering Theater.
+        audioHandler.armVideoHandoff();
+        await v.play();
+      }
       // Honour the speed the listener chose in the player — the video ignored
       // it before, playing at 1x however fast the audio was set to go.
       await v.setPlaybackSpeed(_c.speed);
@@ -181,7 +197,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     if (label == _quality || _loading) return;
     _resumePlaying = _video?.value.isPlaying ?? true;
     _quality = label;
-    await _load(_video?.value.position ?? Duration.zero);
+    await _load(_video?.value.position ?? Duration.zero, play: _resumePlaying);
   }
 
   bool _advancing = false;
