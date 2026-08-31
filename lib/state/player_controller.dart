@@ -520,9 +520,16 @@ class PlayerController extends ChangeNotifier {
 
   /// Enter video mode: cue the audio to stay paused, so the Theater's video can
   /// carry the sound without two streams playing at once.
+  ///
+  /// Pause the audio engine BEFORE flipping videoMode. If we set videoMode first,
+  /// handler.pause() takes its video branch and fires Theater's freshly-installed
+  /// onInterruption(false) — while the video controller is still null — which
+  /// latches _pausePending and makes the just-opened video load PAUSED (the "auto
+  /// switch to video didn't play" bug). Pausing first hits the real audio engine,
+  /// and the video then autoplays.
   Future<void> enterVideoMode() async {
-    handler.videoMode = true;
     await handler.pause();
+    handler.videoMode = true;
     notifyListeners();
   }
 

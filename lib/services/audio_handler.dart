@@ -1316,8 +1316,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // always a linear step — the order shown is the order that plays.
     final next = _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
     if (next != null) {
-      await playAt(next);
-    } else if (onQueueEnd != null) {
+      await playAt(next); // clears any minimized video via its videoMinimized guard
+      return;
+    }
+    // Nothing to advance to. If a minimized mini-bar video was playing, tear it
+    // down and leave video mode HERE — the terminal branches below never reach
+    // playAt, so without this the finished video would stay frozen in the mini
+    // bar with video mode stuck on (and a later Play couldn't restart cleanly).
+    if (videoMinimized) {
+      onExitMiniVideo?.call();
+      videoMinimized = false;
+      videoMode = false;
+    }
+    if (onQueueEnd != null) {
       // End of the list, repeat off — hand off to the library chain.
       await onQueueEnd!();
     } else {

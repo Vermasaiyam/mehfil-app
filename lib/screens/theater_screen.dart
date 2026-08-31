@@ -62,9 +62,17 @@ class MiniVideo {
           v.value.position >= d - const Duration(milliseconds: 400) &&
           !v.value.isPlaying &&
           !_ending) {
-        _ending = true;
-        // Moving to the next song tears this down via playAt -> onExitMiniVideo.
-        audioHandler.skipToNext();
+        // Repeat-One replays the SAME clip (the audio engine's repeat-one branch
+        // is skipped in video mode), matching Theater's own _onTick — without
+        // this a watched song on Repeat-One wrongly advanced.
+        if (audioHandler.repeat == RepeatMode.one) {
+          v.seekTo(Duration.zero);
+          v.play();
+        } else {
+          _ending = true;
+          // Moving to the next song tears this down via playAt -> onExitMiniVideo.
+          audioHandler.skipToNext();
+        }
       }
     };
     v.addListener(_tick!);
