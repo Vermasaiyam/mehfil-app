@@ -260,6 +260,17 @@ class SyncService {
     return '$played.$likedNow.$withLike.$pMax.$lMax.$removed.$rMax';
   }
 
+  /// An exact, per-song signature keyed by id — every field that lands in the
+  /// account doc. Unlike [_songsFingerprint] (a lossy summary used to decide
+  /// whether local moved), this is compared against what the account actually
+  /// holds to decide whether a write is even needed, so it can never mask a real
+  /// difference.
+  static Map<String, String> _songSig(List<SongEntry> xs) => {
+        for (final e in xs)
+          e.videoId:
+              '${e.playedAt}|${e.likedAt}|${e.removedAt}|${e.title}|${e.artist}|${e.artUrl}',
+      };
+
   /// Send history + liked up, but only when they actually changed. Returns true
   /// if it wrote. Identical data is never rewritten — even under [force] — so
   /// re-syncing an already-synced profile issues no write. ([force] is kept for
@@ -283,13 +294,24 @@ class SyncService {
       // writes last.
       final snap = await _songsDoc(uid).get();
       final raw = snap.data()?['entries'];
-      if (raw is List) {
-        await songs.merge(raw
-            .whereType<Map>()
-            .map((m) => SongEntry.fromJson(Map<String, dynamic>.from(m)))
-            .toList());
-      }
+      final serverEntries = raw is List
+          ? raw
+              .whereType<Map>()
+              .map((m) => SongEntry.fromJson(Map<String, dynamic>.from(m)))
+              .toList()
+          : <SongEntry>[];
+      if (serverEntries.isNotEmpty) await songs.merge(serverEntries);
       final merged = await songs.all();
+      // The merge above still ran (a forced sync always pulls), but if the result
+      // is exactly what the account already holds, there is nothing to send —
+      // skip the write so a relaunch that only re-syncs doesn't rewrite an
+      // identical doc. This is an exact per-song comparison, not the lossy
+      // fingerprint, so it can never skip a real change (a stale like can't
+      // survive on the account).
+      if (mapEquals(_songSig(merged), _songSig(serverEntries))) {
+        await prefs.setString(_songsKey(uid), _songsFingerprint(merged));
+        return false;
+      }
       await _songsDoc(uid).set({
         'entries': merged.map((e) => e.toJson()).toList(),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -440,12 +462,16 @@ class SyncService {
     });
   }
 
-  String _deviceFingerprint(int dSeconds, int dSongs, List<PlayEvent> events) =>
-      '$dSeconds:$dSongs:${events.length}:${events.isEmpty ? 0 : events.last.ts}';
+  String _deviceFingerprint(
+          int dSeconds, int dSongs, List<PlayEvent> events, String appTag) =>
+      '$dSeconds:$dSongs:${events.length}:${events.isEmpty ? 0 : events.last.ts}:$appTag';
 
   /// Send THIS device's listening — its delta since the baseline, plus its
   /// capped play log — to its own slot. One write, on the same cadence as songs,
-  /// never per play. Skips itself when nothing changed unless forced.
+  /// never per play. Skips itself whenever nothing changed — the fingerprint now
+  /// covers the app version, so even a forced launch is a no-op unless the delta,
+  /// the log, or the installed version actually moved. [force] is kept for call-
+  /// site symmetry with the other pushers.
   Future<bool> pushDeviceStats({bool force = false}) async {
     final uid = _uid;
     if (!FirebaseService.enabled || uid == null) return false;
@@ -455,12 +481,17 @@ class SyncService {
       final events = await playLog.events();
       final dSeconds = (s.seconds - base.seconds) > 0 ? s.seconds - base.seconds : 0;
       final dSongs = (s.songs - base.songs) > 0 ? s.songs - base.songs : 0;
-      final print = _deviceFingerprint(dSeconds, dSongs, events);
+      // Version/build are part of the fingerprint so an app update still forces a
+      // write (to re-stamp the version), but an unchanged relaunch does not — even
+      // under `force`. Without the version in the print, forcing on every launch
+      // rewrote this device's slot with identical data.
+      final pkg = await PackageInfo.fromPlatform();
+      final print = _deviceFingerprint(
+          dSeconds, dSongs, events, '${pkg.version}+${pkg.buildNumber}');
       final prefs = await SharedPreferences.getInstance();
-      if (!force && prefs.getString(_deviceStatsPushedKey(uid)) == print) return false;
+      if (prefs.getString(_deviceStatsPushedKey(uid)) == print) return false;
 
       await _ensureBaseline(uid, s);
-      final pkg = await PackageInfo.fromPlatform();
       await _devices(uid).doc(await DeviceId.get()).set({
         'dSeconds': dSeconds,
         'dSongs': dSongs,
