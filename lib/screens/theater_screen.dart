@@ -55,7 +55,7 @@ class MiniVideo {
       final sec = v.value.position.inSeconds;
       if (sec != _lastSec) {
         _lastSec = sec;
-        audioHandler.updateVideoProgress(v.value.position);
+        audioHandler.updateVideoProgress(v.value.position, duration: v.value.duration);
       }
       final d = v.value.duration;
       if (d > Duration.zero &&
@@ -336,7 +336,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     final sec = v.value.position.inSeconds;
     if (sec != _lastPushedSecond) {
       _lastPushedSecond = sec;
-      audioHandler.updateVideoProgress(v.value.position);
+      audioHandler.updateVideoProgress(v.value.position, duration: v.value.duration);
     }
     final d = v.value.duration;
     if (d > Duration.zero &&

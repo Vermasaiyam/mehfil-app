@@ -1138,10 +1138,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// timeline advances while the audio engine is only cued (position frozen).
   Duration _videoPos = Duration.zero;
 
-  /// Called by the Theater on each video tick so the lock screen shows the
-  /// video's real position and play/pause state, not the cued engine's.
-  void updateVideoProgress(Duration position) {
+  /// Called by the Theater / mini-bar video on each tick so the lock screen and
+  /// the mini progress bar show the video's real position, duration and play
+  /// state — not the cued (idle) audio engine's. The video's own duration, when
+  /// known, becomes the media item's length so every timeline reads correctly.
+  void updateVideoProgress(Duration position, {Duration? duration}) {
     _videoPos = position;
+    if (duration != null && duration > Duration.zero) {
+      final item = mediaItem.value;
+      if (item != null && item.duration != duration) {
+        mediaItem.add(item.copyWith(duration: duration));
+      }
+    }
     refreshMediaState();
   }
 
@@ -1541,8 +1549,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // "--:--" and un-draggable while the in-app bar — reading the player directly
     // — was fine. Fall back to the queue's own figure for this track.
     final item = mediaItem.value;
-    final knownDur = _player.duration ??
-        (current?.seconds != null ? Duration(seconds: current!.seconds!) : null);
+    // In video mode the video's own length is the truth (pushed via
+    // updateVideoProgress); don't overwrite it with the audio track's figure.
+    final knownDur = vid
+        ? null
+        : (_player.duration ??
+            (current?.seconds != null ? Duration(seconds: current!.seconds!) : null));
     if (item != null && knownDur != null && knownDur > Duration.zero &&
         item.duration != knownDur) {
       mediaItem.add(item.copyWith(duration: knownDur));

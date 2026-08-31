@@ -1104,6 +1104,7 @@ class _MiniProgressState extends State<_MiniProgress> {
   String? _itemId;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<MediaItem?>? _itemSub;
+  StreamSubscription<PlaybackState>? _stateSub;
 
   @override
   void initState() {
@@ -1128,7 +1129,20 @@ class _MiniProgressState extends State<_MiniProgress> {
       }
     });
     _posSub = audioHandler.player.positionStream.listen((p) {
-      if (mounted) setState(() => _pos = p);
+      // In video mode the audio engine is paused/idle — the VIDEO carries the
+      // clock, so ignore the engine here and take position from the media state
+      // (below), which the video ticker keeps current.
+      if (mounted && !audioHandler.videoMode) setState(() => _pos = p);
+    });
+    // Video mode (Theater, or a minimized mini-bar video): the media state's
+    // updatePosition IS the video's clock, and its duration follows the song.
+    _stateSub = audioHandler.playbackState.listen((s) {
+      if (!mounted || !audioHandler.videoMode) return;
+      setState(() {
+        _pos = s.updatePosition;
+        final d = audioHandler.mediaItem.value?.duration;
+        if (d != null) _dur = d;
+      });
     });
   }
 
@@ -1136,6 +1150,7 @@ class _MiniProgressState extends State<_MiniProgress> {
   void dispose() {
     _posSub?.cancel();
     _itemSub?.cancel();
+    _stateSub?.cancel();
     super.dispose();
   }
 
