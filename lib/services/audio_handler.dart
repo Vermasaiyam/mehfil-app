@@ -819,7 +819,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
       final vid = videoId ?? await _resolver.ensureVideoId(track);
       if (vid == null) return;
-      await _resolver.prewarm(vid); // warm the stream candidates (memoised)
+      // Determine the next song's TYPE ahead of the tap: warm its audio
+      // candidates (memoised for the actual play) and, if it has NO audio
+      // streams at all — a genuine video-only song, not a transient rate-limit —
+      // mark it now. The switch then goes STRAIGHT to video instead of grinding
+      // the whole audio ladder at the tap. Only zero-streams counts as
+      // video-only, so a song whose streams merely fail later in the player is
+      // never wrongly pinned to video.
+      final cands = await _resolver.audioCandidates(vid);
+      if (cands.isEmpty) {
+        if (!_resolver.rateLimited && track.videoId != null) {
+          track.audioUnplayable = true;
+          mlog('play', 'prewarm: "${track.title}" is video-only — marked ahead of the tap');
+        }
+        return;
+      }
       // The big switch gap is here: a song JioSaavn doesn't have pays the whole
       // YouTube stream/download ladder AT the skip. Warming the candidates above
       // still leaves the bytes to fetch. So fetch them NOW, during the current
@@ -1288,6 +1302,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     await stop();
     await super.onTaskRemoved();
   }
+
+  /// The index the queue would advance to next — honouring shuffle order and
+  /// wrap-around under Repeat-All — so the controller can PRE-WARM that exact
+  /// song while the current one plays (including the last→first wrap, which a
+  /// plain forward scan misses). Null when there's nothing next.
+  int? get nextPlayableIndex =>
+      _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
 
   @override
   Future<void> skipToNext() => _advance();
