@@ -75,20 +75,26 @@ class _MainShellState extends State<MainShell> {
     if (mounted) _startFirstRunFlow();
   }
 
-  /// First-run: personalize (new guests, sparse home), then nudge sign-in, then
-  /// the guided tour — one at a time so they never stack.
+  /// First-run: personalize (anyone with little listening and no taste yet),
+  /// then nudge sign-in, then the guided tour — one at a time so they never stack.
   Future<void> _startFirstRunFlow() async {
     if (!mounted) return;
-    final signedIn = authService.user != null;
+    // A signed-in listener's taste may already live on their account (picked on
+    // another device) — adopt it before deciding, so someone already onboarded
+    // isn't asked again.
+    if (authService.user != null && !settings.hasTaste) {
+      final remote = await syncService.pullTaste();
+      if (!mounted) return;
+      if (remote != null) await settings.applyRemoteTaste(remote.genres, remote.artists);
+    }
     var shownWizard = false;
-    // Taste wizard — only a brand-new GUEST with a sparse home. A signed-in
-    // listener's taste comes from their account; an existing one with content is
-    // not interrupted (marked handled so it never nags; Settings still offers it).
-    if (!settings.tasteSeen && !signedIn) {
+    // Taste wizard for ANYONE (guest or signed-in) with no taste yet and too
+    // little listening to personalize from (< 10 songs). With more, it's skipped:
+    // the home's "Because you listened" + the auto-radio take over from habits.
+    if (!settings.tasteSeen && !settings.hasTaste) {
       final songs = (await songsService.all()).length;
       if (!mounted) return;
-      final lists = context.read<PlayerController>().savedLists.where((l) => l.count > 1).length;
-      if (songs < 8 && lists == 0) {
+      if (songs < 10) {
         shownWizard = true;
         await Navigator.of(context).push(OnboardingScreen.route());
       } else {
