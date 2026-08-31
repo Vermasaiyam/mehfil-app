@@ -755,6 +755,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       //    googlevideo ("Source error") even for AAC-LC, while youtube_explode's
       //    Dart HTTP reaches it fine. Then we skip straight to download so every
       //    track doesn't waste time failing here.
+      // A video we can fall back to: don't spend the extra client round-trips
+      // chasing audio — reach the video sooner (the "took too long to switch to
+      // video" report).
+      final canShowVideo =
+          inForeground && onAudioNeedsVideo != null && track.videoId != null;
       if (_directStreamOk != false) {
         var candidates = audioStreams;
         if (candidates.isNotEmpty) {
@@ -762,11 +767,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
             _directStreamOk = true;
             return;
           }
-          final more = await _resolver.audioCandidates(videoId, skip: {candidates.first.client});
-          if (token != _loadToken) return;
-          if (more.isNotEmpty && await _tryCandidates(videoId, more, token)) {
-            _directStreamOk = true;
-            return;
+          // The first client's ranked list already spans codecs; a SECOND client
+          // is worth trying ONLY when there's no video to fall back to, since a
+          // refusal is usually per-IP (every client 403s) and the retry just
+          // delays the video.
+          if (!canShowVideo) {
+            final more = await _resolver.audioCandidates(videoId, skip: {candidates.first.client});
+            if (token != _loadToken) return;
+            if (more.isNotEmpty && await _tryCandidates(videoId, more, token)) {
+              _directStreamOk = true;
+              return;
+            }
           }
         }
         if (token != _loadToken) return;
@@ -794,15 +805,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         return;
       }
 
-      // A song we can show as VIDEO should switch to it NOW, not after a slow
-      // full-file download: that download is served at ~playback speed, so
-      // trying it first made switching to video take over a minute. So in the
-      // foreground with a video, go straight to video here. The full download
-      // stays the last resort ONLY when there is no video to show — in the
-      // background, or a song with no muxed stream — where it's the one path
-      // left before skipping.
-      final canShowVideo =
-          inForeground && onAudioNeedsVideo != null && track.videoId != null;
+      // A song we can show as VIDEO (canShowVideo, computed above) should switch
+      // to it NOW, not after a slow full-file download: that download is served
+      // at ~playback speed, so trying it first made switching to video take over
+      // a minute. The full download stays the last resort ONLY when there is no
+      // video to show — in the background, or a song with no muxed stream —
+      // where it's the one path left before skipping.
       if (!canShowVideo) {
         // 5. Download the bytes with youtube_explode (its Dart HTTP works where
         //    the player's doesn't) and play the local file — and cache it.
