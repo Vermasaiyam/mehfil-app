@@ -1320,9 +1320,20 @@ class PlayerController extends ChangeNotifier {
     // Deduped by the current TRACK (not its index) so it fires once per song and
     // still fires for a NEW queue that happens to start at the same index.
     final ci = handler.currentIndex;
-    if (!identical(t, _lastPrewarmTrack) && online && ci + 1 < tracks.length) {
+    // Prewarm the next track that can play AUDIO — stepping over any known
+    // video-only ones — so a background skip lands on a backup that's already
+    // ready. (First time through a video-only song is unknown, so this is just
+    // ci+1; once it's learned to need video, the warm moves to the one after.)
+    int? backup;
+    for (var i = ci + 1; i < tracks.length; i++) {
+      if (!tracks[i].missing && !tracks[i].audioUnplayable) {
+        backup = i;
+        break;
+      }
+    }
+    if (backup != null && !identical(t, _lastPrewarmTrack) && online) {
       _lastPrewarmTrack = t;
-      unawaited(handler.prewarm(tracks[ci + 1]));
+      unawaited(handler.prewarm(tracks[backup]));
     }
 
     // History + Mixes are keyed by videoId (the sync/dedup key). A recommendation

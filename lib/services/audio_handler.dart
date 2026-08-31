@@ -545,13 +545,23 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // recurring video-only song open the video INSTANTLY, so it never feels like
     // a network stall. Background (onAudioNeedsVideo returns false) still resolves
     // audio normally so a locked phone isn't yanked into video.
-    if (track.audioUnplayable && track.videoId != null && onAudioNeedsVideo != null && !videoMode) {
+    if (track.audioUnplayable && track.videoId != null && !videoMode) {
       if (token == _loadToken) _loading = false; // returning before the try/finally
-      if (onAudioNeedsVideo!(track)) {
+      if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
         mlog('play', 'known video-only "${track.title}" → straight to video');
         return;
       }
-      track.audioUnplayable = false; // declined (background) — resolve as usual
+      // Background: video can't play behind a locked screen. Quietly step PAST
+      // this song to the next audio-playable one (prewarm has it ready) — WITHOUT
+      // re-grinding its audio and WITHOUT losing it: it keeps its place and plays
+      // as video the moment the app is in front again. _advance skips it via
+      // _playableNow. (In front, the branch above already opened Theater.)
+      if (!inForeground) {
+        mlog('play', 'video-only "${track.title}" in background → skip, keep for video');
+        unawaited(_advance());
+        return;
+      }
+      track.audioUnplayable = false; // no nav in front (rare) — resolve as usual
     }
     // _loading tells the event-stream listener not to skip this track while
     // we're still resolving it — a source's async "Source error" (or a stale one
@@ -652,22 +662,26 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         return;
       }
       // Every audio path failed, but we DO hold a videoId — the muxed video can
-      // still play this song in Theater. Offer that instead of dropping it; the
-      // UI switches to video mode. Only when it declines (background, no nav) do
-      // we fall back to skipping.
-      if (onAudioNeedsVideo != null) {
-        track.audioUnplayable = true;
+      // still play this song in Theater. Remember that (audioUnplayable) so it's
+      // never re-ground for audio again, and never lost.
+      if (track.videoId != null) {
+        track.audioUnplayable = true; // learned: this song needs video
         // _loading is cleared here (not in finally) because the UI is about to
         // load the video and this playAt is done — leaving it set would block the
         // event-stream skip guard against the wrong track.
         if (token == _loadToken) _loading = false;
-        if (onAudioNeedsVideo!(track)) {
+        if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
           mlog('play', 'audio failed id=$videoId → switching to video mode');
           return;
         }
-        track.audioUnplayable = false; // declined — treat as unplayable
+        // Background: keep the song (it plays as video in front) and step PAST it
+        // to the next audio-playable track — NOT missing, so it survives for later.
+        mlog('play', 'audio failed id=$videoId in background → skip, keep for video');
+        unawaited(_advance());
+        return;
       }
-      mlog('play', 'all playback paths failed id=$videoId → skip "${track.title}"');
+      // No videoId either — genuinely nothing to play. Drop it.
+      mlog('play', 'all playback paths failed (no video) "${track.title}" → skip');
       _skipUnplayable(track);
     } finally {
       if (token == _loadToken) _loading = false;
@@ -1311,25 +1325,34 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         _ => 'drawable/ic_repeat', // off and all share the glyph (monochrome)
       };
 
+  /// Can this track play RIGHT NOW? No if it's gone (missing). No, either, if
+  /// it's a known video-only song while the app is BACKGROUNDED — video can't
+  /// play behind a locked screen, so playback steps PAST it (it stays in the
+  /// queue, ready to play as video the moment the app is in front again) rather
+  /// than stalling on it. In the foreground a video-only song IS playable — it
+  /// opens in Theater — so it's never skipped there.
+  bool _playableNow(Track t) =>
+      !t.missing && !(t.audioUnplayable && !inForeground);
+
   int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;
     for (var i = _index + step; i >= 0 && i < _queue.length; i += step) {
-      if (!_queue[i].missing) return i;
+      if (_playableNow(_queue[i])) return i;
     }
     if (!loop) return null;
     // Wrap around.
     if (forward) {
       for (var i = 0; i < _index; i++) {
-        if (!_queue[i].missing) return i;
+        if (_playableNow(_queue[i])) return i;
       }
     } else {
       for (var i = _queue.length - 1; i > _index; i--) {
-        if (!_queue[i].missing) return i;
+        if (_playableNow(_queue[i])) return i;
       }
     }
     // Repeat-all with only the current track playable (e.g. a one-song queue)
     // loops it, rather than falling through to the next saved playlist.
-    if (!_queue[_index].missing) return _index;
+    if (_playableNow(_queue[_index])) return _index;
     return null;
   }
 
