@@ -113,6 +113,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   final JioSaavnService _jiosaavn = JioSaavnService();
   final AudioCache audioCache = AudioCache();
 
+  /// Whether the audio engine holds no source. just_audio's `stop()` does NOT
+  /// zero its position — `_player.position` keeps the PREVIOUS song's value until
+  /// a new source loads. So after switching to a song that fails to load
+  /// (rate-limited / busy), the engine sits idle at the old position, and any bar
+  /// reading position would show the last song's time on the new one. The UI and
+  /// the broadcast treat idle as position 0.
+  bool get engineIdle => _player.processingState == ProcessingState.idle;
+
   /// Set by [main] from the connectivity service. Offline, playback only uses
   /// what's already cached — nothing is resolved or streamed.
   bool Function() isOnline = () => true;
@@ -1663,8 +1671,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         ProcessingState.completed => AudioProcessingState.completed,
       },
       playing: playing,
-      updatePosition: vid ? _videoPos : _player.position,
-      bufferedPosition: _player.bufferedPosition,
+      // Idle = no source loaded; _player.position is the PREVIOUS song's stale
+      // value (stop() doesn't zero it), so report 0 for the new/failed song.
+      updatePosition: vid ? _videoPos : (engineIdle ? Duration.zero : _player.position),
+      bufferedPosition: engineIdle ? Duration.zero : _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _index,
     ));

@@ -327,7 +327,9 @@ class _SeekState extends State<_Seek> {
     // the change, so the old song's time and full progress bar would stick under
     // the new title. Mid-load, seed zero + the new track's known length instead.
     final loading = context.read<PlayerController>().buffering;
-    _pos = loading ? Duration.zero : audioHandler.player.position;
+    _pos = (loading || audioHandler.engineIdle)
+        ? Duration.zero
+        : audioHandler.player.position;
     _dur = audioHandler.mediaItem.value?.duration ??
         (loading ? null : audioHandler.player.duration);
     _itemId = audioHandler.mediaItem.value?.id;
@@ -363,7 +365,9 @@ class _SeekState extends State<_Seek> {
     // Listen to BOTH: position ticks while playing, duration changes the instant
     // a new song loads — so skipping a track resets the bar and the times.
     _posSub = audioHandler.player.positionStream.listen((p) {
-      if (mounted) setState(() => _pos = p);
+      // Idle = no source; stop() leaves the previous song's position on the
+      // stream, which would overwrite the reset on a failed/rate-limited switch.
+      if (mounted && !audioHandler.engineIdle) setState(() => _pos = p);
     });
     _durSub = audioHandler.player.durationStream.listen((d) {
       if (mounted) setState(() => _dur = d);

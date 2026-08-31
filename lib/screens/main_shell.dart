@@ -1110,7 +1110,7 @@ class _MiniProgressState extends State<_MiniProgress> {
   @override
   void initState() {
     super.initState();
-    _pos = audioHandler.player.position;
+    _pos = audioHandler.engineIdle ? Duration.zero : audioHandler.player.position;
     _dur = audioHandler.mediaItem.value?.duration ?? audioHandler.player.duration;
     _itemId = audioHandler.mediaItem.value?.id;
     // Duration comes from the media item (which flips atomically on a track
@@ -1148,7 +1148,12 @@ class _MiniProgressState extends State<_MiniProgress> {
       // In video mode the audio engine is paused/idle — the VIDEO carries the
       // clock, so ignore the engine here and take position from the media state
       // (below), which the video ticker keeps current.
-      if (mounted && !audioHandler.videoMode) setState(() => _pos = p);
+      // Idle = no source loaded; stop() leaves the PREVIOUS song's position on
+      // the stream, which would overwrite the reset-to-0 on a switch that failed
+      // to load (rate-limited / busy). Ignore the stream while idle.
+      if (mounted && !audioHandler.videoMode && !audioHandler.engineIdle) {
+        setState(() => _pos = p);
+      }
     });
     // Video mode (Theater, or a minimized mini-bar video): the media state's
     // updatePosition IS the video's clock, and its duration follows the song.
