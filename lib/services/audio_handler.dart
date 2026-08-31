@@ -205,6 +205,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// so the playbackEventStream's async source-errors don't skip the song out
   /// from under the retry loop (see the listener in the constructor).
   bool _loading = false;
+
+  /// A ceiling on any single `setUrl`. A JioSaavn CDN redirect (or a googlevideo
+  /// URL) can connect and then deliver nothing — `setUrl` never returns, no error
+  /// fires, and the track sits at 0:00 with `--:--` forever (the "waited minutes
+  /// and it never played" report). On timeout the source is treated as failed, so
+  /// the play ladder falls through to the next source and, in the end, to video.
+  static const _setUrlTimeout = Duration(seconds: 12);
+
   /// Whether the player can stream googlevideo URLs directly on this device:
   /// null = not yet known, true = works, false = refused (use download-and-play
   /// straight away). Learned once per session so we don't retry a dead path on
@@ -748,13 +756,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     if (hint != null) {
       try {
         if (token != _loadToken) return true;
-        await _player.setUrl(hint);
+        await _player.setUrl(hint).timeout(_setUrlTimeout);
         if (token != _loadToken) return true;
         if (play && !videoMode) await _player.play();
         mlog('play', 'jiosaavn hint ${play ? "playing" : "cued"} "${track.title}"');
         return true;
       } catch (e) {
-        track.saavnUrl = null; // don't retry a URL that just failed
+        track.saavnUrl = null; // don't retry a URL that just failed (or timed out)
         mlog('play', 'jiosaavn hint failed "${track.title}" — re-resolving: ${e.toString().split("\n").first}');
       }
     }
@@ -783,7 +791,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
       mlog('play', 'jiosaavn setUrl "${track.title}"');
-      await _player.setUrl(url); // plain CDN file — no headers, no deciphering
+      await _player.setUrl(url).timeout(_setUrlTimeout); // plain CDN — no headers
       if (token != _loadToken) return true;
       if (play && !videoMode) await _player.play();
       mlog('play', 'jiosaavn ${play ? "playing" : "cued"} "${track.title}" '
@@ -868,7 +876,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         mlog('play', 'setUrl id=$videoId client=${c.client} host=${Uri.tryParse(c.url)?.host}');
         // Send the client User-Agent so googlevideo serves the same stream it
         // handed us (default UA → 403 "Source error").
-        await _player.setUrl(c.url, headers: c.headers);
+        await _player.setUrl(c.url, headers: c.headers).timeout(_setUrlTimeout);
         if (token != _loadToken) return true;
         // In Theater the video plays the sound; the audio is only cued so
         // leaving Theater can resume it instantly at the right spot.
