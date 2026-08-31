@@ -265,6 +265,15 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // The media notification's like button ↔ the current song's liked state.
     audioHandler.isCurrentLiked = () => _controller.isCurrentLiked;
     audioHandler.onToggleLike = () => _controller.toggleLikeCurrent();
+    // A song started from a tap (search, a playlist, Liked, history, a
+    // recommendation, the queue) brings the full player up on its own, so the
+    // now-playing screen is one action away everywhere. Auto-advance, radio and
+    // the playlist roll never call this. pushOnceNav de-dupes, so an already-open
+    // player is left as it is.
+    _controller.onUserPlay = () {
+      final nav = navigatorKey.currentState;
+      if (nav != null) pushOnceNav(nav, PlayerScreen.route());
+    };
     // Feed the graded network state into the player so its offline-mode gating
     // (Spotify-style: only cached content stays live) tracks the connection.
     _controller.setNetworkQuality(networkQuality.quality);

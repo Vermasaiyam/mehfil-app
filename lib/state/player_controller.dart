@@ -321,6 +321,7 @@ class PlayerController extends ChangeNotifier {
     await handler.setQueue([track]);
     unawaited(songIndex.record([track], listTitle: track.title, listId: track.videoId));
     notifyListeners();
+    _openPlayer();
   }
 
   Future<void> open(String input) async {
@@ -354,6 +355,7 @@ class PlayerController extends ChangeNotifier {
       _sourceInput = text;
       _listTitle = resolved.title;
       await handler.setQueue(resolved.tracks);
+      _openPlayer();
       await _remember(text, resolved.title, resolved.tracks);
       unawaited(songIndex.record(resolved.tracks,
           listTitle: resolved.title, listId: text));
@@ -589,6 +591,7 @@ class PlayerController extends ChangeNotifier {
       await handler.setQueue(
           [Track(videoId: song.videoId, title: song.title, artist: song.artist)]);
       notifyListeners();
+      _openPlayer();
       return;
     }
     if (song.listId != null && song.listId!.isNotEmpty) {
@@ -600,7 +603,7 @@ class PlayerController extends ChangeNotifier {
 
   /// Reopen a saved list without any network round-trip for the list itself,
   /// starting at [startIndex] (a song tapped inside the list on the home tab).
-  Future<void> openSaved(SavedList entry, {int startIndex = 0}) async {
+  Future<void> openSaved(SavedList entry, {int startIndex = 0, bool fromUser = true}) async {
     // A list pulled from the account carries no tracks — re-import it from its
     // source the moment it is opened. Except a list the listener BUILT: its id
     // is not a source, so there is nothing to re-import and an empty one simply
@@ -621,6 +624,7 @@ class PlayerController extends ChangeNotifier {
     final fresh = entry.tracks.map((t) => Track.fromJson(t.toJson())).toList();
     await handler.setQueue(fresh,
         startIndex: startIndex.clamp(0, fresh.length - 1));
+    if (fromUser) _openPlayer();
     await _remember(entry.id, entry.title, fresh); // bump recency / play count
     unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
     unawaited(_hydrateSpotifyArt()); // each song's own cover, not the list's
@@ -880,7 +884,7 @@ class PlayerController extends ChangeNotifier {
     final ids = savedLists.map((e) => e.id).toList();
     final cur = ids.indexOf(_sourceInput ?? '');
     final next = cur < 0 ? 0 : (cur + 1) % savedLists.length;
-    await openSaved(savedLists[next]);
+    await openSaved(savedLists[next], fromUser: false); // auto-roll, not a tap
   }
 
   /// Keep the music going when a queue ends and there's nowhere to roll into:
@@ -892,7 +896,7 @@ class PlayerController extends ChangeNotifier {
       await handler.pause();
       return;
     }
-    await playTracks(radio, title: 'Radio');
+    await playTracks(radio, title: 'Radio', fromUser: false); // auto-radio, not a tap
   }
 
   /// Songs for the auto-radio — from the artists the listener actually plays
@@ -966,7 +970,19 @@ class PlayerController extends ChangeNotifier {
 
   // ── transport ────────────────────────────────────────────────────────────
 
-  Future<void> playAt(int index) => handler.playAt(index);
+  /// Set by the app shell to open the full player screen. Called whenever a song
+  /// starts from a USER action — a tap in search, a playlist, Liked, history, the
+  /// queue, a recommendation — so the now-playing screen comes up on its own.
+  /// Deliberately NOT called for auto-advance, radio, the playlist roll, the
+  /// offline backup, or the Recap's own soundtrack.
+  void Function()? onUserPlay;
+  void _openPlayer() => onUserPlay?.call();
+
+  Future<void> playAt(int index, {bool fromUser = true}) async {
+    await handler.playAt(index);
+    if (fromUser) _openPlayer();
+  }
+
   Future<void> toggle() =>
       handler.player.playing ? handler.pause() : handler.play();
 
@@ -980,7 +996,8 @@ class PlayerController extends ChangeNotifier {
       return toggle(); // a loaded, paused song — resume where it left off
     }
     final i = currentIndex;
-    return playAt(i < 0 ? 0 : i); // start (or restart) from current / the 1st
+    // A transport toggle, not a song pick — don't yank the player screen up.
+    return playAt(i < 0 ? 0 : i, fromUser: false);
   }
   Future<void> next() => handler.skipToNext();
   Future<void> prev() => handler.skipToPrevious();
@@ -1049,6 +1066,7 @@ class PlayerController extends ChangeNotifier {
     await handler.setQueue(tracks,
         startIndex: startIndex.clamp(0, tracks.length - 1));
     notifyListeners();
+    _openPlayer();
     return true;
   }
 
@@ -1063,6 +1081,7 @@ class PlayerController extends ChangeNotifier {
     _listTitle = 'On Repeat';
     await handler.setQueue(tracks, startIndex: startIndex.clamp(0, tracks.length - 1));
     notifyListeners();
+    _openPlayer();
   }
 
   /// The artists this device has played most (distinct songs per artist, in the
@@ -1085,12 +1104,14 @@ class PlayerController extends ChangeNotifier {
 
   /// Play an arbitrary list of tracks as a queue from [startIndex] (a home
   /// "Made for you" / "Popular" shelf). Not saved as a list — rebuilt each time.
-  Future<void> playTracks(List<Track> tracks, {int startIndex = 0, String? title}) async {
+  Future<void> playTracks(List<Track> tracks,
+      {int startIndex = 0, String? title, bool fromUser = true}) async {
     if (tracks.isEmpty) return;
     _sourceInput = null;
     _listTitle = title ?? 'For you';
     await handler.setQueue(tracks, startIndex: startIndex.clamp(0, tracks.length - 1));
     notifyListeners();
+    if (fromUser) _openPlayer();
   }
 
   /// Play the Liked Songs as their own queue, in the order shown, from
@@ -1103,6 +1124,7 @@ class PlayerController extends ChangeNotifier {
     await handler.setQueue(tracks,
         startIndex: startIndex.clamp(0, tracks.length - 1));
     notifyListeners();
+    _openPlayer();
   }
 
   /// The synthetic "Downloads" collection: every song available with no network
@@ -1141,6 +1163,7 @@ class PlayerController extends ChangeNotifier {
     await handler.setQueue(tracks,
         startIndex: startIndex.clamp(0, tracks.length - 1));
     notifyListeners();
+    _openPlayer();
   }
 
   /// Shuffle-play the Downloads collection, same Spotify rule as the others.
@@ -1403,6 +1426,7 @@ class PlayerController extends ChangeNotifier {
     _listTitle = t.title;
     await handler.setQueue([t]);
     notifyListeners();
+    _openPlayer();
   }
 
   // ── library ──────────────────────────────────────────────────────────────
