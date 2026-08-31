@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
-import 'package:mehfil_app/services/connectivity_service.dart';
+import 'package:mehfil_app/services/network_quality.dart';
 import 'package:mehfil_app/widgets/offline_banner.dart';
 
 /// A banner nobody can see must take up no room at all.
@@ -13,31 +13,37 @@ import 'package:mehfil_app/widgets/offline_banner.dart';
 /// above it stayed, so the page began with a status-bar-tall strip of the
 /// Scaffold's flat ink and the backdrop could never reach the top of the
 /// screen. That strip is invisible in code review and obvious on a phone.
-class _Fake extends ConnectivityService {
-  _Fake(this._offline);
-  final bool _offline;
+// The banner grades from NetworkQualityService now (offline / very poor / poor),
+// so the fake just fixes the reported quality.
+class _Fake extends NetworkQualityService {
+  _Fake(this._q);
+  final NetworkQuality _q;
   @override
-  bool get offline => _offline;
-  @override
-  bool get online => !_offline;
+  NetworkQuality get quality => _q;
 }
 
 Future<double> _height(WidgetTester tester, {required bool offline}) async {
+  final svc = _Fake(offline ? NetworkQuality.offline : NetworkQuality.good);
   await tester.pumpWidget(
     MediaQuery(
       // A notch, so the inset is not zero and the mistake has somewhere to hide.
       data: const MediaQueryData(padding: EdgeInsets.only(top: 47)),
       child: Directionality(
         textDirection: TextDirection.ltr,
-        child: ChangeNotifierProvider<ConnectivityService>.value(
-          value: _Fake(offline),
+        child: ChangeNotifierProvider<NetworkQualityService>.value(
+          value: svc,
           child: const Align(alignment: Alignment.topLeft, child: OfflineBanner()),
         ),
       ),
     ),
   );
-  await tester.pumpAndSettle();
-  return tester.getSize(find.byType(OfflineBanner)).height;
+  // Not pumpAndSettle: the base service runs a periodic decay timer that never
+  // settles. Pump past the banner's 250ms AnimatedSize instead; addTearDown
+  // disposes the service so its timer isn't left pending at teardown.
+  await tester.pump(const Duration(milliseconds: 300));
+  final h = tester.getSize(find.byType(OfflineBanner)).height;
+  svc.dispose(); // cancel the base service's decay timer before the test ends
+  return h;
 }
 
 void main() {
