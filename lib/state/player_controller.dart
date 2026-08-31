@@ -65,7 +65,14 @@ class PlayerController extends ChangeNotifier {
     _bootstrap();
     // Count listening on your own device (the website's stats). One tick a few
     // seconds in counts the song, and the seconds add up while it plays.
-    _statsTimer = Timer.periodic(const Duration(seconds: 15), (_) => _countListening());
+    _statsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      _countListening();
+      // Also drive history/Mixes off the timer: in Theater the audio engine is
+      // paused, so playbackState (which normally triggers _maybeRecordHistory)
+      // is quiet — the timer is the one signal that still fires. Idempotent
+      // (deduped by song), so the extra call during normal audio is a no-op.
+      _maybeRecordHistory();
+    });
   }
 
   final MehfilAudioHandler handler;
@@ -129,7 +136,7 @@ class PlayerController extends ChangeNotifier {
   String _lastStateSig = '';
 
   void _countListening() {
-    if (!playing) return;
+    if (!_audible) return;
     stats.addSeconds(15);
     final t = current;
     final id = t?.videoId;
@@ -196,6 +203,13 @@ class PlayerController extends ChangeNotifier {
   /// to mark the running playlist as active in the home and library lists.
   String? get currentListId => _sourceInput;
   bool get playing => handler.player.playing;
+
+  /// True when SOUND is actually playing — the audio engine, OR Theater's video
+  /// (which carries the sound while the audio engine is paused). Used to count
+  /// listening, so a song watched in Theater still reaches history/stats/Mixes.
+  bool get _audible =>
+      handler.player.playing ||
+      (handler.videoMode && (handler.isVideoPlaying?.call() ?? false));
 
   /// The song is still arriving — resolving, opening, or filling its buffer.
   /// What the UI shimmers on, so the shape of what is coming is visible while
@@ -962,9 +976,17 @@ class PlayerController extends ChangeNotifier {
   Future<List<RecTrack>> recommended() async {
     final local = (await playLog?.events()) ?? const <PlayEvent>[];
     final all = await songs.all();
+    // Songs removed from history (and not re-played since) stay out of the mix —
+    // "remove from history" means gone from recommendations too, not just the
+    // History tab. Re-playing one clears its tombstone (inHistory true again).
+    final removed = {
+      for (final s in all)
+        if (s.removedAt != null && !s.inHistory) s.videoId,
+    };
     final seen = <String>{};
     final events = <PlayEvent>[];
     void add(PlayEvent e) {
+      if (removed.contains(e.videoId)) return;
       if (e.videoId.isNotEmpty && e.ts > 0 && seen.add('${e.videoId}|${e.ts}')) {
         events.add(e);
       }
@@ -1238,7 +1260,7 @@ class PlayerController extends ChangeNotifier {
   /// Log the current song into history the first time it actually plays — once
   /// per song, not on every state tick.
   void _maybeRecordHistory() {
-    if (!playing) return;
+    if (!_audible) return; // count a Theater (video) play too, not just audio
     final t = current;
     if (t == null) return;
 
