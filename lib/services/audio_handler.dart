@@ -77,6 +77,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // platform channel (and the battery). Real changes (play/pause/seek/track)
     // still broadcast instantly via playbackEventStream above.
     _player.positionStream.listen((pos) {
+      // The clock moved past 0 — the source is actually producing audio, so the
+      // stall backstop is no longer needed.
+      if (_stallTimer != null && pos > const Duration(seconds: 1)) _cancelStall();
       if ((pos - _lastPosBroadcast).abs() < const Duration(milliseconds: 900)) return;
       _lastPosBroadcast = pos;
       _broadcastState(_player.playbackEvent);
@@ -213,6 +216,43 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// the play ladder falls through to the next source and, in the end, to video.
   static const _setUrlTimeout = Duration(seconds: 12);
 
+  /// Backstop for a source that LOADS but then never plays: `setUrl` returns,
+  /// `play()` is called, no error ever fires — yet the position stays at 0:00,
+  /// buffering forever (the "waited minutes, stuck at 0:00, never switched to
+  /// video" report). The `setUrl` timeout above only catches a source that never
+  /// finishes loading; this catches one that loaded and then stalled. Armed when
+  /// a track is told to play; disarmed the instant the clock actually moves. If
+  /// it fires, the source is dead → fall into video (or skip), same as an audio
+  /// failure. Generous enough to clear the resolve+buffer ladder on a slow
+  /// network before it trips.
+  static const _stallDeadline = Duration(seconds: 22);
+  Timer? _stallTimer;
+
+  /// Arm the stall backstop for the track at [token]. Cancels any prior arming.
+  /// On fire: if this is still the current track, we asked it to play, we're not
+  /// in Theater, and the clock is still pinned at ~0 — the source loaded but
+  /// produced no audio, so hand off to video (or skip).
+  void _armStall(int token) {
+    _stallTimer?.cancel();
+    _stallTimer = Timer(_stallDeadline, () {
+      if (token != _loadToken || videoMode) return;
+      final t = current;
+      if (t == null || t.missing || t.audioUnplayable) return;
+      // Only a source we WANTED playing that never moved is a stall — a user
+      // pause legitimately sits at 0, and must not be skipped.
+      if (!_player.playing) return;
+      if (_player.position > const Duration(seconds: 1)) return;
+      mlog('play',
+          'STALL: "${t.title}" loaded but stuck at 0:00 for ${_stallDeadline.inSeconds}s → video/skip');
+      _failIntoVideoOrSkip(t, token);
+    });
+  }
+
+  void _cancelStall() {
+    _stallTimer?.cancel();
+    _stallTimer = null;
+  }
+
   /// Whether the player can stream googlevideo URLs directly on this device:
   /// null = not yet known, true = works, false = refused (use download-and-play
   /// straight away). Learned once per session so we don't retry a dead path on
@@ -237,6 +277,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // event; a real interruption (an actual call) comes later, unarmed.
     if (on && !_videoMode) _swallowHandoff = true;
     if (!on) _swallowHandoff = false;
+    if (on) _cancelStall(); // Theater drives the sound; audio sits cued at 0
     _videoMode = on;
   }
 
@@ -500,6 +541,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // _loading is set first so the momentary idle doesn't tear down the media
     // notification (see _broadcastState).
     _loading = true;
+    _cancelStall(); // a new load supersedes any pending stall check
     await _player.stop();
     if (token != _loadToken) return; // a newer tap superseded us during stop()
 
@@ -567,6 +609,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // we're still resolving it — a source's async "Source error" (or a stale one
     // from a prior attempt) must not skip the song out from under the fallbacks.
     _loading = true;
+    // Backstop: whichever source wins below, if it loads but never leaves 0:00
+    // this fires and hands off to video/skip. Disarmed the moment the clock
+    // moves (positionStream) or a source errors. Not armed in Theater (the video
+    // carries the sound; audio legitimately sits cued at 0).
+    if (!videoMode) _armStall(token);
     try {
       // 1. Instant replay if we already have the bytes on disk (needs videoId).
       if (videoId != null) {
@@ -1487,6 +1534,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   Future<void> disposeHandler() async {
+    _cancelStall();
     await _player.dispose();
     _resolver.dispose();
   }
