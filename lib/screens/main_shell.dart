@@ -256,7 +256,7 @@ class _MainShellState extends State<MainShell> {
                   children: [
                     _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
                     const _SearchTab(),
-                    const _LibraryTab(),
+                    _LibraryTab(active: _index == 2),
                   ],
                 ),
               ),
@@ -729,13 +729,23 @@ class _SearchTabState extends State<_SearchTab> {
 // ── Library tab ──────────────────────────────────────────────────────────────
 
 class _LibraryTab extends StatefulWidget {
-  const _LibraryTab();
+  const _LibraryTab({this.active = false});
+  /// Whether the Library tab is the one on screen. Kept alive by the shell's
+  /// IndexedStack, so it must reset to Playlists each time it's re-opened.
+  final bool active;
   @override
   State<_LibraryTab> createState() => _LibraryTabState();
 }
 
 class _LibraryTabState extends State<_LibraryTab> {
   int _tab = 0;
+
+  @override
+  void didUpdateWidget(covariant _LibraryTab old) {
+    super.didUpdateWidget(old);
+    // Re-opening the Library always lands on Playlists.
+    if (widget.active && !old.active && _tab != 0) setState(() => _tab = 0);
+  }
 
   static const _labels = ['Playlists', 'Liked', 'History'];
 
