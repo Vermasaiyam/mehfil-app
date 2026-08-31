@@ -610,6 +610,20 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         return _skipUnplayable(track);
       }
 
+      // Does this video even HAVE audio? An empty set — and NOT just a rate-limit
+      // blip — means it's video-only, so switch to video RIGHT AWAY instead of
+      // grinding through direct → progressive → download (all of which read the
+      // same manifest and would fail the same way) before finally offering video.
+      // That grind is exactly the "why is it stuck?" wait. (audioCandidates is
+      // memoised — prewarm already fetched it — so this costs nothing.)
+      final audioStreams = await _resolver.audioCandidates(videoId);
+      if (token != _loadToken) return;
+      if (audioStreams.isEmpty && !_resolver.rateLimited) {
+        mlog('play', 'no audio streams for "${track.title}" → straight to video');
+        _failIntoVideoOrSkip(track, token);
+        return;
+      }
+
       // 3. Stream the googlevideo URL DIRECTLY through the player — instant, no
       //    disk — UNLESS we've already learned it doesn't work on this device.
       //    On some devices/networks the player's native HTTP is refused by
@@ -617,8 +631,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       //    Dart HTTP reaches it fine. Then we skip straight to download so every
       //    track doesn't waste time failing here.
       if (_directStreamOk != false) {
-        var candidates = await _resolver.audioCandidates(videoId);
-        if (token != _loadToken) return;
+        var candidates = audioStreams;
         if (candidates.isNotEmpty) {
           if (await _tryCandidates(videoId, candidates, token)) {
             _directStreamOk = true;
@@ -661,28 +674,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         onRateLimited?.call();
         return;
       }
-      // Every audio path failed, but we DO hold a videoId — the muxed video can
-      // still play this song in Theater. Remember that (audioUnplayable) so it's
-      // never re-ground for audio again, and never lost.
-      if (track.videoId != null) {
-        track.audioUnplayable = true; // learned: this song needs video
-        // _loading is cleared here (not in finally) because the UI is about to
-        // load the video and this playAt is done — leaving it set would block the
-        // event-stream skip guard against the wrong track.
-        if (token == _loadToken) _loading = false;
-        if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
-          mlog('play', 'audio failed id=$videoId → switching to video mode');
-          return;
-        }
-        // Background: keep the song (it plays as video in front) and step PAST it
-        // to the next audio-playable track — NOT missing, so it survives for later.
-        mlog('play', 'audio failed id=$videoId in background → skip, keep for video');
-        unawaited(_advance());
-        return;
-      }
-      // No videoId either — genuinely nothing to play. Drop it.
-      mlog('play', 'all playback paths failed (no video) "${track.title}" → skip');
-      _skipUnplayable(track);
+      // Every audio path failed — hand off to video (or skip if there's no video).
+      _failIntoVideoOrSkip(track, token);
     } finally {
       if (token == _loadToken) _loading = false;
     }
@@ -975,6 +968,30 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   void skipCurrentUnplayable() {
     final t = current;
     if (t != null) _skipUnplayable(t);
+  }
+
+  /// Audio can't play this track. If we hold a videoId the muxed VIDEO still can,
+  /// so remember it needs video (never re-ground for audio, never lost) and:
+  /// in the FOREGROUND open it in Theater right away; in the BACKGROUND (no video
+  /// there) step PAST it — kept in the queue — onto the next audio-playable track.
+  /// With no videoId there's nothing to play, so drop it.
+  void _failIntoVideoOrSkip(Track track, int token) {
+    if (track.videoId != null) {
+      track.audioUnplayable = true; // learned: this song needs video
+      // Cleared here (not just in the caller's finally) because the UI is about
+      // to load the video and this playAt is done — leaving it set would block
+      // the event-stream skip guard against the wrong track.
+      if (token == _loadToken) _loading = false;
+      if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
+        mlog('play', 'no audio → switching to video "${track.title}"');
+        return;
+      }
+      mlog('play', 'no audio in background → skip, keep for video "${track.title}"');
+      unawaited(_advance());
+      return;
+    }
+    mlog('play', 'no audio and no video for "${track.title}" → skip');
+    _skipUnplayable(track);
   }
 
   void _skipUnplayable(Track track) {
