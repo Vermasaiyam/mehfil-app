@@ -819,21 +819,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
       final vid = videoId ?? await _resolver.ensureVideoId(track);
       if (vid == null) return;
-      // Determine the next song's TYPE ahead of the tap: warm its audio
-      // candidates (memoised for the actual play) and, if it has NO audio
-      // streams at all — a genuine video-only song, not a transient rate-limit —
-      // mark it now. The switch then goes STRAIGHT to video instead of grinding
-      // the whole audio ladder at the tap. Only zero-streams counts as
-      // video-only, so a song whose streams merely fail later in the player is
-      // never wrongly pinned to video.
+      // Warm the next song's audio candidates — MEMOISED, so the actual play (or
+      // the play-path's own video-only check) reuses this resolve instead of a
+      // second round-trip, making the switch fast whether it ends up audio or
+      // video. Deliberately NOT marking audioUnplayable here: an empty result
+      // can be a transient network failure as well as a genuine video-only song,
+      // and pinning a good song to video for the whole session on one bad
+      // moment is worse than a slightly slower first play. The play path decides
+      // (and marks) video-only at the tap, where it's certain.
       final cands = await _resolver.audioCandidates(vid);
-      if (cands.isEmpty) {
-        if (!_resolver.rateLimited && track.videoId != null) {
-          track.audioUnplayable = true;
-          mlog('play', 'prewarm: "${track.title}" is video-only — marked ahead of the tap');
-        }
-        return;
-      }
+      if (cands.isEmpty) return;
       // The big switch gap is here: a song JioSaavn doesn't have pays the whole
       // YouTube stream/download ladder AT the skip. Warming the candidates above
       // still leaves the bytes to fetch. So fetch them NOW, during the current
