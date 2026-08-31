@@ -126,7 +126,10 @@ class _MainShellState extends State<MainShell> {
     if (shownWizard && !settings.loginPromptSeen && authService.user == null) {
       settings.markLoginPromptSeen();
       if (await _askToSignIn() && mounted) await showAuthSheet(context);
-      return;
+      // Falls through to the tour rather than returning: first run reads
+      // genres → home → sign-in → tour, in one launch. Returning here used to
+      // push the tour to the NEXT launch for a brand-new guest, which is the
+      // one listener it was written for. The website now runs this same order.
     }
     if (!settings.tourSeen && mounted) {
       settings.markTourSeen();
