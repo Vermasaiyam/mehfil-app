@@ -105,6 +105,16 @@ dev_dependencies:
   # Launcher icon + splash generated from one source PNG, same as ecommerce_app.
   flutter_launcher_icons: ^0.14.4
   flutter_native_splash: ^2.4.4
+  # End-to-end UI automation (integration_test/app_test.dart). Needs a connected
+  # device/emulator and the native runner (`patrol bootstrap`); run with
+  # `patrol test`. See integration_test/app_test.dart for the flows.
+  patrol: ^3.15.2
+
+# Patrol config: the app id it drives.
+patrol:
+  app_name: Mehfil
+  android:
+    package_name: ai.mehfil.mehfil_app
 
 flutter:
   uses-material-design: true
