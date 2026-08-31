@@ -978,6 +978,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       session.becomingNoisyEventStream.listen((_) {
         mlog('audio', 'becoming noisy → pause');
         _interrupted = false;
+        // In Theater the sound comes from the video, not _player — so pause()
+        // alone would leave it blasting out the speaker. Stop the video too
+        // (no-op outside Theater, where onInterruption is null).
+        onInterruption?.call(false);
         pause();
       });
       session.interruptionEventStream.listen(_handleInterruption);
@@ -1402,9 +1406,15 @@ class _ProgressiveAudioSource extends StreamAudioSource {
     start ??= 0;
     end ??= total;
     final client = http.Client();
-    final ranged = '$url&range=$start-${end - 1}';
-    final res = await client
-        .send(http.Request('GET', Uri.parse(ranged))..headers.addAll(headers));
+    final http.StreamedResponse res;
+    try {
+      final ranged = '$url&range=$start-${end - 1}';
+      res = await client
+          .send(http.Request('GET', Uri.parse(ranged))..headers.addAll(headers));
+    } catch (_) {
+      client.close(); // the cleanup() below isn't wired yet if send() throws
+      rethrow;
+    }
     // Forward the bytes through a controller so the client is closed whether the
     // range finishes normally OR just_audio cancels it (a seek mid-stream).
     final controller = StreamController<List<int>>();
@@ -1414,7 +1424,14 @@ class _ProgressiveAudioSource extends StreamAudioSource {
       client.close();
     }
 
-    sub = res.stream.listen(
+    // A googlevideo read can stall after the headers (throttling / a half-open
+    // socket) with neither error nor done — bound it so a stall surfaces as a
+    // source error and the play chain skips / falls back instead of buffering
+    // forever.
+    sub = res.stream
+        .timeout(const Duration(seconds: 20),
+            onTimeout: (sink) => sink.addError(TimeoutException('progressive read stalled')))
+        .listen(
       controller.add,
       onError: (Object e, StackTrace s) {
         controller.addError(e, s);
