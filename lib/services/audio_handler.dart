@@ -1368,6 +1368,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // Sound is coming out, so the rate limit is behind us — a later one starts
     // its own sweep rather than inheriting this one's count.
     if (playing) _rateLimitSkips = 0;
+
+    // Make sure the lock screen always has a track length. The durationStream
+    // updates it when the source reports one, but a CDN file that never emits a
+    // duration (or a race where the update was missed) left Android's scrubber at
+    // "--:--" and un-draggable while the in-app bar — reading the player directly
+    // — was fine. Fall back to the queue's own figure for this track.
+    final item = mediaItem.value;
+    final knownDur = _player.duration ??
+        (current?.seconds != null ? Duration(seconds: current!.seconds!) : null);
+    if (item != null && knownDur != null && knownDur > Duration.zero &&
+        item.duration != knownDur) {
+      mediaItem.add(item.copyWith(duration: knownDur));
+    }
     final liked = isCurrentLiked?.call() ?? false;
     playbackState.add(playbackState.value.copyWith(
       // Like on the left, repeat on the right, transport in the middle — the
@@ -1389,7 +1402,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         MediaAction.seekForward,
         MediaAction.seekBackward,
       },
-      androidCompactActionIndices: const [1, 2, 3],
+      // The compact/lock-screen view shows only three buttons: Like, Play/Pause,
+      // Next (indices 0, 2, 3). Previous and Repeat still appear when the
+      // notification is expanded. Like is here because the lock screen is where
+      // people most want it — and it used to be hidden with only [1,2,3].
+      androidCompactActionIndices: const [0, 2, 3],
       processingState: switch (_player.processingState) {
         // just_audio drops to idle for an instant between one setUrl and the
         // next. Reported as idle, Android tears the media notification down and
