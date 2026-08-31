@@ -517,16 +517,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
                 _directStreamOk = true;
                 mlog('restore', 'cued via direct stream id=$videoId');
               } catch (e) {
-                mlog('restore', 'direct cue failed id=$videoId: ${e.toString().split("\n").first} — download');
+                mlog('restore', 'direct cue failed id=$videoId: ${e.toString().split("\n").first}');
                 _directStreamOk = false;
               }
             }
           }
-          if (!cued && videoId != null &&
-              await _playViaDownload(videoId, track, token, play: false)) {
-            cued = true;
-            mlog('restore', 'cued via download id=$videoId');
-          }
+          // Deliberately NO full-download cue here. A cold start must be quick,
+          // and a download is served at ~playback speed — minutes for one song,
+          // and on a device where streaming is refused it just fails slowly (the
+          // "reopened the app, waited two minutes, nothing played" report). If
+          // the fast paths above miss, leave the engine idle: pressing Play then
+          // resolves the song from scratch (see PlayerController.toggle), which
+          // also routes a video-only song straight to its video.
         }
       }
       if (token != _loadToken) return;
@@ -729,7 +731,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         }
         if (token != _loadToken) return;
         if (_directStreamOk == null) {
-          mlog('play', 'direct streaming refused by player on this device — switching to download-and-play');
+          mlog('play', 'direct streaming refused by player on this device — trying progressive, then video');
         }
         _directStreamOk = false;
       }
