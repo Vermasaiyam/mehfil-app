@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 
 import '../main.dart';
 import '../services/audio_handler.dart' show RepeatMode;
+import '../services/debug_log.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
@@ -433,6 +434,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // past active song was playing / timeline didn't reset" report). Staying put
     // keeps the song the listener picked on screen, at 0:00, ready to retry.
     final audioBad = _c.current?.audioUnplayable ?? false;
+    mlog('SWITCH',
+        'VIDEO FAILED for "${_c.current?.title}" (audioBad=$audioBad, likely YouTube busy) '
+        '→ staying PAUSED on this song, NOT skipping');
     await _exit(drop: false); // pops + exitVideoMode (keeps a video-only song, paused)
     messenger?.showSnackBar(SnackBar(
         content: Text(audioBad

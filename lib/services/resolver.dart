@@ -125,6 +125,7 @@ class Resolver {
   void _enterCooldown() {
     rateLimited = true;
     _cooldownUntil = DateTime.now().add(const Duration(seconds: 60));
+    mlog('SWITCH', 'YOUTUBE RATE-LIMITED → backing off for 60s (no YouTube requests until then)');
   }
 
   /// YouTube throttling this IP for too many requests. It's per-IP, so once one

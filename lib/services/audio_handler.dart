@@ -554,6 +554,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final token = ++_loadToken;
     final track = _queue[index];
     mlog('play', 'playAt($index) "${track.title}" videoId=${track.videoId} token=$token');
+    mlog('SWITCH',
+        'BEGIN idx=$index "${track.title}" vid=${track.videoId} token=$token | '
+        'BEFORE reset: playerPos=${_player.position.inMilliseconds}ms '
+        'item=${mediaItem.value?.id} itemDur=${mediaItem.value?.duration?.inMilliseconds}ms '
+        'videoMode=$videoMode videoMinimized=$videoMinimized coolingDown=${_resolver.coolingDown}');
 
     // A minimized video (a video-only song playing in the mini bar) is tied to
     // the song it belongs to. Moving to ANY new song — a tap, prev/next, or that
@@ -582,9 +587,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _cancelStall(); // a new load supersedes any pending stall check
     _broadcastState(_player.playbackEvent); // flip the button to pause at once
     await _player.stop();
-    if (token != _loadToken) return; // a newer tap superseded us during stop()
+    if (token != _loadToken) {
+      mlog('SWITCH', 'SUPERSEDED during stop token=$token — aborting (a newer tap won)');
+      return; // a newer tap superseded us during stop()
+    }
 
     _setMediaItem(track, buffering: true);
+    mlog('SWITCH',
+        'AFTER reset: playerPos=${_player.position.inMilliseconds}ms '
+        'item=${mediaItem.value?.id} itemDur=${mediaItem.value?.duration?.inMilliseconds}ms '
+        '(timeline should now read 0 for the new song)');
 
     final online = isOnline();
     var videoId = track.videoId;
@@ -688,11 +700,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (_resolver.rateLimited) {
           if (_rateLimitedKeepGoing()) return;
           mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
+          mlog('SWITCH',
+              'YOUTUBE-BUSY (no videoId, rate-limited) "${track.title}" → PAUSE on this song, '
+              'timeline stays 0. current=${current?.title} pos=${_player.position.inMilliseconds}ms');
           await _player.pause();
           onRateLimited?.call();
           return;
         }
         mlog('play', 'no source (JioSaavn miss + no videoId) for "${track.title}" → skip');
+        mlog('SWITCH', 'NO-SOURCE "${track.title}" → skip');
         return _skipUnplayable(track);
       }
 
@@ -704,9 +720,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // memoised — prewarm already fetched it — so this costs nothing.)
       final audioStreams = await _resolver.audioCandidates(videoId);
       if (token != _loadToken) return;
+      mlog('SWITCH',
+          'audioCandidates "${track.title}" → ${audioStreams.length} streams, '
+          'rateLimited=${_resolver.rateLimited} coolingDown=${_resolver.coolingDown}');
       if (audioStreams.isEmpty && !_resolver.rateLimited) {
         mlog('play', 'no audio streams for "${track.title}" → straight to video');
+        mlog('SWITCH', 'NO-AUDIO "${track.title}" → video fallback');
         _failIntoVideoOrSkip(track, token);
+        return;
+      }
+      if (audioStreams.isEmpty && _resolver.rateLimited) {
+        // Cooling down / rate-limited AND no cached streams: don't grind, and
+        // don't skip to another song — pause on THIS one so its (reset) timeline
+        // stays put and a retry re-resolves once the limit clears.
+        mlog('SWITCH',
+            'YOUTUBE-BUSY (rate-limited, no streams) "${track.title}" → PAUSE on this song, '
+            'timeline stays 0. pos=${_player.position.inMilliseconds}ms');
+        await _player.pause();
+        onRateLimited?.call();
         return;
       }
 

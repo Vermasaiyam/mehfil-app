@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 
 import '../main.dart';
 import '../models/track.dart';
+import '../services/debug_log.dart';
 import 'theater_screen.dart' show miniVideo;
 import '../nav.dart';
 import '../services/auth_service.dart';
@@ -1131,6 +1132,9 @@ class _MiniProgressState extends State<_MiniProgress> {
         return;
       }
       if (m.id != _itemId) {
+        mlog('SWITCH',
+            'mini bar RESET timeline for new item=${m.id} dur=${m.duration?.inMilliseconds}ms '
+            '(was item=$_itemId)');
         _itemId = m.id;
         setState(() {
           _pos = Duration.zero;
