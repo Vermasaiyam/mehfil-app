@@ -140,9 +140,28 @@ final ReminderService reminderService = ReminderService();
 /// so the repo ships without a secret and open builds send nothing.
 const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 
-Future<void> main() async {
+/// Set true by an integration test BEFORE calling [bootstrap], so the app does
+/// not install its own error zone/handler over the test framework's own — a
+/// `runZonedGuarded` + `FlutterError.onError` would otherwise swallow the test
+/// runner's exceptions and break Patrol's finders. Never set in production.
+bool underTest = false;
+
+void _onZoneError(Object error, StackTrace stack) {
+  if (kDebugMode) debugPrint('Mehfil uncaught: $error');
+  if (_sentryDsn.isNotEmpty) {
+    unawaited(Sentry.captureException(error, stackTrace: stack));
+  }
+}
+
+void main() {
   // Catch anything that escapes so a stray error never becomes a blank screen.
-  runZonedGuarded(() async {
+  runZonedGuarded(bootstrap, _onZoneError);
+}
+
+/// All app startup — bindings, services, the audio handler, then runApp. An
+/// integration test calls this DIRECTLY (after setting [underTest]) instead of
+/// [main], so the error zone above never captures the test's own exceptions.
+Future<void> bootstrap() async {
     WidgetsFlutterBinding.ensureInitialized();
 
     // Draw behind the status/nav bars so the transparent overlay style shows
@@ -163,13 +182,16 @@ Future<void> main() async {
       });
     }
 
-    FlutterError.onError = (details) {
-      FlutterError.presentError(details);
-      if (kDebugMode) debugPrint('Mehfil error: ${details.exception}');
-      if (_sentryDsn.isNotEmpty) {
-        unawaited(Sentry.captureException(details.exception, stackTrace: details.stack));
-      }
-    };
+    // Not under an integration test, which owns error handling itself.
+    if (!underTest) {
+      FlutterError.onError = (details) {
+        FlutterError.presentError(details);
+        if (kDebugMode) debugPrint('Mehfil error: ${details.exception}');
+        if (_sentryDsn.isNotEmpty) {
+          unawaited(Sentry.captureException(details.exception, stackTrace: details.stack));
+        }
+      };
+    }
 
     // Firebase first, but optional: with no config the whole accounts layer is
     // a no-op and the app runs exactly as before (guest, local-only).
@@ -236,12 +258,6 @@ Future<void> main() async {
     audioHandler.playbackState.listen((_) => homeWidget.updateFrom(audioHandler));
 
     runApp(const MehfilApp());
-  }, (error, stack) {
-    if (kDebugMode) debugPrint('Mehfil uncaught: $error');
-    if (_sentryDsn.isNotEmpty) {
-      unawaited(Sentry.captureException(error, stackTrace: stack));
-    }
-  });
 }
 
 class MehfilApp extends StatefulWidget {

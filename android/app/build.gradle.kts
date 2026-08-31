@@ -56,6 +56,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Patrol E2E runner (integration_test/app_test.dart). Inert for normal
+        // app builds — only used by `patrol test`.
+        testInstrumentationRunner = "pl.leancode.patrol.PatrolJUnitRunner"
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
+    }
+
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 
     signingConfigs {
@@ -93,6 +102,8 @@ dependencies {
     // Backports java.time etc. so flutter_local_notifications runs on older
     // Android — required once core library desugaring is enabled above.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Patrol E2E: the test orchestrator, used only by `patrol test`.
+    androidTestUtil("androidx.test:orchestrator:1.5.1")
 }
 
 flutter {
