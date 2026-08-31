@@ -723,6 +723,7 @@ class PlayerController extends ChangeNotifier {
 
   DateTime? _lastChainAt;
   int _rapidHops = 0;
+  bool _handingOff = false;
 
   /// Called by the handler the moment a list ends with repeat off. Moves to the
   /// next saved playlist, wrapping the last back to the first — so listening
@@ -841,6 +842,21 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _onQueueEnd() async {
+    // One handoff at a time. Both branches below do a multi-second network fetch
+    // before they replace the queue, so a Next tapped on the notification/mini-bar
+    // during that window would re-enter here (the queue hasn't changed yet) and
+    // start a SECOND radio/roll — two batches racing, the later cutting off the
+    // earlier under the listener, and double-bumping a list's play count.
+    if (_handingOff) return;
+    _handingOff = true;
+    try {
+      await _handleQueueEnd();
+    } finally {
+      _handingOff = false;
+    }
+  }
+
+  Future<void> _handleQueueEnd() async {
     if (savedLists.isEmpty) {
       // No playlist to roll into — keep the music going with an auto-radio of
       // recommendations (based on what's been played, else popular) so it never
