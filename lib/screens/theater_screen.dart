@@ -71,7 +71,17 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       } else {
         v.pause();
       }
+      audioHandler.updateVideoProgress(v.value.position); // sync the lock-screen icon
       if (mounted) setState(() {}); // the play/pause button follows
+    };
+    // A lock-screen / Bluetooth seek moves the VIDEO (the audio engine is cued
+    // and silent here), so the scrubber controls what's actually playing.
+    audioHandler.onVideoSeek = (pos) async {
+      final v = _video;
+      if (v == null || !v.value.isInitialized) return;
+      await v.seekTo(pos);
+      audioHandler.updateVideoProgress(pos);
+      if (mounted) setState(() {});
     };
     _load(startAt);
     // Follow prev/next (and auto-advance): reload when the track changes. Key off
@@ -171,9 +181,18 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   }
 
   bool _advancing = false;
+  int _lastPushedSecond = -1;
   void _onTick() {
     final v = _video;
     if (v == null || !v.value.isInitialized) return;
+    // Feed the video's clock to the media notification, but only when the whole
+    // second changes — the listener fires many times a second and each push
+    // republishes the whole playback state.
+    final sec = v.value.position.inSeconds;
+    if (sec != _lastPushedSecond) {
+      _lastPushedSecond = sec;
+      audioHandler.updateVideoProgress(v.value.position);
+    }
     final d = v.value.duration;
     if (d > Duration.zero &&
         v.value.position >= d - const Duration(milliseconds: 400) &&
@@ -283,6 +302,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // Hand interruptions back to the audio player alone.
     audioHandler.onInterruption = null;
     audioHandler.isVideoPlaying = null;
+    audioHandler.onVideoSeek = null;
     _trackSub?.cancel();
     _video?.removeListener(_onTick);
     _video?.dispose();

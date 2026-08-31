@@ -969,6 +969,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Whether the thing making sound right now is playing, video included.
   bool Function()? isVideoPlaying;
 
+  /// Seek the on-screen video (Theater), so a lock-screen/Bluetooth seek moves
+  /// the thing actually making sound, not the cued-and-silent audio engine.
+  Future<void> Function(Duration position)? onVideoSeek;
+
+  /// The video's live clock, pushed by the Theater so the media notification's
+  /// timeline advances while the audio engine is only cued (position frozen).
+  Duration _videoPos = Duration.zero;
+
+  /// Called by the Theater on each video tick so the lock screen shows the
+  /// video's real position and play/pause state, not the cued engine's.
+  void updateVideoProgress(Duration position) {
+    _videoPos = position;
+    refreshMediaState();
+  }
+
   Future<void> _listenForInterruptions() async {
     try {
       final session = await AudioSession.instance;
@@ -1041,17 +1056,33 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // Deliberate: from here on this is the listener's choice, so a later
     // interruption ending has nothing of ours to undo.
     _interrupted = false;
+    // In Theater the video carries the sound and the audio engine is only cued —
+    // a lock-screen / Bluetooth / Android Auto play must resume the VIDEO, not
+    // start the silent engine on top of it (two streams at once).
+    if (videoMode) {
+      onInterruption?.call(true);
+      refreshMediaState();
+      return;
+    }
     await _player.play();
   }
 
   @override
   Future<void> pause() async {
     _interrupted = false;
+    if (videoMode) {
+      onInterruption?.call(false);
+      refreshMediaState();
+      return;
+    }
     await _player.pause();
   }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) {
+    if (videoMode) return onVideoSeek?.call(position) ?? Future<void>.value();
+    return _player.seek(position);
+  }
 
   @override
   Future<void> stop() async {
@@ -1311,7 +1342,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Mirror just_audio's state into the MediaSession so the lock screen,
   /// notification and remote controls stay correct.
   void _broadcastState(PlaybackEvent event) {
-    final playing = _player.playing;
+    // In Theater the video makes the sound, so the notification/lock screen must
+    // show ITS play state and clock — the audio engine is paused-and-cued, so
+    // reading _player here froze the icon on "paused" and stuck the seek bar.
+    final vid = videoMode;
+    final playing = vid ? (isVideoPlaying?.call() ?? false) : _player.playing;
     // Sound is coming out, so the rate limit is behind us — a later one starts
     // its own sweep rather than inheriting this one's count.
     if (playing) _rateLimitSkips = 0;
@@ -1352,7 +1387,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         ProcessingState.completed => AudioProcessingState.completed,
       },
       playing: playing,
-      updatePosition: _player.position,
+      updatePosition: vid ? _videoPos : _player.position,
       bufferedPosition: _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _index,
