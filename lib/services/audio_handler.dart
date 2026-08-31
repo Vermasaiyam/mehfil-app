@@ -578,6 +578,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // notification (see _broadcastState).
     _loading = true;
     _intendPlaying = true; // a tap/skip/auto-advance opens the song to PLAY
+    _videoPos = Duration.zero; // reset the video clock so the timeline restarts
     _cancelStall(); // a new load supersedes any pending stall check
     _broadcastState(_player.playbackEvent); // flip the button to pause at once
     await _player.stop();
