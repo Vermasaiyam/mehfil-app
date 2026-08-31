@@ -84,6 +84,15 @@ class SongEntry {
 class SongsService {
   static const _key = 'mehfil.mysongs.v1';
   static const _max = 500; // history cap; liked songs are never evicted
+  static const _tombCap = 300; // newest unlike/removal tombstones kept
+
+  /// The age of a tombstone entry — its removal time or the magnitude of its
+  /// unlike (unlikes are stored as a negative timestamp) — for capping.
+  static int _tombTs(SongEntry e) {
+    final r = e.removedAt ?? 0;
+    final u = (e.likedAt ?? 0) < 0 ? -e.likedAt! : 0;
+    return r > u ? r : u;
+  }
 
   final Map<String, SongEntry> _byId = {};
   bool _loaded = false;
@@ -106,14 +115,30 @@ class SongsService {
   }
 
   Future<void> _write() async {
-    // Keep everything with a like state (liked OR an unlike tombstone) OR a
-    // history-removal tombstone — both must survive to out-vote a stale
-    // like/play from another device — plus the most-recent history.
-    final kept = _byId.values.where((e) => e.likedAt != null || e.removedAt != null);
+    final keep = <String, SongEntry>{};
+    // Liked-now songs are the listener's own library — never evicted.
+    for (final e in _byId.values) {
+      if ((e.likedAt ?? 0) > 0) keep[e.videoId] = e;
+    }
+    // The most-recent history.
     final played = _byId.values.where((e) => e.playedAt != null).toList()
       ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
-    final keep = <String, SongEntry>{for (final e in kept) e.videoId: e};
     for (final e in played.take(_max)) {
+      keep[e.videoId] = e;
+    }
+    // Tombstones (an unlike, or a history removal) out-vote a stale like/play
+    // from another device, so they must survive a merge — but not forever, or a
+    // device that unlikes/removes a lot grows the doc without bound. Keep the
+    // newest [_tombCap] that aren't already kept above (liked or in recent
+    // history); an unlike older than that has almost certainly reached every
+    // device, and re-liking/replaying anything restores it anyway.
+    final tombs = _byId.values
+        .where((e) =>
+            !keep.containsKey(e.videoId) &&
+            (e.removedAt != null || (e.likedAt ?? 0) < 0))
+        .toList()
+      ..sort((a, b) => _tombTs(b).compareTo(_tombTs(a)));
+    for (final e in tombs.take(_tombCap)) {
       keep[e.videoId] = e;
     }
     _byId
