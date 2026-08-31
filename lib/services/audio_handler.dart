@@ -715,16 +715,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // 4. Progressive stream through Dart HTTP — plays as bytes arrive, so it
       //    starts almost at once instead of waiting for a whole file that
       //    googlevideo serves at ~playback speed (the "audio takes minutes while
-      //    video is instant" report). Falls through to a full download if it
-      //    can't start.
+      //    video is instant" report).
       if (await _playViaProgressive(videoId, track, token)) return;
       if (token != _loadToken) return;
 
-      // 5. Download the bytes with youtube_explode (its Dart HTTP works where
-      //    the player's doesn't) and play the local file. Slower to start, but
-      //    it actually plays — and caches the song for instant replay next time.
-      if (await _playViaDownload(videoId, track, token)) return;
-      if (token != _loadToken) return;
       // Rate-limited by YouTube: skipping to the next track just fires another
       // request that keeps the limit alive, storming the whole queue in seconds.
       // Stop and pause instead — the user can retry once the limit clears.
@@ -735,7 +729,23 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         onRateLimited?.call();
         return;
       }
-      // Every audio path failed — hand off to video (or skip if there's no video).
+
+      // A song we can show as VIDEO should switch to it NOW, not after a slow
+      // full-file download: that download is served at ~playback speed, so
+      // trying it first made switching to video take over a minute. So in the
+      // foreground with a video, go straight to video here. The full download
+      // stays the last resort ONLY when there is no video to show — in the
+      // background, or a song with no muxed stream — where it's the one path
+      // left before skipping.
+      final canShowVideo =
+          inForeground && onAudioNeedsVideo != null && track.videoId != null;
+      if (!canShowVideo) {
+        // 5. Download the bytes with youtube_explode (its Dart HTTP works where
+        //    the player's doesn't) and play the local file — and cache it.
+        if (await _playViaDownload(videoId, track, token)) return;
+        if (token != _loadToken) return;
+      }
+      // Every fast audio path failed — hand off to video (or skip if none).
       _failIntoVideoOrSkip(track, token);
     } finally {
       if (token == _loadToken) _loading = false;

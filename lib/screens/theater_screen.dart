@@ -58,7 +58,13 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _resumePlaying = audioHandler.player.playing;
+    // Auto-play the video when we're here BECAUSE the audio couldn't play (a
+    // video-only song, or a switch-to-video fallback): there's nothing to
+    // "resume", the listener asked for the song and it should just play. A
+    // manually-opened "Watch video" on a normal song still follows its play
+    // state — playing stays playing, a paused song stays paused.
+    _resumePlaying = audioHandler.player.playing ||
+        (audioHandler.current?.audioUnplayable ?? false);
     final startAt = audioHandler.player.position;
     _currentId = _mediaKey(_c.current);
     // Pause the audio engine; the video will carry the sound.
