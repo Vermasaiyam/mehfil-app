@@ -238,6 +238,9 @@ class SyncService {
     // `lMax` tracks the largest MAGNITUDE so a fresh −unlike bumps it. Without
     // this an unlike left the fingerprint unchanged and never synced.
     var played = 0, likedNow = 0, withLike = 0, pMax = 0, lMax = 0;
+    // Removal tombstones move the summary too, so removing a song from history
+    // triggers a push instead of being skipped as "unchanged".
+    var removed = 0, rMax = 0;
     for (final e in all) {
       if (e.playedAt != null) {
         played++;
@@ -249,8 +252,12 @@ class SyncService {
         final mag = e.likedAt!.abs();
         if (mag > lMax) lMax = mag;
       }
+      if (e.removedAt != null) {
+        removed++;
+        if (e.removedAt! > rMax) rMax = e.removedAt!;
+      }
     }
-    return '$played.$likedNow.$withLike.$pMax.$lMax';
+    return '$played.$likedNow.$withLike.$pMax.$lMax.$removed.$rMax';
   }
 
   /// Send history + liked up, but only when they actually changed. Returns true

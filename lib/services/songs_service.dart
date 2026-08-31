@@ -15,6 +15,7 @@ class SongEntry {
     this.artUrl,
     this.playedAt,
     this.likedAt,
+    this.removedAt,
   });
 
   final String videoId;
@@ -24,6 +25,15 @@ class SongEntry {
 
   /// When it was last played — present for a history entry.
   final int? playedAt;
+
+  /// When it was last removed from history (a tombstone). The song shows in
+  /// history only while its last play is newer than this, so a removal on one
+  /// device out-votes a stale play on another; playing it again (a newer
+  /// [playedAt]) brings it back. The merge keeps the max across devices.
+  final int? removedAt;
+
+  /// In history: played, and not removed since.
+  bool get inHistory => playedAt != null && playedAt! > (removedAt ?? 0);
 
   /// Like state as a SIGNED timestamp: +ms = liked then, −ms = UNLIKED then,
   /// null = never touched. The sign lets an unlike travel between devices — a
@@ -37,7 +47,7 @@ class SongEntry {
   Track toTrack() =>
       Track(videoId: videoId, title: title, artist: artist, artUrl: artUrl);
 
-  SongEntry copyWith({int? playedAt, int? likedAt, bool clearLike = false}) =>
+  SongEntry copyWith({int? playedAt, int? likedAt, int? removedAt, bool clearLike = false}) =>
       SongEntry(
         videoId: videoId,
         title: title,
@@ -45,6 +55,7 @@ class SongEntry {
         artUrl: artUrl,
         playedAt: playedAt ?? this.playedAt,
         likedAt: clearLike ? null : (likedAt ?? this.likedAt),
+        removedAt: removedAt ?? this.removedAt,
       );
 
   Map<String, dynamic> toJson() => {
@@ -54,6 +65,7 @@ class SongEntry {
         if (artUrl != null) 'u': artUrl,
         if (playedAt != null) 'p': playedAt,
         if (likedAt != null) 'l': likedAt,
+        if (removedAt != null) 'r': removedAt,
       };
 
   factory SongEntry.fromJson(Map<String, dynamic> j) => SongEntry(
@@ -63,6 +75,7 @@ class SongEntry {
         artUrl: j['u'] as String?,
         playedAt: (j['p'] as num?)?.toInt(),
         likedAt: (j['l'] as num?)?.toInt(),
+        removedAt: (j['r'] as num?)?.toInt(),
       );
 }
 
@@ -93,12 +106,13 @@ class SongsService {
   }
 
   Future<void> _write() async {
-    // Keep everything with a like state (liked OR an unlike tombstone, so the
-    // tombstone survives to out-vote a stale like) + the most-recent history.
-    final liked = _byId.values.where((e) => e.likedAt != null);
+    // Keep everything with a like state (liked OR an unlike tombstone) OR a
+    // history-removal tombstone — both must survive to out-vote a stale
+    // like/play from another device — plus the most-recent history.
+    final kept = _byId.values.where((e) => e.likedAt != null || e.removedAt != null);
     final played = _byId.values.where((e) => e.playedAt != null).toList()
       ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
-    final keep = <String, SongEntry>{for (final e in liked) e.videoId: e};
+    final keep = <String, SongEntry>{for (final e in kept) e.videoId: e};
     for (final e in played.take(_max)) {
       keep[e.videoId] = e;
     }
@@ -128,30 +142,22 @@ class SongsService {
     await _write();
   }
 
-  /// Drop a song from history. Keeps its like if it has one (only the play is
-  /// forgotten), otherwise removes the entry entirely. Local to this device.
+  /// Drop a song from history. Sets a removal tombstone ([removedAt] = now) that
+  /// hides it from history and — because the merge keeps the max — travels to the
+  /// account and other devices, so it stays gone. Playing it again (a newer
+  /// play) brings it back. The like, if any, is untouched.
   Future<void> removeFromHistory(String videoId) async {
     await _ensure();
     final e = _byId[videoId];
-    if (e == null || e.playedAt == null) return;
-    if (e.likedAt != null) {
-      _byId[videoId] = SongEntry(
-        videoId: e.videoId,
-        title: e.title,
-        artist: e.artist,
-        artUrl: e.artUrl,
-        likedAt: e.likedAt, // keep the like; the play is dropped
-      );
-    } else {
-      _byId.remove(videoId);
-    }
+    if (e == null || !e.inHistory) return;
+    _byId[videoId] = e.copyWith(removedAt: DateTime.now().millisecondsSinceEpoch);
     await _write();
   }
 
-  /// Newest-first history (songs actually played).
+  /// Newest-first history (played and not removed since).
   Future<List<SongEntry>> history() async {
     await _ensure();
-    return _byId.values.where((e) => e.playedAt != null).toList()
+    return _byId.values.where((e) => e.inHistory).toList()
       ..sort((a, b) => (b.playedAt ?? 0).compareTo(a.playedAt ?? 0));
   }
 
@@ -211,6 +217,9 @@ class SongsService {
         artUrl: local.artUrl ?? r.artUrl,
         playedAt: _newer(local.playedAt, r.playedAt),
         likedAt: _laterLike(local.likedAt, r.likedAt),
+        // The later removal wins — a removal on any device hides it everywhere;
+        // a play newer than it (via playedAt above) brings it back.
+        removedAt: _newer(local.removedAt, r.removedAt),
       );
     }
     await _write();

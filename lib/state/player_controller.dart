@@ -1258,10 +1258,12 @@ class PlayerController extends ChangeNotifier {
     if (t != null) await likeResolving(t);
   }
 
-  /// Remove a played song from this device's history.
+  /// Remove a played song from history. The removal is a tombstone that syncs to
+  /// the account and other devices (see SongsService.removeFromHistory).
   Future<void> removeFromHistory(String videoId) async {
     await songs.removeFromHistory(videoId);
     notifyListeners();
+    _scheduleSync(); // the removal tombstone reaches the account (debounced)
   }
 
   /// Like/unlike any track, resolving a videoId first when it has none (a
