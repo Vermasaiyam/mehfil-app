@@ -1246,7 +1246,8 @@ class PlayerController extends ChangeNotifier {
 
   final Set<String> _likedIds = {};
   String? _lastHistoryId;
-  int _lastPrewarmIndex = -1;
+  Track? _lastPrewarmTrack; // dedup prewarm by the CURRENT track, not its index —
+  // a new queue starting at the same index must still prewarm its 2nd song.
   Track? _resolvingId; // the null-videoId track we're resolving an id for
 
   Future<void> _loadLikedCache() async {
@@ -1268,10 +1269,11 @@ class PlayerController extends ChangeNotifier {
     // advances without the resolve lag. Done BEFORE the videoId gate below:
     // JioSaavn/imported songs play with a null videoId, and prewarming used to
     // sit past that gate, so those queues paid the full resolve on every skip.
-    // Deduped by index so it fires once per song, not on every playback tick.
+    // Deduped by the current TRACK (not its index) so it fires once per song and
+    // still fires for a NEW queue that happens to start at the same index.
     final ci = handler.currentIndex;
-    if (ci != _lastPrewarmIndex && online && ci + 1 < tracks.length) {
-      _lastPrewarmIndex = ci;
+    if (!identical(t, _lastPrewarmTrack) && online && ci + 1 < tracks.length) {
+      _lastPrewarmTrack = t;
       unawaited(handler.prewarm(tracks[ci + 1]));
     }
 

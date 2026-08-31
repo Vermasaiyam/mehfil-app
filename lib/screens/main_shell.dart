@@ -92,6 +92,14 @@ class _MainShellState extends State<MainShell> {
     if (!settings.tasteSeen && !settings.hasTaste) {
       var songs = (await songsService.all()).length;
       if (!mounted) return;
+      // A signed-in listener we can't verify offline is left UNDECIDED: showing
+      // the wizard could re-ask an onboarded account and overwrite its taste on
+      // reconnect. Defer the whole first-run flow to the next (online) launch.
+      if (authService.user != null &&
+          songs < 10 &&
+          !context.read<PlayerController>().online) {
+        return;
+      }
       if (authService.user != null && songs < 10) {
         final remote = await syncService.pullTaste();
         if (!mounted) return;
