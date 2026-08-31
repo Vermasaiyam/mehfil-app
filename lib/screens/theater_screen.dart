@@ -194,13 +194,11 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       unawaited(_loadVariantsOnly()); // repopulate the quality menu
       audioHandler.refreshMediaState();
     } else {
-      // Fresh open. Auto-play when we're here BECAUSE the audio couldn't play (a
-      // video-only song, or a switch-to-video fallback): there's nothing to
-      // "resume", the listener asked for the song and it should just play. A
-      // manually-opened "Watch video" on a normal song still follows its play
-      // state — playing stays playing, a paused song stays paused.
-      _resumePlaying = audioHandler.player.playing ||
-          (audioHandler.current?.audioUnplayable ?? false);
+      // Fresh open — switching into video mode is an intent to WATCH, so the
+      // video just plays, no extra tap. (It used to only auto-play a video-only
+      // or already-playing song; a paused song opened here stayed paused and
+      // made the listener press play.)
+      _resumePlaying = true;
       final startAt = audioHandler.player.position;
       _c.enterVideoMode(); // pause the audio engine; the video carries the sound
       _load(startAt, play: _resumePlaying);
