@@ -816,6 +816,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         strictLength: track.videoId != null,
       );
       if (js != null) return;
+      // Backing off after a rate limit — do NOT warm YouTube; a prewarm request
+      // during the limit only restarts its clock and keeps every song stuck on
+      // "server busy". The play path handles the miss when the song is tapped.
+      if (_resolver.coolingDown) return;
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
       final vid = videoId ?? await _resolver.ensureVideoId(track);
       if (vid == null) return;

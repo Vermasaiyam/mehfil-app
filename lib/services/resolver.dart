@@ -68,6 +68,14 @@ class Resolver {
   /// The stream manifest for [videoId] from the first client that serves one.
   /// Null if every client failed (a real block/takedown, not just a stale one).
   Future<StreamManifest?> _manifest(String videoId) async {
+    // Still cooling down from a recent rate limit — don't touch YouTube at all.
+    // Every request during the limit resets its clock, so hammering it (via the
+    // play path AND prewarm) kept it alive forever: "server busy, try in a
+    // minute" on every song. Refuse fast; the limit then actually clears.
+    if (_coolingDown) {
+      rateLimited = true;
+      return null;
+    }
     rateLimited = false;
     for (var i = 0; i < _clientChain.length; i++) {
       final idx = (_preferred + i) % _clientChain.length;
@@ -82,11 +90,12 @@ class Resolver {
           _preferred = idx;
         }
         mlog('resolve', 'manifest ok id=$videoId via "$name" audio=${m.audioOnly.length} in ${ms}ms');
+        _cooldownUntil = null; // a success means the limit has cleared
         return m;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
         if (_isRateLimit(e)) {
-          rateLimited = true;
+          _enterCooldown();
           mlog('resolve', 'rate-limited — stop trying other clients id=$videoId');
           break;
         }
@@ -100,6 +109,23 @@ class Resolver {
   /// this IP. The handler reads it to STOP advancing the queue (each skip is
   /// another request that keeps the limit alive) and pause instead.
   bool rateLimited = false;
+
+  /// After a rate limit, refuse ALL YouTube requests until this time — the limit
+  /// is per-IP and each request during it restarts the clock, so backing off is
+  /// what lets it clear. JioSaavn (the primary source) is a different service and
+  /// keeps working throughout, so most songs still play.
+  DateTime? _cooldownUntil;
+  bool get _coolingDown =>
+      _cooldownUntil != null && DateTime.now().isBefore(_cooldownUntil!);
+
+  /// Whether we're currently backing off YouTube after a rate limit — read by
+  /// the handler to skip prewarm (which would only keep the limit alive).
+  bool get coolingDown => _coolingDown;
+
+  void _enterCooldown() {
+    rateLimited = true;
+    _cooldownUntil = DateTime.now().add(const Duration(seconds: 60));
+  }
 
   /// YouTube throttling this IP for too many requests. It's per-IP, so once one
   /// client hits it every other client will too — no point trying the rest.
@@ -123,6 +149,18 @@ class Resolver {
   /// client when every stream from the first one failed to play.
   Future<List<({String url, Map<String, String> headers, String client})>>
       audioCandidates(String videoId, {Set<String> skip = const {}}) async {
+    // Backing off after a rate limit — a memo hit is still fine (no request),
+    // but do NOT hit YouTube. Return empty so the play path goes to video/skip
+    // and the limit is left alone to clear.
+    if (_coolingDown) {
+      final m = skip.isEmpty ? _audioMemo[videoId] : null;
+      if (m != null && DateTime.now().difference(m.at) < const Duration(minutes: 2)) {
+        _playbackUa = m.cands.first.headers['User-Agent'];
+        return m.cands;
+      }
+      rateLimited = true;
+      return const [];
+    }
     rateLimited = false;
     // Reuse a very recent resolution of the SAME video's first-attempt
     // candidates. This is what makes [prewarm] free: expanding a list resolves
@@ -171,13 +209,14 @@ class Resolver {
         mlog('resolve',
             'candidates id=$videoId via "$name": ${ranked.map((s) => "${s.container.name}/${s.bitrate.kiloBitsPerSecond.round()}k/${s.audioCodec}").join(", ")}');
         if (skip.isEmpty) _audioMemo[videoId] = (at: DateTime.now(), cands: out);
+        _cooldownUntil = null; // a success means the limit has cleared
         return out;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
         // A rate-limit is per-IP, not per-client — every other client will hit
         // the same wall. Stop hammering (which only deepens the limit) and bail.
         if (_isRateLimit(e)) {
-          rateLimited = true;
+          _enterCooldown();
           mlog('resolve', 'rate-limited — stop trying other clients id=$videoId');
           break;
         }
@@ -278,6 +317,12 @@ class Resolver {
 
   /// Best matching video id for a song name. Null when nothing was found.
   Future<String?> searchId(String query) async {
+    // Backing off after a rate limit — a YouTube search is exactly the kind of
+    // request that keeps the limit alive. Skip it.
+    if (_coolingDown) {
+      rateLimited = true;
+      return null;
+    }
     try {
       final results = await _yt.search.search(query);
       if (results.isEmpty) {
@@ -286,9 +331,11 @@ class Resolver {
       }
       final id = results.first.id.value;
       mlog('resolve', 'searchId q="$query" → $id');
+      _cooldownUntil = null; // a success means the limit has cleared
       return id;
     } catch (e) {
       mlog('resolve', 'searchId FAILED q="$query" error=$e');
+      if (_isRateLimit(e)) _enterCooldown();
       return null;
     }
   }
