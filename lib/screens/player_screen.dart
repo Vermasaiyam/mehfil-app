@@ -337,7 +337,18 @@ class _SeekState extends State<_Seek> {
     // would show the old song's elapsed time and progress — the "timing belongs
     // to the previous song" bug. The media item flips immediately, so key off it.
     _itemSub = audioHandler.mediaItem.listen((m) {
-      if (!mounted || m == null) return;
+      if (!mounted) return;
+      // Cleared (queue emptied): forget the old song so replaying the SAME song
+      // still resets the bar instead of carrying its stale time over.
+      if (m == null) {
+        _itemId = null;
+        setState(() {
+          _pos = Duration.zero;
+          _dur = null;
+          _scrub = null;
+        });
+        return;
+      }
       if (m.id != _itemId) {
         _itemId = m.id;
         setState(() {

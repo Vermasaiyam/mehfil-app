@@ -425,13 +425,18 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     _handledFail = true;
     final messenger = ScaffoldMessenger.maybeOf(context);
     // We only reached Theater for THIS song because its audio couldn't play; now
-    // the video failed too, so neither works — drop it and move on rather than
-    // bouncing back to the audio that already failed.
+    // the video failed too. Leave WITHOUT dropping: exitVideoMode keeps a
+    // video-only song as the current, PAUSED song (a normal song resumes its
+    // audio). Dropping used to skip to the next playable track — which, when the
+    // video merely failed because YouTube was busy, jumped playback back to a
+    // previously-playing song and left its stale timeline on screen (the "the
+    // past active song was playing / timeline didn't reset" report). Staying put
+    // keeps the song the listener picked on screen, at 0:00, ready to retry.
     final audioBad = _c.current?.audioUnplayable ?? false;
-    await _exit(drop: audioBad); // pops + exitVideoMode
+    await _exit(drop: false); // pops + exitVideoMode (keeps a video-only song, paused)
     messenger?.showSnackBar(SnackBar(
         content: Text(audioBad
-            ? "Sorry — this song can't be played right now."
+            ? "Couldn't load the video right now — tap play to try again."
             : 'No video for this one — playing as audio.')));
   }
 

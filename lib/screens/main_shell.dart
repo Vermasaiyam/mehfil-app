@@ -1117,7 +1117,19 @@ class _MiniProgressState extends State<_MiniProgress> {
     // otherwise the bar keeps the previous song's fill until the new source
     // loads. Same fix as the full player's seek bar.
     _itemSub = audioHandler.mediaItem.listen((m) {
-      if (!mounted || m == null) return;
+      if (!mounted) return;
+      // Cleared (queue emptied / mini bar closed): forget the old song so that
+      // replaying the SAME song later still counts as an id change and resets —
+      // otherwise its stale time/bar would carry over (the "closed the bar,
+      // played it again, wrong timeline" report).
+      if (m == null) {
+        _itemId = null;
+        setState(() {
+          _pos = Duration.zero;
+          _dur = null;
+        });
+        return;
+      }
       if (m.id != _itemId) {
         _itemId = m.id;
         setState(() {
