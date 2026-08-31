@@ -40,6 +40,9 @@ class _NavTracker extends NavigatorObserver {
   }
 }
 
+/// Whether a screen with this route name is currently somewhere in the stack.
+bool isRouteLive(String name) => _liveRoutes.contains(name);
+
 /// Push [route] unless it would duplicate a screen. Two guards: a same-frame
 /// double-tap (the time window below), and a named screen already somewhere in
 /// the stack — that one is popped back to instead of pushed again, so the same

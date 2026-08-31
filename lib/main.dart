@@ -76,6 +76,21 @@ void _rateLimitedNote() {
 /// backgrounded, or no navigator. Throttled so a run of unplayable tracks
 /// doesn't stack Theater pushes.
 DateTime _lastNeedsVideoNote = DateTime.fromMillisecondsSinceEpoch(0);
+/// Open the now-playing surface for the current song: the VIDEO (Theater) when
+/// the song is video-only — its audio can't play — and the audio player screen
+/// otherwise. A video-only song must ALWAYS present as video, from every entry
+/// point (tapping the mini bar, resuming after a pause, opening from the
+/// library), so every "open the full player" path funnels through here. Mirrors
+/// the website, where a video-only song simply shows its video.
+void pushNowPlaying(NavigatorState nav) {
+  final t = audioHandler.current;
+  if (t != null && t.audioUnplayable && t.videoId != null) {
+    pushOnceNav(nav, TheaterScreen.route());
+  } else {
+    pushOnceNav(nav, PlayerScreen.route());
+  }
+}
+
 bool _audioNeedsVideo(Track track) {
   if (!audioHandler.inForeground) return false;
   final nav = navigatorKey.currentState;
@@ -86,6 +101,11 @@ bool _audioNeedsVideo(Track track) {
     scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
         content: Text("Audio isn't available for this song — playing the video so you can still enjoy it.")));
   }
+  // The audio player may already be up (opened on the tap, before this song was
+  // known to be video-only). Drop it before showing the video, so closing the
+  // video returns to where the listener was — not a dead audio screen that
+  // bounces straight back to the video.
+  if (isRouteLive('player')) nav.popUntil((r) => r.settings.name != 'player');
   pushOnceNav(nav, TheaterScreen.route());
   return true;
 }
@@ -288,7 +308,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // player is left as it is.
     _controller.onUserPlay = () {
       final nav = navigatorKey.currentState;
-      if (nav != null) pushOnceNav(nav, PlayerScreen.route());
+      if (nav != null) pushNowPlaying(nav);
     };
     // Feed the graded network state into the player so its offline-mode gating
     // (Spotify-style: only cached content stays live) tracks the connection.

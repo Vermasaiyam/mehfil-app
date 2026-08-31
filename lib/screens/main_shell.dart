@@ -25,7 +25,6 @@ import '../widgets/profile_avatar.dart';
 import '../widgets/song_search.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
-import 'player_screen.dart';
 import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
 import 'search_results_sheet.dart';
@@ -198,7 +197,7 @@ class _MainShellState extends State<MainShell> {
         final c = context.read<PlayerController>();
         if (c.tracks.isNotEmpty) {
           if (!c.playing) c.toggle();
-          pushOnce(context, PlayerScreen.route());
+          pushNowPlaying(Navigator.of(context));
         }
     }
   }
@@ -378,7 +377,7 @@ class _HomeTabState extends State<_HomeTab> {
       if (c.tracks.length > 1 && list != null) {
         pushOnce(context, PlaylistDetailScreen.route(list));
       } else {
-        pushOnce(context, PlayerScreen.route());
+        pushNowPlaying(Navigator.of(context));
       }
     }
   }
@@ -640,7 +639,7 @@ class _SearchTabState extends State<_SearchTab> {
       if (c.tracks.length > 1 && list != null) {
         pushOnce(context, PlaylistDetailScreen.route(list));
       } else {
-        pushOnce(context, PlayerScreen.route());
+        pushNowPlaying(Navigator.of(context));
       }
     }
   }
@@ -819,7 +818,7 @@ class _LibraryTabState extends State<_LibraryTab> {
             child: IndexedStack(
               index: _tab,
               children: [
-                LibraryBody(onOpen: () => pushOnce(context, PlayerScreen.route())),
+                LibraryBody(onOpen: () => pushNowPlaying(Navigator.of(context))),
                 const LikedSongsBody(),
                 const HistoryBody(),
               ],
@@ -973,7 +972,7 @@ class MiniBar extends StatelessWidget {
       direction: DismissDirection.horizontal,
       onDismissed: (_) => controller.clearQueue(),
       child: GestureDetector(
-      onTap: () => pushOnce(context, PlayerScreen.route()),
+      onTap: () => pushNowPlaying(Navigator.of(context)),
       child: GlassPanel(
         radius: 16,
         strong: true,

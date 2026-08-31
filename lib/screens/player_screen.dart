@@ -56,6 +56,20 @@ class PlayerScreen extends StatelessWidget {
     final c = context.watch<PlayerController>();
     final track = c.current;
 
+    // Safety net: a video-only song must always present as VIDEO. Every open
+    // path already routes it to Theater (see pushNowPlaying), but if the audio
+    // screen is reached any other way — the song became video-only while this
+    // was open — switch straight over instead of showing a player that can't
+    // play. Guarded by isCurrent so the one-frame redirect fires just once.
+    if (track != null && track.audioUnplayable && track.videoId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ModalRoute.of(context)?.isCurrent ?? false) {
+          Navigator.of(context).pushReplacement(TheaterScreen.route());
+        }
+      });
+      return const SizedBox.shrink();
+    }
+
     return Scaffold(
       body: ArtworkBackdrop(
         imageUrl: track?.thumbnail,

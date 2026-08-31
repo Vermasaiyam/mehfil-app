@@ -383,11 +383,15 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
             ),
           ),
           _qualityButton(),
-          TextButton.icon(
-            onPressed: _exit,
-            icon: const Icon(Icons.headphones_rounded, size: 16, color: Cream.c200),
-            label: const Text('Just listen', style: TextStyle(color: Cream.c200, fontSize: 12)),
-          ),
+          // "Just listen" switches to audio — but a video-only song HAS no
+          // audio (that's why it's here), so offering it would only bounce the
+          // listener to a song that can't play. Hidden for those.
+          if (!(track?.audioUnplayable ?? false))
+            TextButton.icon(
+              onPressed: _exit,
+              icon: const Icon(Icons.headphones_rounded, size: 16, color: Cream.c200),
+              label: const Text('Just listen', style: TextStyle(color: Cream.c200, fontSize: 12)),
+            ),
         ],
       ),
     );

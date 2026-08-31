@@ -530,16 +530,20 @@ class PlayerController extends ChangeNotifier {
   /// are best-effort — a stale or unresolved source must not block leaving.
   Future<void> exitVideoMode(Duration position, {required bool play, bool drop = false}) async {
     handler.videoMode = false;
-    // This song reached Theater because its AUDIO couldn't play. There is
-    // nothing to resume into, so leaving moves on instead of restarting a
-    // failing source. [drop] (the video failed too) also marks it unplayable.
     final t = current;
-    if (drop || (t?.audioUnplayable ?? false)) {
-      if (drop) {
-        handler.skipCurrentUnplayable();
-      } else {
-        await handler.skipToNext();
-      }
+    // The video failed too, so neither audio nor video works — drop it and move
+    // on.
+    if (drop) {
+      handler.skipCurrentUnplayable();
+      notifyListeners();
+      return;
+    }
+    // A video-only song (its audio can't play) reached Theater as the ONLY way
+    // to play it. Leaving must NOT skip it — that made collapsing the video jump
+    // to the next song. Keep it current and paused: the mini bar shows it, and
+    // opening or playing it again re-enters Theater (see pushNowPlaying/toggle).
+    if (t?.audioUnplayable ?? false) {
+      await handler.pause();
       notifyListeners();
       return;
     }
@@ -983,8 +987,19 @@ class PlayerController extends ChangeNotifier {
     if (fromUser) _openPlayer();
   }
 
-  Future<void> toggle() =>
-      handler.player.playing ? handler.pause() : handler.play();
+  Future<void> toggle() {
+    if (handler.player.playing) return handler.pause();
+    // A video-only song has no audio to resume — pressing play means play the
+    // VIDEO. Set the play intent, then open its now-playing surface (Theater for
+    // a video-only song), instead of starting a dead audio source.
+    final t = current;
+    if (t != null && t.audioUnplayable && t.videoId != null && !handler.videoMode) {
+      final r = handler.play();
+      _openPlayer();
+      return r;
+    }
+    return handler.play();
+  }
 
   /// The queue sheet's play/pause: pause when playing; resume when paused
   /// mid-song; otherwise start from the current song — or the 1st if nothing is
