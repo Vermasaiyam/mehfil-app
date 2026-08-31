@@ -176,15 +176,19 @@ class UpdateService extends ChangeNotifier {
       final bump = (from != null && to != null) ? _bumpKind(from, to) : -1;
 
       final UpdateStatus status;
-      if (bump == 0) {
-        status = UpdateStatus.none;
-      } else if (bump > 0) {
+      if (bump > 0) {
         final allowance = bump == 3 ? 0 : (bump == 2 ? 3 : 5);
         final waits = await _bumpWaits((j['versionName'] as String?) ?? '');
         status = (waits > allowance || installed < minCode)
             ? UpdateStatus.forced
             : UpdateStatus.optional;
       } else if (installed < minCode) {
+        // Same version NAME (bump == 0) is the NORMAL state here: every CI build
+        // reuses the pubspec name and only bumps the build number. So a same-name
+        // build that is behind must still fall through to the build-NUMBER check —
+        // otherwise a user many builds behind is never prompted (no banner, no
+        // gate) and stays stale forever. A genuinely-ahead build has
+        // installed >= latestCode and correctly lands on `none` below.
         status = UpdateStatus.forced;
       } else if (installed < latestCode) {
         status = UpdateStatus.optional;
