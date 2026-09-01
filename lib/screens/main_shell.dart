@@ -26,7 +26,6 @@ import '../services/network_quality.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/profile_avatar.dart';
-import '../widgets/song_search.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
 import 'playlist_detail_screen.dart';
@@ -742,11 +741,10 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
           // "Browse all" — the colourful station grid Spotify fills its
           // Search page with. Hides itself when no stations are set.
           const BrowseAllGrid(),
+          // No second "Search your songs" box here — the bar at the top already
+          // searches your songs live (its results show your library first), so a
+          // duplicate field only ate space.
           const Divider(color: Colors.white10, height: 34),
-          Text('Your songs',
-              style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
-          const SizedBox(height: 8),
-          const SongSearch(),
           const PlaylistCarousel(),
           const SongCarousel(title: 'Songs you love', liked: true),
           const SizedBox(height: 22),
