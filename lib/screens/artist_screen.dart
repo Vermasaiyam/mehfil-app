@@ -6,6 +6,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/artist_row.dart' show ArtistAvatar;
+import '../widgets/song_menu.dart';
 import 'main_shell.dart' show MiniBar;
 
 /// An artist's songs, Spotify-style: a circular header, Play + Shuffle, then the
@@ -25,18 +26,41 @@ class ArtistScreen extends StatefulWidget {
 }
 
 class _ArtistScreenState extends State<ArtistScreen> {
-  Future<List<Track>>? _future;
+  List<Track>? _tracks; // null while the first load is in flight
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    // One live search for the artist's songs, built once (never in build, or a
-    // rebuild would refetch on every frame).
-    _future = context.read<PlayerController>().searchJioSaavn(widget.name);
+    _load();
+  }
+
+  /// Fetch the artist's songs. JioSaavn occasionally returns nothing on a
+  /// transient blip (a rate limit / a dropped request), which read as "no songs"
+  /// for an artist that clearly has them — so on an empty result while online we
+  /// retry ONCE after a short beat before giving up. Pull-to-refresh and the
+  /// Retry button re-run this too.
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final c = context.read<PlayerController>();
+    var out = await c.searchJioSaavn(widget.name);
+    if (out.isEmpty && c.online) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      out = await c.searchJioSaavn(widget.name);
+    }
+    if (!mounted) return;
+    setState(() {
+      _tracks = out;
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final tracks = _tracks ?? const <Track>[];
+    // Header art: one of the artist's own song covers when we have songs, else a
+    // letter monogram.
+    final headerArt = tracks.isNotEmpty ? tracks.first.thumbnail : null;
     return Scaffold(
       backgroundColor: AppInk.c900,
       appBar: AppBar(
@@ -54,78 +78,89 @@ class _ArtistScreenState extends State<ArtistScreen> {
         child: Column(
           children: [
             Expanded(
-              child: FutureBuilder<List<Track>>(
-                future: _future,
-                builder: (context, snap) {
-                  if (snap.connectionState != ConnectionState.done) {
-                    return const Center(
-                        child: SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)));
-                  }
-                  final tracks = snap.data ?? const <Track>[];
-                  // Header art: one of the artist's own song covers when we have
-                  // songs, else a letter monogram.
-                  final headerArt = tracks.isNotEmpty ? tracks.first.thumbnail : null;
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                    children: [
-                      Center(child: ArtistAvatar(name: widget.name, art: headerArt, size: 132)),
-                      const SizedBox(height: 14),
-                      Center(
-                        child: Text(widget.name,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: Cream.c50,
-                                fontSize: 22,
-                                fontFamily: 'Montserrat',
-                                fontWeight: FontWeight.w700)),
-                      ),
-                      const SizedBox(height: 16),
-                      if (tracks.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 30),
-                          child: Center(
-                            child: Text('No songs found for this artist right now.',
-                                style: TextStyle(color: Cream.c600, fontSize: 13)),
-                          ),
-                        )
-                      else ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+              // Pull down to re-fetch — the fix for a transient "No songs found".
+              child: RefreshIndicator(
+                onRefresh: _load,
+                color: Gold.c400,
+                backgroundColor: AppInk.c800,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  children: [
+                    Center(child: ArtistAvatar(name: widget.name, art: headerArt, size: 132)),
+                    const SizedBox(height: 14),
+                    Center(
+                      child: Text(widget.name,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Cream.c50,
+                              fontSize: 22,
+                              fontFamily: 'Montserrat',
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_loading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 40),
+                        child: Center(
+                          child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+                        ),
+                      )
+                    else if (tracks.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 30),
+                        child: Column(
                           children: [
+                            const Text('No songs found for this artist right now.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Cream.c600, fontSize: 13)),
+                            const SizedBox(height: 14),
                             _PillButton(
-                              icon: Icons.play_arrow_rounded,
-                              label: 'Play',
-                              filled: true,
-                              onTap: () => context.read<PlayerController>().playTracks(
-                                  tracks, title: widget.name),
-                            ),
-                            const SizedBox(width: 12),
-                            _PillButton(
-                              icon: Icons.shuffle_rounded,
-                              label: 'Shuffle',
+                              icon: Icons.refresh_rounded,
+                              label: 'Retry',
                               filled: false,
-                              onTap: () {
-                                final shuffled = [...tracks]..shuffle();
-                                context.read<PlayerController>().playTracks(
-                                    shuffled, title: widget.name);
-                              },
+                              onTap: _load,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        for (var i = 0; i < tracks.length; i++)
-                          _SongRow(
-                            track: tracks[i],
+                      )
+                    else ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _PillButton(
+                            icon: Icons.play_arrow_rounded,
+                            label: 'Play',
+                            filled: true,
                             onTap: () => context.read<PlayerController>().playTracks(
-                                tracks, startIndex: i, title: widget.name),
+                                tracks, title: widget.name),
                           ),
-                      ],
+                          const SizedBox(width: 12),
+                          _PillButton(
+                            icon: Icons.shuffle_rounded,
+                            label: 'Shuffle',
+                            filled: false,
+                            onTap: () {
+                              final shuffled = [...tracks]..shuffle();
+                              context.read<PlayerController>().playTracks(
+                                  shuffled, title: widget.name);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      for (var i = 0; i < tracks.length; i++)
+                        _SongRow(
+                          track: tracks[i],
+                          onTap: () => context.read<PlayerController>().playTracks(
+                              tracks, startIndex: i, title: widget.name),
+                        ),
                     ],
-                  );
-                },
+                  ],
+                ),
               ),
             ),
             Consumer<PlayerController>(
@@ -223,6 +258,9 @@ class _SongRow extends StatelessWidget {
               icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   color: liked ? Gold.c400 : Cream.c400, size: 20),
             ),
+            // Every action on an artist's song too — add to queue, playlist,
+            // save offline, share.
+            SongMenu(track: track),
           ],
         ),
       ),
