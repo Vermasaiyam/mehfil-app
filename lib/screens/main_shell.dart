@@ -885,6 +885,11 @@ class _RecentSearchesState extends State<_RecentSearches> {
     });
   }
 
+  Future<void> _removeOne(String q) async {
+    await context.read<PlayerController>().searchHistory.remove(q);
+    if (mounted) setState(() => _items = _items.where((e) => e != q).toList());
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_items.isEmpty) return const SizedBox.shrink();
@@ -914,23 +919,39 @@ class _RecentSearchesState extends State<_RecentSearches> {
           runSpacing: 8,
           children: [
             for (final q in _items)
-              InkWell(
-                onTap: () => widget.onPick(q),
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history_rounded, size: 14, color: Cream.c400),
-                      const SizedBox(width: 6),
-                      Text(q, style: const TextStyle(color: Cream.c200, fontSize: 13)),
-                    ],
-                  ),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () => widget.onPick(q),
+                      borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.history_rounded, size: 14, color: Cream.c400),
+                            const SizedBox(width: 6),
+                            Text(q, style: const TextStyle(color: Cream.c200, fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Remove just this one term.
+                    InkWell(
+                      onTap: () => _removeOne(q),
+                      borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
+                      child: const Padding(
+                        padding: EdgeInsets.fromLTRB(2, 8, 12, 8),
+                        child: Icon(Icons.close_rounded, size: 14, color: Cream.c400),
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],
