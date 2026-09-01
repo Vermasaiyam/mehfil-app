@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import '../main.dart' show navigatorKey;
 import '../models/track.dart';
 import '../services/greeting.dart';
-import '../services/insights.dart' show RecTrack;
+import '../services/settings_service.dart';
 import '../services/library_service.dart';
 import '../widgets/foreground_ticker.dart';
 import '../services/stations_service.dart';
@@ -341,8 +341,47 @@ class _OnRepeat extends StatefulWidget {
 }
 
 class _OnRepeatState extends State<_OnRepeat> {
-  Future<List<RecTrack>>? _future;
+  List<Track> _tracks = const [];
+  // True when the list was built from TASTE (a new listener with too little
+  // history) rather than actual play counts, so the subtitle reads honestly.
+  bool _fromTaste = false;
   int _seenVersion = -1;
+
+  /// The On Repeat songs. Most-played first when there's enough history; else —
+  /// for a listener with 0/1-2 songs — seeded from taste (picked genres, picked
+  /// or clicked artists, then popular), so a new listener still gets a card.
+  Future<void> _load() async {
+    final c = context.read<PlayerController>();
+    final recs = await c.recommended();
+    if (!mounted) return;
+    var out = [
+      for (final r in recs)
+        Track(videoId: r.videoId, title: r.title ?? 'Unknown', artist: r.artist, artUrl: r.art),
+    ];
+    if (c.offlineRestricted) {
+      out = out.where((t) => c.isSongCached(t.videoId)).toList();
+    }
+    if (out.length >= 4 || !c.online) {
+      setState(() {
+        _tracks = out;
+        _fromTaste = false;
+      });
+      return;
+    }
+    // Thin history → build from taste. artistCircles is the same waterfall the
+    // Artists row uses (played → picked/clicked artists → picked genres →
+    // popular), so a fresh listener's picks fill the card.
+    final s = context.read<SettingsService>();
+    final seeds = (await c.artistCircles(s)).map((a) => a.name).take(5).toList();
+    if (!mounted) return;
+    final taste = await searchSeeds(context, seeds);
+    if (mounted) {
+      setState(() {
+        _tracks = taste;
+        _fromTaste = true;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -351,34 +390,17 @@ class _OnRepeatState extends State<_OnRepeat> {
     final version = context.select<PlayerController, int>((c) => c.recVersion);
     if (_seenVersion != version) {
       _seenVersion = version;
-      _future = context.read<PlayerController>().recommended();
+      _load();
     }
-    return FutureBuilder<List<RecTrack>>(
-      future: _future,
-      builder: (context, snap) {
-        // watch so the playing-song highlight follows the queue.
-        final c = context.watch<PlayerController>();
-        final all = snap.data ?? const <RecTrack>[];
-        // Offline: On Repeat can only offer what's cached, like every other
-        // surface — so filter to backed-up songs (and hide if too few remain).
-        final recs = c.offlineRestricted
-            ? all.where((r) => c.isSongCached(r.videoId)).toList()
-            : all;
-        if (recs.length < 4) return const SizedBox.shrink();
-        final curId = c.current?.videoId;
-        // The exact list on screen, so a tap plays the row shown, not a freshly
-        // recomputed mix that may have reordered since this rendered.
-        final recTracks = [
-          for (final r in recs)
-            Track(videoId: r.videoId, title: r.title ?? 'Unknown', artist: r.artist, artUrl: r.art),
-        ];
-        final first = recs.first;
-        final art = (first.art != null && first.art!.isNotEmpty)
-            ? first.art!
-            : (first.videoId.isNotEmpty
-                ? 'https://i.ytimg.com/vi/${first.videoId}/mqdefault.jpg'
-                : null);
-        return Padding(
+    // watch so the playing-song highlight follows the queue.
+    final c = context.watch<PlayerController>();
+    final recs = _tracks;
+    if (recs.length < 4) return const SizedBox.shrink();
+    final curId = c.current?.videoId;
+    final recTracks = recs;
+    final firstArt = recs.first.thumbnail;
+    final art = firstArt.isNotEmpty ? firstArt : null;
+    return Padding(
           padding: const EdgeInsets.only(top: 24),
           child: Container(
             decoration: BoxDecoration(
@@ -424,7 +446,8 @@ class _OnRepeatState extends State<_OnRepeat> {
                 title: const Text('On Repeat',
                     style: TextStyle(
                         color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
-                subtitle: Text('${recs.length} songs · your most played',
+                subtitle: Text(
+                    '${recs.length} songs · ${_fromTaste ? 'picked for you' : 'your most played'}',
                     style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.85), fontSize: 11.5)),
                 trailing: Row(
@@ -452,12 +475,7 @@ class _OnRepeatState extends State<_OnRepeat> {
                         children: [
                           for (var i = 0; i < recs.length; i++)
                             Builder(builder: (context) {
-                              final r = recs[i];
-                              final t = Track(
-                                  videoId: r.videoId,
-                                  title: r.title ?? 'Unknown',
-                                  artist: r.artist,
-                                  artUrl: r.art);
+                              final t = recs[i];
                               return PlaylistSongRow(
                                 track: t,
                                 index: i,
@@ -465,7 +483,7 @@ class _OnRepeatState extends State<_OnRepeat> {
                                 // marked wherever it appears, not only when this
                                 // list is the one playing. Null-guarded so an
                                 // unresolved id can't light every row.
-                                active: curId != null && r.videoId == curId,
+                                active: curId != null && t.videoId == curId,
                                 onPlay: () =>
                                     c.playRecommendedList(recTracks, startIndex: i),
                                 onQueue: () {
@@ -484,8 +502,6 @@ class _OnRepeatState extends State<_OnRepeat> {
             ),
           ),
         );
-      },
-    );
   }
 }
 
