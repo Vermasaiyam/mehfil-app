@@ -24,10 +24,28 @@ class _ArtistRowState extends State<ArtistRow> {
   List<({String name, String? art})> _artists = const [];
   int _loadedVersion = -1;
   String _tasteSig = '';
+  // A real cover per artist (a song's art stands in for the artist), cached
+  // across reloads so the seed artists aren't refetched every recVersion bump.
+  static final Map<String, String?> _artCache = {};
 
   Future<void> _reload(SettingsService s) async {
-    final list = await context.read<PlayerController>().artistCircles(s);
-    if (mounted) setState(() => _artists = list);
+    final c = context.read<PlayerController>();
+    final base = await c.artistCircles(s);
+    if (!mounted) return;
+    // Show the list right away (monogram for the ones with no cover yet)…
+    setState(() => _artists = base);
+    // …then fill in a real image for each, so the row isn't all letter tiles.
+    // A played artist already has a cover; a seed artist gets one from a quick
+    // JioSaavn search (cached). Runs in parallel; hides the network latency.
+    final filled = await Future.wait(base.map((a) async {
+      if (a.art != null) return a;
+      if (_artCache.containsKey(a.name)) return (name: a.name, art: _artCache[a.name]);
+      final hits = await c.searchJioSaavn(a.name);
+      final art = hits.isNotEmpty ? hits.first.thumbnail : null;
+      _artCache[a.name] = art;
+      return (name: a.name, art: art);
+    }));
+    if (mounted) setState(() => _artists = filled);
   }
 
   @override
