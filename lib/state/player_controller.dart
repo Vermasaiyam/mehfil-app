@@ -56,7 +56,13 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     });
-    handler.mediaItem.listen((_) => notifyListeners());
+    handler.mediaItem.listen((_) {
+      // A manually-queued song that's now playing has been consumed — drop it so
+      // it isn't re-inserted after the next context change. See _manualQueue.
+      final cur = current;
+      if (cur != null) _manualQueue.removeWhere((t) => sameSong(t, cur));
+      notifyListeners();
+    });
     // When a list plays to its end (repeat off), roll on through the saved
     // library — next playlist, then the one after, wrapping to the first.
     handler.onQueueEnd = _onQueueEnd;
@@ -197,6 +203,21 @@ class PlayerController extends ChangeNotifier {
   String? _sourceInput;
   String _listTitle = '';
 
+  /// Songs the listener explicitly added via "Add to queue" that haven't played
+  /// yet — a Spotify-style manual queue. They play right after the current song,
+  /// and (unlike the source list) SURVIVE a new context: playing a searched song
+  /// or opening another playlist re-inserts them right after the new song, so a
+  /// prepared queue is never lost. Cleared per-song as each is reached.
+  final List<Track> _manualQueue = [];
+
+  /// Re-insert the still-pending manual queue right after the current song —
+  /// called after a new context replaces the queue, so an "Add to queue" list
+  /// keeps following whatever plays.
+  void _reapplyManualQueue() {
+    if (_manualQueue.isEmpty) return;
+    handler.insertNext(List.of(_manualQueue));
+  }
+
   List<Track> get tracks => handler.tracks;
   int get currentIndex => handler.currentIndex;
   Track? get current => handler.current;
@@ -320,6 +341,7 @@ class PlayerController extends ChangeNotifier {
     _sourceInput = track.videoId;
     _listTitle = track.title;
     await handler.setQueue([track]);
+    _reapplyManualQueue(); // the searched song plays now; the prepared queue follows
     unawaited(songIndex.record([track], listTitle: track.title, listId: track.videoId));
     notifyListeners();
     _openPlayer();
@@ -636,6 +658,9 @@ class PlayerController extends ChangeNotifier {
     final fresh = entry.tracks.map((t) => Track.fromJson(t.toJson())).toList();
     await handler.setQueue(fresh,
         startIndex: startIndex.clamp(0, fresh.length - 1));
+    // A user-opened playlist plays now; the prepared manual queue follows the
+    // current song (an auto-roll at queue-end must NOT re-insert a consumed one).
+    if (fromUser) _reapplyManualQueue();
     if (fromUser) _openPlayer();
     await _remember(entry.id, entry.title, fresh); // bump recency / play count
     unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
@@ -694,6 +719,7 @@ class PlayerController extends ChangeNotifier {
     await handler.clearQueue();
     _sourceInput = null;
     _listTitle = '';
+    _manualQueue.clear();
     await _session.clear();
     notifyListeners();
   }
@@ -728,9 +754,16 @@ class PlayerController extends ChangeNotifier {
     if (tracks.isEmpty) {
       _sourceInput = track.videoId;
       _listTitle = track.title;
+      _manualQueue
+        ..clear()
+        ..add(track);
       await handler.setQueue([track]);
     } else {
-      handler.addAll([track]);
+      // A Spotify-style manual add: remember it and play it right AFTER the
+      // current song (not at the very end), and keep it in the manual queue so
+      // it survives a later search / playlist change.
+      if (!_manualQueue.any((t) => sameSong(t, track))) _manualQueue.add(track);
+      handler.insertNext([track]);
     }
     notifyListeners();
   }
@@ -1189,6 +1222,9 @@ class PlayerController extends ChangeNotifier {
     _sourceInput = null;
     _listTitle = title ?? 'For you';
     await handler.setQueue(tracks, startIndex: startIndex.clamp(0, tracks.length - 1));
+    // A user-tapped shelf/artist plays now; the prepared manual queue follows.
+    // Auto-radio (fromUser:false) must not re-insert a consumed queue.
+    if (fromUser) _reapplyManualQueue();
     notifyListeners();
     if (fromUser) _openPlayer();
   }

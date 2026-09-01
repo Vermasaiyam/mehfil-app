@@ -471,6 +471,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return added.length;
   }
 
+  /// Insert [tracks] right AFTER the current song — Spotify's "play next" / the
+  /// manual queue — skipping any already in the queue. Returns how many landed.
+  /// Used for "Add to queue" and to carry a prepared manual queue across a new
+  /// context (a search / another playlist), so it plays right after the new song.
+  int insertNext(List<Track> tracks) {
+    final toAdd = <Track>[];
+    for (final t in tracks) {
+      if (_queue.any((have) => sameSong(have, t))) continue;
+      if (toAdd.any((have) => sameSong(have, t))) continue;
+      toAdd.add(t);
+    }
+    if (toAdd.isEmpty) return 0;
+    final at = (_queue.isEmpty ? 0 : _index + 1).clamp(0, _queue.length);
+    _queue.insertAll(at, toAdd);
+    _publishQueue();
+    return toAdd.length;
+  }
+
   /// Reorder the queue, keeping the currently-playing track current.
   void moveTrack(int from, int to) {
     if (from < 0 || from >= _queue.length || to < 0 || to >= _queue.length) return;
