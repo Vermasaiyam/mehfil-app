@@ -8,6 +8,7 @@ import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'artwork.dart';
+import 'song_menu.dart';
 
 /// A personalized home carousel. With a saved taste it's "Made for you" — songs
 /// from the artists/genres the listener picked in onboarding. Without one (they
@@ -211,6 +212,9 @@ class _Row extends StatelessWidget {
               icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   color: liked ? Gold.c400 : Cream.c400, size: 20),
             ),
+            // The full song menu here too, so a shelf row has every action
+            // (add to queue, add to a playlist, save offline, share…).
+            SongMenu(track: track),
           ],
         ),
       ),
