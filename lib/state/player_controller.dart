@@ -1507,6 +1507,11 @@ class PlayerController extends ChangeNotifier {
 
   bool isSongLiked(String? videoId) =>
       videoId != null && _likedIds.contains(videoId);
+
+  /// How many songs are liked — changes the instant a like/unlike lands, so a
+  /// liked shelf can refetch immediately (and only then), not on every tick.
+  int get likedCount => _likedIds.length;
+
   bool get isCurrentLiked => isSongLiked(current?.videoId);
   bool get canLike => current?.videoId != null;
 

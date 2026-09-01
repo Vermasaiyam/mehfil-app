@@ -586,17 +586,38 @@ class RecentlyPlayedList extends StatelessWidget {
 
 /// A horizontal carousel of songs (art + title) — the home-screen "vibe" rows.
 /// [liked] switches the source between liked songs and recent history.
-class SongCarousel extends StatelessWidget {
+class SongCarousel extends StatefulWidget {
   const SongCarousel({super.key, required this.title, required this.liked, this.limit = 12});
   final String title;
   final bool liked;
   final int limit;
 
   @override
+  State<SongCarousel> createState() => _SongCarouselState();
+}
+
+class _SongCarouselState extends State<SongCarousel> {
+  Future<List<SongEntry>>? _future;
+  int _sig = -1;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
+    // Refetch only when the SOURCE actually changes — the liked count for the
+    // liked row (so a new like shows immediately), the recommendation version
+    // for history — NOT on every notify, which fired each playback tick and made
+    // a fresh future flicker the shelf to empty and back (why a new like looked
+    // like it "didn't appear").
+    final sig = widget.liked ? c.likedCount : c.recVersion;
+    if (sig != _sig) {
+      _sig = sig;
+      _future = widget.liked ? c.songs.liked() : c.songs.history();
+    }
+    final liked = widget.liked;
+    final title = widget.title;
+    final limit = widget.limit;
     return FutureBuilder<List<SongEntry>>(
-      future: liked ? c.songs.liked() : c.songs.history(),
+      future: _future,
       builder: (context, snap) {
         final songs = (snap.data ?? const <SongEntry>[]).take(limit).toList();
         if (songs.isEmpty) return const SizedBox.shrink();
