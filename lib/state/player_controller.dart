@@ -1481,18 +1481,18 @@ class PlayerController extends ChangeNotifier {
     // what was there at launch. Once per new song, so not a rebuild storm.
     _recVersion++;
     notifyListeners();
-    // A song played on its OWN collects into "Mixes" (web parity) — a search
-    // hit, a single-track link, a lone song tapped. NOT a song that happens to
-    // be the only one in a LIST you played: Liked Songs, Mixes itself, or a
-    // saved playlist with one track. Those set _sourceInput to the list's id, so
-    // playing a 1-song Liked list no longer spawns a Mixes copy of it.
+    // Any song played OUTSIDE a real saved collection collects into "Mixes" — a
+    // search hit, an artist/shelf/radio song, a single-track link. NOT a song
+    // played from a saved playlist, Liked Songs, Downloads, On Repeat or Mixes
+    // itself (those have their own home and set _sourceInput to the list's id).
+    // deduped per song by _maybeRecordHistory, so a queue doesn't spam it.
     final src = _sourceInput;
     final fromList = src == mixesId ||
         src == likedId ||
         src == downloadsId ||
         src == onRepeatId ||
         savedLists.any((e) => e.id == src);
-    if (tracks.length == 1 && !fromList) unawaited(addToMixes(t));
+    if (!fromList) unawaited(addToMixes(t));
   }
 
   bool isSongLiked(String? videoId) =>
