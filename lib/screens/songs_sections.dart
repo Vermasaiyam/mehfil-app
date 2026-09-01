@@ -184,6 +184,20 @@ class _LikedHeader extends StatelessWidget {
                   ],
                 ),
               ),
+              // Share Liked Songs as a playlist, right on the card — one link
+              // carries every liked song so the recipient gets them all.
+              IconButton(
+                tooltip: 'Share liked songs',
+                icon: const Icon(Icons.ios_share_rounded, color: Cream.c200),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final ok = await context.read<PlayerController>().shareLikedSongs();
+                  if (!ok) {
+                    messenger.showSnackBar(const SnackBar(
+                        content: Text('Like a few songs first, then share them.')));
+                  }
+                },
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -311,16 +325,38 @@ class _SelectableSongsState extends State<SelectableSongs> {
     await downloadFlow(context, picks);
   }
 
-  Widget _tile(SongEntry s) => SongTile(
-        song: s,
-        selecting: _selecting,
-        selected: _sel.contains(s.videoId),
-        onSelectToggle: () => _toggle(s.videoId),
-        onLongPress: () => _toggle(s.videoId),
-        onRemoveFromHistory: widget.onRemoveFromHistory == null
-            ? null
-            : () => widget.onRemoveFromHistory!(s.videoId),
-      );
+  Widget _tile(SongEntry s) {
+    final tile = SongTile(
+      song: s,
+      selecting: _selecting,
+      selected: _sel.contains(s.videoId),
+      onSelectToggle: () => _toggle(s.videoId),
+      onLongPress: () => _toggle(s.videoId),
+      onRemoveFromHistory: widget.onRemoveFromHistory == null
+          ? null
+          : () => widget.onRemoveFromHistory!(s.videoId),
+    );
+    final onRemove = widget.onRemoveFromHistory;
+    // History rows swipe left to remove (the menu's "Remove from history" stays
+    // too). Not while multi-selecting, where a drag is a scroll.
+    if (onRemove == null || _selecting) return tile;
+    return Dismissible(
+      key: ValueKey('hist:${s.videoId}'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => onRemove(s.videoId),
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 22),
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.red.withValues(alpha: 0.22),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.delete_outline_rounded, color: Cream.c50),
+      ),
+      child: tile,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

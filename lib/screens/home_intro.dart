@@ -417,6 +417,8 @@ class _OnRepeatState extends State<_OnRepeat> {
             child: Theme(
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
+                // Open by default — the songs are the point of the card.
+                initiallyExpanded: true,
                 iconColor: Colors.white,
                 collapsedIconColor: Colors.white70,
                 tilePadding: const EdgeInsets.symmetric(horizontal: 12),
