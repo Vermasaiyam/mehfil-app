@@ -28,22 +28,49 @@ class ArtistScreen extends StatefulWidget {
 }
 
 class _ArtistScreenState extends State<ArtistScreen> {
-  List<Track>? _tracks; // null while the first load is in flight
+  final _scroll = ScrollController();
+  final List<Track> _all = []; // accumulated across pages
+  final Set<String> _seen = {}; // songTitleKey — dedupe across pages
+  List<Track>? _tracks; // null while the FIRST load is in flight
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 0;
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     _load();
   }
 
-  /// Fetch the artist's songs. JioSaavn occasionally returns nothing on a
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    // Load the next page as the list nears the bottom (infinite scroll).
+    if (!_hasMore || _loadingMore || _loading) return;
+    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400) {
+      _loadMore();
+    }
+  }
+
+  /// Fetch the artist's FIRST page. JioSaavn occasionally returns nothing on a
   /// transient blip (a rate limit / a dropped request), which read as "no songs"
   /// for an artist that clearly has them — so on an empty result while online we
   /// retry ONCE after a short beat before giving up. Pull-to-refresh and the
   /// Retry button re-run this too.
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _page = 0;
+      _hasMore = true;
+      _all.clear();
+      _seen.clear();
+    });
     final c = context.read<PlayerController>();
     var out = await c.searchArtistSongs(widget.name);
     if (out.isEmpty && c.online) {
@@ -52,9 +79,38 @@ class _ArtistScreenState extends State<ArtistScreen> {
     }
     if (!mounted) return;
     setState(() {
-      _tracks = out;
+      _addUnique(out);
+      _tracks = List.of(_all);
+      _hasMore = out.isNotEmpty; // no first page → nothing more to page through
       _loading = false;
     });
+  }
+
+  /// Fetch the next page and append the songs not already shown. An empty (or
+  /// all-duplicate) page means the catalogue is exhausted.
+  Future<void> _loadMore() async {
+    setState(() => _loadingMore = true);
+    final c = context.read<PlayerController>();
+    final out = await c.searchArtistSongs(widget.name, page: _page + 1);
+    if (!mounted) return;
+    final before = _all.length;
+    setState(() {
+      _page += 1;
+      _addUnique(out);
+      _tracks = List.of(_all);
+      // Stop when a page brings no NEW song (empty, or all duplicates).
+      if (out.isEmpty || _all.length == before) _hasMore = false;
+      _loadingMore = false;
+    });
+  }
+
+  /// Append only songs whose title isn't already shown (cross-page dedupe).
+  void _addUnique(List<Track> songs) {
+    for (final t in songs) {
+      final k = songTitleKey(t.title);
+      if (k.isEmpty || !_seen.add(k)) continue;
+      _all.add(t);
+    }
   }
 
   @override
@@ -101,6 +157,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                 color: Gold.c400,
                 backgroundColor: AppInk.c800,
                 child: ListView(
+                  controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   children: [
@@ -174,6 +231,18 @@ class _ArtistScreenState extends State<ArtistScreen> {
                           track: tracks[i],
                           onTap: () => context.read<PlayerController>().playTracks(
                               tracks, startIndex: i, title: widget.name),
+                        ),
+                      // A spinner while the next page loads (infinite scroll).
+                      if (_loadingMore)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 18),
+                          child: Center(
+                            child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Gold.c400)),
+                          ),
                         ),
                     ],
                   ],

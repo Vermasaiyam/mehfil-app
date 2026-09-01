@@ -348,9 +348,9 @@ class PlayerController extends ChangeNotifier {
 
   /// An artist's real catalogue for the artist screen — many distinct songs,
   /// not the same mega-hit repeated (see JioSaavnService.artistSongs).
-  Future<List<Track>> searchArtistSongs(String name) async {
+  Future<List<Track>> searchArtistSongs(String name, {int page = 0}) async {
     if (!online || name.trim().isEmpty) return const [];
-    final out = await handler.jioSaavnArtistSongs(name);
+    final out = await handler.jioSaavnArtistSongs(name, page: page);
     // Fold an artist's songs into the local index so the on-device search finds
     // them too (the songs you saw on the artist screen). Cheap, deduped.
     unawaited(indexSongs(out, listTitle: name.trim()));

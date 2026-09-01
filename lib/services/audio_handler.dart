@@ -967,10 +967,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// An artist's real catalogue for the artist screen (many distinct songs),
   /// falling back to the plain song search when the artist page can't be reached
   /// — so it's never worse than the old behaviour. See JioSaavnService.artistSongs.
-  Future<List<Track>> jioSaavnArtistSongs(String name) async {
-    final artist = _dedupHits(await _jiosaavn.artistSongs(name));
+  Future<List<Track>> jioSaavnArtistSongs(String name, {int page = 0}) async {
+    final artist = _dedupHits(await _jiosaavn.artistSongs(name, page: page));
     if (artist.isNotEmpty) return artist;
-    return jioSaavnSearch(name);
+    // Fall back to the plain search only for the first page; a later empty page
+    // just means the catalogue is exhausted.
+    return page == 0 ? jioSaavnSearch(name) : const [];
   }
 
   // De-duplicate by song name — JioSaavn returns the same title as many album

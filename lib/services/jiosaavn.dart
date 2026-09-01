@@ -25,8 +25,11 @@ class JioSaavnService {
   // An ARTIST's own catalogue (top songs), by the artist's URL token. The plain
   // song search for a bare artist name returns the same 2–3 mega-hits repeated
   // (see artistSongs) — this returns the real, varied catalogue.
-  static const _artistPage =
-      'https://www.jiosaavn.com/api.php?__call=webapi.get&type=artist&p=0&n_song=40&n_album=0&sub_type=&category=popularity&sort_order=desc&includeMetaTags=0&ctx=web6dot0&api_version=4&_format=json&_marker=0&token=';
+  static String _artistPageUrl(String token, int page) =>
+      'https://www.jiosaavn.com/api.php?__call=webapi.get&type=artist&p=$page'
+      '&n_song=50&n_album=0&sub_type=&category=popularity&sort_order=desc'
+      '&includeMetaTags=0&ctx=web6dot0&api_version=4&_format=json&_marker=0'
+      '&token=${Uri.encodeQueryComponent(token)}';
 
   // Artist name → URL token, memoised (the token never changes for an artist).
   final Map<String, String?> _artistTokenMemo = {};
@@ -340,13 +343,15 @@ class JioSaavnService {
   /// dedup. This resolves the artist's URL token and reads their artist page,
   /// which lists many distinct songs. Empty on any failure — the caller then
   /// falls back to the plain search, so this never returns *fewer* songs.
+  /// [page] pages through the catalogue (50 per page) — the artist screen loads
+  /// more as you scroll; an empty page means there are no more.
   Future<List<({String title, String? artist, String? image, int? seconds, String? url})>>
-      artistSongs(String name) async {
+      artistSongs(String name, {int page = 0}) async {
     final token = await _artistToken(name);
     if (token == null) return const [];
     try {
       final res = await http
-          .get(Uri.parse('$_artistPage${Uri.encodeQueryComponent(token)}'))
+          .get(Uri.parse(_artistPageUrl(token, page)))
           .timeout(const Duration(seconds: 6));
       if (res.statusCode != 200) return const [];
       final body = jsonDecode(res.body);
