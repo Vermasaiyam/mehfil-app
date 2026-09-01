@@ -248,21 +248,24 @@ Future<void> _tapText(PatrolIntegrationTester $, String text) async {
 /// they show — onboarding is pushed LATE (after the network library load), so a
 /// one-shot dismiss races it. Up to ~30s.
 Future<void> _reachHome(PatrolIntegrationTester $) async {
-  // First-launch notification permission dialog (Android 13+).
+  // The genre wizard, login nudge and tour are pref-gated (seeded "seen" in
+  // _launch), and under `underTest` main.dart skips the update check and the
+  // reminder init — so the Android 13+ notification-permission dialog and the
+  // update banner never appear. Onboarding therefore should NOT show; the tears
+  // below are safety nets with SHORT timeouts, not the 30s waits they were when
+  // onboarding could still race the pref seed.
+
+  // Any stray native permission dialog (belt-and-braces — gated app-side now).
   try {
     await $.native.tap(Selector(text: 'Allow'));
   } catch (_) {/* no dialog */}
 
-  // The app renders only after async init (Firebase, audio) — so WAIT (real
-  // time, via waitUntilVisible) for the first real screen: onboarding's Skip.
-  // If it shows, tap it to skip the genre wizard.
-  try {
-    await $('Skip').waitUntilVisible(timeout: const Duration(seconds: 30));
+  // If onboarding somehow shows (a lost pref race), Skip it — but don't wait on
+  // it: it's expected absent, so a quick existence check, not a long timeout.
+  if ($('Skip').exists) {
     await $('Skip').first.tap();
     await _pump($, seconds: 2);
-  } catch (_) {/* no onboarding — maybe already home */}
-
-  // A sign-in nudge may follow — decline it (we sign in explicitly later).
+  }
   for (final label in ['Maybe later', 'Not now', 'Later']) {
     if ($(label).exists) {
       await $(label).first.tap();
@@ -274,8 +277,9 @@ Future<void> _reachHome(PatrolIntegrationTester $) async {
     await _pump($, seconds: 1);
   }
 
-  // Confirm we're on the home: the Search tab must be present.
-  await $('Search').waitUntilVisible(timeout: const Duration(seconds: 30));
+  // The one real wait: the home renders only after async init (Firebase, audio,
+  // the network library load). Confirm we're there via the Search tab.
+  await $('Search').waitUntilVisible(timeout: const Duration(seconds: 40));
 }
 
 Future<void> _search(PatrolIntegrationTester $, String query) async {

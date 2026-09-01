@@ -388,24 +388,30 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     };
     // A daily reconcile, opportunistically, to keep read/write counts tiny.
     unawaited(syncService.maybeDailySync());
-    // Check for a newer APK on the releases repo. Fails open — a hiccup never
-    // blocks the app — and only surfaces a prompt (or the forced gate) if there
-    // genuinely is a newer/too-old build. See UpdateService.
-    unawaited(updateService.check());
-    // On-device "come back" reminder: schedule a nudge a day out, then act on a
-    // reminder that just launched the app (its "Play On Repeat" action). Local
-    // only — no server, no Firebase. See ReminderService.
-    unawaited(reminderService.init().then((_) {
-      reminderService.bumpActivity();
-      // Still a guest? Queue the one-time "create a free account" nudge. If a
-      // saved session restores in a moment, onSignedIn cancels it.
-      if (authService.user == null) {
-        unawaited(reminderService.scheduleGuestNudge());
-      }
-      if (reminderService.consumePendingAction() == 'play') {
-        unawaited(_controller.playRecommended());
-      }
-    }));
+    // Under integration tests, skip the two startup side-effects that raise
+    // blocking UI over the home and make the automation non-deterministic: the
+    // update check (its prompt / forced-gate banner) and the reminder init (the
+    // Android 13+ notification-permission system dialog). Neither is under test.
+    if (!underTest) {
+      // Check for a newer APK on the releases repo. Fails open — a hiccup never
+      // blocks the app — and only surfaces a prompt (or the forced gate) if there
+      // genuinely is a newer/too-old build. See UpdateService.
+      unawaited(updateService.check());
+      // On-device "come back" reminder: schedule a nudge a day out, then act on a
+      // reminder that just launched the app (its "Play On Repeat" action). Local
+      // only — no server, no Firebase. See ReminderService.
+      unawaited(reminderService.init().then((_) {
+        reminderService.bumpActivity();
+        // Still a guest? Queue the one-time "create a free account" nudge. If a
+        // saved session restores in a moment, onSignedIn cancels it.
+        if (authService.user == null) {
+          unawaited(reminderService.scheduleGuestNudge());
+        }
+        if (reminderService.consumePendingAction() == 'play') {
+          unawaited(_controller.playRecommended());
+        }
+      }));
+    }
     WidgetsBinding.instance.addObserver(this);
   }
 
