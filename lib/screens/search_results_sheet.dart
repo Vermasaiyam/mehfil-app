@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
+import '../services/song_index.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artist_row.dart' show ArtistAvatar;
@@ -36,6 +37,7 @@ class _SearchResultsSheet extends StatefulWidget {
 
 class _SearchResultsSheetState extends State<_SearchResultsSheet> {
   List<Track>? _results;
+  List<IndexedSong> _library = const [];
 
   @override
   void initState() {
@@ -45,6 +47,11 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
 
   Future<void> _run() async {
     final c = context.read<PlayerController>();
+    // Your own songs first — a local, instant lookup — so history/library
+    // matches appear at once, the way Spotify shows your library above the
+    // catalogue. The global search fills in beneath.
+    final lib = await c.searchSongs(widget.query);
+    if (mounted) setState(() => _library = lib);
     // Kick off BOTH at once. JioSaavn is a single fast JSON call and usually
     // returns first, so results show quickly (the YouTube scrape was the slow
     // part people reported). Fall back to YouTube only when JioSaavn has nothing
@@ -68,6 +75,14 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
     nav.pop();
     pushOnceNav(nav, PlayerScreen.route());
     c.playSearchResult(t);
+  }
+
+  void _playIndexed(IndexedSong s) {
+    final c = context.read<PlayerController>();
+    final nav = Navigator.of(context);
+    nav.pop();
+    pushOnceNav(nav, PlayerScreen.route());
+    c.openIndexed(s);
   }
 
   @override
@@ -111,6 +126,10 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
           // Spotify-style: the artists present in the results as circular chips,
           // above the songs. Tapping one opens that artist's songs.
           if (results != null && results.isNotEmpty) _ArtistChips(results: results),
+          // Your own songs (history / opened playlists) that match — shown first,
+          // like Spotify surfaces your library above the catalogue.
+          if (_library.isNotEmpty)
+            _LibrarySection(songs: _library, onPlay: _playIndexed),
           if (results == null)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
@@ -121,7 +140,8 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
               ),
             )
-          else if (results.isEmpty)
+          // Nothing found — but only when the library came up empty too.
+          else if (results.isEmpty && _library.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
               child: Center(
@@ -129,7 +149,7 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
                     style: TextStyle(color: Cream.c600, fontSize: 13)),
               ),
             )
-          else
+          else if (results.isNotEmpty)
             Flexible(
               child: ListView.builder(
                 shrinkWrap: true,
@@ -196,6 +216,90 @@ class _ResultRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The listener's OWN songs (from history / opened playlists) that match the
+/// query — Spotify shows your library above the catalogue. A "From your library"
+/// header and up to a few rows; tapping one plays it. Reuses the local song
+/// index (searchSongs), so it's instant and works offline.
+class _LibrarySection extends StatelessWidget {
+  const _LibrarySection({required this.songs, required this.onPlay});
+  final List<IndexedSong> songs;
+  final void Function(IndexedSong) onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = songs.take(4).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 2, bottom: 6, left: 4),
+          child: Text('From your library',
+              style: TextStyle(
+                  color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+        for (final s in shown)
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => onPlay(s),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: s.videoId != null
+                          ? CachedNetworkImage(
+                              imageUrl: 'https://i.ytimg.com/vi/${s.videoId}/mqdefault.jpg',
+                              fit: BoxFit.cover,
+                              memCacheWidth: 144,
+                              fadeInDuration: Duration.zero,
+                              placeholder: (_, __) => Container(color: AppInk.c600),
+                              errorWidget: (_, __, ___) => Container(
+                                  color: AppInk.c600,
+                                  child: const Icon(Icons.music_note_rounded,
+                                      color: Cream.c600, size: 18)),
+                            )
+                          : Container(
+                              color: AppInk.c600,
+                              child: const Icon(Icons.music_note_rounded,
+                                  color: Cream.c600, size: 18)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Cream.c50, fontSize: 13.5)),
+                        Text(
+                          ['Song', s.artist, s.listTitle]
+                              .where((e) => e != null && e.isNotEmpty)
+                              .join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Cream.c600, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.play_arrow_rounded, color: Cream.c400, size: 22),
+                ],
+              ),
+            ),
+          ),
+        const Divider(color: Colors.white10, height: 22),
+      ],
     );
   }
 }
