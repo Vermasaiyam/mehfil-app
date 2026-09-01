@@ -157,6 +157,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   // Auto-hide the fullscreen chrome after a few idle seconds, like YouTube — the
   // picture goes edge-to-edge and a tap brings the controls back.
   Timer? _chromeTimer;
+  // Fullscreen "zoom to fill": crop the letterbox so the video fills the screen,
+  // like YouTube's landscape pinch-zoom. Off by default (fit / letterboxed).
+  bool _zoomFill = false;
 
   PlayerController get _c => context.read<PlayerController>();
 
@@ -491,6 +494,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       _showChrome(); // then let it fade after a few idle seconds, like YouTube
     } else {
       _chromeTimer?.cancel();
+      _zoomFill = false; // zoom-to-fill is a fullscreen-only crop
       await _restoreOrientation();
     }
     if (mounted) setState(() {});
@@ -685,16 +689,23 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       child: Stack(
         children: [
           // The picture fills the screen. Double-tap left/right seeks; a single
-          // tap toggles the chrome — it does NOT leave fullscreen.
+          // tap toggles the chrome; a two-finger pinch zooms to fill / fit —
+          // YouTube's landscape zoom. The pinch is gated to 2 fingers so it
+          // never eats the single/double taps.
           Positioned.fill(
-            child: DoubleTapSeek(
-              onSeek: _seekVideoBy,
-              onTap: _tapChrome,
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio,
-                  child: VideoPlayer(v),
-                ),
+            child: GestureDetector(
+              onScaleUpdate: (d) {
+                if (d.pointerCount < 2) return;
+                if (d.scale > 1.15 && !_zoomFill) {
+                  setState(() => _zoomFill = true);
+                } else if (d.scale < 0.9 && _zoomFill) {
+                  setState(() => _zoomFill = false);
+                }
+              },
+              child: DoubleTapSeek(
+                onSeek: _seekVideoBy,
+                onTap: _tapChrome,
+                child: _videoFill(v),
               ),
             ),
           ),
@@ -750,7 +761,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
                     // auto-hide) so they don't vanish mid-scrub.
                     child: Listener(
                       onPointerDown: (_) => _showChrome(),
-                      child: _controls(_c, track),
+                      child: _controlsCompact(_c, track),
                     ),
                   ),
                 ),
@@ -758,6 +769,110 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
           ],
         ],
       ),
+    );
+  }
+
+  /// The fullscreen picture — fit (letterboxed) or, when zoomed, cover the whole
+  /// screen and crop the bars (YouTube's landscape zoom-to-fill).
+  Widget _videoFill(VideoPlayerController v) {
+    final ar = v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio;
+    if (!_zoomFill) {
+      return Center(child: AspectRatio(aspectRatio: ar, child: VideoPlayer(v)));
+    }
+    return SizedBox.expand(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(width: ar * 1000, height: 1000, child: VideoPlayer(v)),
+      ),
+    );
+  }
+
+  /// A slim control bar for fullscreen, so it takes little of the picture — a
+  /// one-line seek (elapsed · bar · total) and a tight row of smaller controls,
+  /// aligned like YouTube's. No glass panel: the chrome gradient is the scrim.
+  Widget _controlsCompact(PlayerController c, track) {
+    final v = _video;
+    final pos = v?.value.position ?? Duration.zero;
+    final dur = v?.value.duration ?? Duration.zero;
+    final max = dur.inMilliseconds.toDouble();
+    final playing = v?.value.isPlaying ?? false;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Text(_fmt(pos), style: const TextStyle(color: Cream.c200, fontSize: 11)),
+            Expanded(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 2.5,
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                ),
+                child: Slider(
+                  value: max <= 0 ? 0 : pos.inMilliseconds.clamp(0, max.toInt()).toDouble(),
+                  max: max <= 0 ? 1 : max,
+                  onChanged: (v?.value.isInitialized ?? false)
+                      ? (x) => _video?.seekTo(Duration(milliseconds: x.toInt()))
+                      : null,
+                ),
+              ),
+            ),
+            Text(max <= 0 ? '--:--' : _fmt(dur),
+                style: const TextStyle(color: Cream.c200, fontSize: 11)),
+          ],
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: c.toggleLikeCurrent,
+              tooltip: c.isCurrentLiked ? 'Unlike' : 'Like',
+              icon: Icon(c.isCurrentLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: c.isCurrentLiked ? Gold.c400 : Cream.c200, size: 22),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: _prev,
+              icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 30),
+            ),
+            GestureDetector(
+              onTap: () {
+                if (v == null) return;
+                v.value.isPlaying ? v.pause() : v.play();
+                setState(() {});
+              },
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: const BoxDecoration(color: Cream.c50, shape: BoxShape.circle),
+                child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: AppInk.c900, size: 28),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: c.next,
+              icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 30),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => _zoomFill = !_zoomFill),
+              tooltip: _zoomFill ? 'Fit' : 'Zoom to fill',
+              icon: Icon(_zoomFill ? Icons.fullscreen_exit_rounded : Icons.aspect_ratio_rounded,
+                  color: _zoomFill ? Gold.c400 : Cream.c200, size: 22),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: _toggleFullscreen,
+              tooltip: 'Exit full screen',
+              icon: const Icon(Icons.fullscreen_exit_rounded, color: Cream.c200, size: 24),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
