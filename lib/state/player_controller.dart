@@ -895,7 +895,16 @@ class PlayerController extends ChangeNotifier {
     }
     final ids = savedLists.map((e) => e.id).toList();
     final cur = ids.indexOf(_sourceInput ?? '');
-    final next = cur < 0 ? 0 : (cur + 1) % savedLists.length;
+    if (cur < 0) {
+      // What just ended wasn't one of the saved playlists — a searched song, a
+      // single link, On Repeat, a radio. Don't jump to the pinned/first playlist
+      // (which the listener has usually already heard): keep exploring with a
+      // radio seeded from what just played (its artist), so a search flows into
+      // more of that artist's music instead of the same old list.
+      await _playRadio();
+      return;
+    }
+    final next = (cur + 1) % savedLists.length;
     await openSaved(savedLists[next], fromUser: false); // auto-roll, not a tap
   }
 
@@ -917,6 +926,11 @@ class PlayerController extends ChangeNotifier {
   Future<List<Track>> _radioTracks() async {
     if (!online) return const [];
     final seeds = <String>[];
+    // The song that just played leads the seeds — so a radio after a searched
+    // song explores THAT artist first, matching what the listener just chose,
+    // rather than an unrelated top artist from their history.
+    final curArtist = current?.artist?.trim();
+    if (curArtist != null && curArtist.isNotEmpty) seeds.add(curArtist);
     for (final a in await topArtists(limit: 3, minSongs: 1)) {
       if (!seeds.contains(a)) seeds.add(a);
     }
