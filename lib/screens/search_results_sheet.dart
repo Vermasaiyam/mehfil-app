@@ -8,6 +8,7 @@ import '../services/song_index.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artist_row.dart' show ArtistAvatar;
+import '../widgets/song_menu.dart';
 import 'artist_screen.dart';
 import 'player_screen.dart';
 
@@ -229,8 +230,11 @@ class _ResultRow extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            const Icon(Icons.play_arrow_rounded, color: Cream.c400, size: 22),
+            const SizedBox(width: 4),
+            // Every action a song has, right here on a search hit — add to
+            // queue, like, add to a playlist, save offline, share — so a
+            // catalogue result behaves like a song anywhere else.
+            SongMenu(track: track),
           ],
         ),
       ),
