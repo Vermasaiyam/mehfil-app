@@ -23,6 +23,7 @@ import '../services/own_lists.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 import '../services/session_service.dart';
+import '../services/search_history.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
 import '../services/settings_service.dart';
@@ -92,6 +93,7 @@ class PlayerController extends ChangeNotifier {
   final Random _rand = Random();
   final SessionService _session = SessionService();
   final SongIndexService songIndex = SongIndexService();
+  final SearchHistoryService searchHistory = SearchHistoryService();
   final SongsService songs;
 
   /// Records each distinct song play for Insights (per-song counts, hours,
@@ -348,8 +350,19 @@ class PlayerController extends ChangeNotifier {
   /// not the same mega-hit repeated (see JioSaavnService.artistSongs).
   Future<List<Track>> searchArtistSongs(String name) async {
     if (!online || name.trim().isEmpty) return const [];
-    return handler.jioSaavnArtistSongs(name);
+    final out = await handler.jioSaavnArtistSongs(name);
+    // Fold an artist's songs into the local index so the on-device search finds
+    // them too (the songs you saw on the artist screen). Cheap, deduped.
+    unawaited(indexSongs(out, listTitle: name.trim()));
+    return out;
   }
+
+  /// Fold recommendation / artist songs (not from an opened list) into the local
+  /// song index, so the instant on-device search covers them too — the "search
+  /// should find the recommended / artist songs" ask. Deduped and capped inside;
+  /// no listId, so a hit just plays the song.
+  Future<void> indexSongs(List<Track> tracks, {String? listTitle}) =>
+      songIndex.record(tracks, listTitle: listTitle);
 
   /// Play a single chosen search result as a one-song queue.
   Future<void> playSearchResult(Track track) async {
@@ -648,7 +661,14 @@ class PlayerController extends ChangeNotifier {
       await open(song.listId!);
       return;
     }
-    if (song.videoId != null) await open(song.videoId!);
+    if (song.videoId != null) {
+      await open(song.videoId!);
+      return;
+    }
+    // A recommendation / artist song indexed with neither a videoId nor a source
+    // list (JioSaavn-first, id resolves on play) — play it by name, exactly like
+    // picking it from the search results.
+    await playSearchResult(Track(title: song.title, artist: song.artist));
   }
 
   /// Reopen a saved list without any network round-trip for the list itself,

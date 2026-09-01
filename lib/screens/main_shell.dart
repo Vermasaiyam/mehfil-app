@@ -52,6 +52,24 @@ class _MainShellState extends State<MainShell> {
   final _pasteKey = GlobalKey();
   final _queueKey = GlobalKey();
   final _accountKey = GlobalKey();
+  final _searchKey = GlobalKey<_SearchTabState>();
+
+  /// Open the Search tab and focus its bar — from the Home search launcher. The
+  /// focus is deferred a frame so the tab is on screen (IndexedStack) first.
+  void _goToSearch() {
+    if (_index != 1) setState(() => _index = 1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _searchKey.currentState?.focusInput();
+    });
+  }
+
+  /// Switch bottom tabs. Any tab change closes the keyboard (an outside tap) and,
+  /// when leaving Search, clears its box into the search history.
+  void _selectTab(int i) {
+    FocusScope.of(context).unfocus();
+    if (_index == 1 && i != 1) _searchKey.currentState?.commitAndClear();
+    if (_index != i) setState(() => _index = i);
+  }
 
   @override
   void initState() {
@@ -218,7 +236,7 @@ class _MainShellState extends State<MainShell> {
         target: _pasteKey,
         title: 'Start with a link',
         body:
-            'Paste a playlist or song link, or just search. Press Play and it runs from the first song to the last.',
+            'Tap here to search — paste a playlist or song link, or just type. Results appear as you go, and a link opens straight away.',
       ),
       TourStep(
         target: _queueKey,
@@ -285,8 +303,12 @@ class _MainShellState extends State<MainShell> {
                 child: IndexedStack(
                   index: _index,
                   children: [
-                    _HomeTab(pasteKey: _pasteKey, queueKey: _queueKey, accountKey: _accountKey),
-                    const _SearchTab(),
+                    _HomeTab(
+                        pasteKey: _pasteKey,
+                        queueKey: _queueKey,
+                        accountKey: _accountKey,
+                        onSearchTap: _goToSearch),
+                    _SearchTab(key: _searchKey),
                     _LibraryTab(active: _index == 2),
                   ],
                 ),
@@ -306,7 +328,7 @@ class _MainShellState extends State<MainShell> {
             ),
           NavigationBar(
             selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
+            onDestinationSelected: _selectTab,
             backgroundColor: AppInk.c800,
             indicatorColor: Gold.c400.withValues(alpha: 0.18),
             height: 64,
@@ -335,60 +357,23 @@ class _MainShellState extends State<MainShell> {
 // ── Home tab ─────────────────────────────────────────────────────────────────
 
 class _HomeTab extends StatefulWidget {
-  const _HomeTab({required this.pasteKey, required this.queueKey, required this.accountKey});
+  const _HomeTab(
+      {required this.pasteKey,
+      required this.queueKey,
+      required this.accountKey,
+      required this.onSearchTap});
   final GlobalKey pasteKey;
   final GlobalKey queueKey;
   final GlobalKey accountKey;
+  /// Tapping the Home search bar jumps to the Search tab and focuses its field —
+  /// so links and text follow the one search flow there, not a second one here.
+  final VoidCallback onSearchTap;
 
   @override
   State<_HomeTab> createState() => _HomeTabState();
 }
 
 class _HomeTabState extends State<_HomeTab> {
-  final _input = TextEditingController();
-  // Stable focus node so the pinned search field keeps focus across rebuilds.
-  final _focus = FocusNode();
-
-  @override
-  void dispose() {
-    _input.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  Future<void> _play() async {
-    final text = _input.text.trim();
-    if (text.isEmpty) return;
-    if (blockedOffline(context,
-        'You can play saved music offline, but opening new music needs a connection.')) {
-      return;
-    }
-    final c = context.read<PlayerController>();
-    FocusScope.of(context).unfocus();
-    // A plain search offers a list to pick from; a link opens straight away.
-    if (!c.looksLikeLink(text)) {
-      // Cancel any in-flight open so the Play/Stop button doesn't stay stuck on
-      // "Stop" (a prior slow link-open) while we switch to a plain search.
-      c.cancelOpen();
-      c.clearError(); // drop any stale "nothing found" from a previous open
-      showSearchResults(context, text);
-      return;
-    }
-    await c.open(text);
-    if (!mounted) return;
-    if (c.tracks.isNotEmpty && c.error == null) {
-      _input.clear();
-      // A playlist link opens its detail screen (its 1st song is already playing
-      // from open()); a single song or video opens the player as before.
-      final list = c.currentList;
-      if (c.tracks.length > 1 && list != null) {
-        pushOnce(context, PlaylistDetailScreen.route(list));
-      } else {
-        pushNowPlaying(Navigator.of(context));
-      }
-    }
-  }
-
   void _sheet(Widget child) => openOnce(
         child.runtimeType.toString(), // one open per sheet type — no double-tap stack
         () => showModalBottomSheet(
@@ -490,62 +475,29 @@ class _HomeTabState extends State<_HomeTab> {
         ),
       );
 
+  // A launcher, not an input: tapping it opens the Search tab and focuses its
+  // bar (Spotify's Home search). The one search flow — links and text — lives
+  // there, so Home no longer has a second, parallel one.
   Widget _pasteBar(PlayerController c) => Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
-        child: GlassPanel(
-          key: widget.pasteKey,
-          radius: 30,
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-          child: Row(
-            children: [
-              // A leading search glyph, matching the Search tab's bar so the two
-              // hero search fields read the same.
-              const Icon(Icons.search_rounded, color: Cream.c400, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  focusNode: _focus,
-                  style: const TextStyle(color: Cream.c50),
-                  textInputAction: TextInputAction.go,
-                  onSubmitted: (_) => _play(),
-                  decoration: const InputDecoration(
-                    hintText: 'Paste a link, or search',
-                    hintStyle: TextStyle(color: Cream.c600),
-                    border: InputBorder.none,
-                    isDense: true,
-                  ),
+        child: GestureDetector(
+          onTap: widget.onSearchTap,
+          child: GlassPanel(
+            key: widget.pasteKey,
+            radius: 30,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              children: const [
+                // A leading search glyph, matching the Search tab's bar so the
+                // two hero search fields read the same.
+                Icon(Icons.search_rounded, color: Cream.c400, size: 22),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('Paste a link, or search',
+                      style: TextStyle(color: Cream.c600, fontSize: 15)),
                 ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 46,
-                child: FilledButton(
-                  // While opening, the button becomes Stop and cancels the search.
-                  onPressed: c.loading ? c.cancelOpen : _play,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Cream.c50,
-                    foregroundColor: AppInk.c900,
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                  ),
-                  child: c.loading
-                      ? const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: AppInk.c900)),
-                            SizedBox(width: 8),
-                            Text('Stop'),
-                          ],
-                        )
-                      : const Text('Play'),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -605,7 +557,7 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
 // ── Search tab ───────────────────────────────────────────────────────────────
 
 class _SearchTab extends StatefulWidget {
-  const _SearchTab();
+  const _SearchTab({super.key});
   @override
   State<_SearchTab> createState() => _SearchTabState();
 }
@@ -618,11 +570,43 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
   // every keystroke (Spotify-style live search).
   Timer? _debounce;
   String _query = '';
+  // Bumped when a term is added to the history, so the recent-searches chips
+  // (keyed on it) reload the next time the browse page shows.
+  int _historyVersion = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Focus the search bar — called by the shell when the Home launcher or the
+  /// Search tab is opened.
+  void focusInput() {
+    if (mounted) _focus.requestFocus();
+  }
+
+  /// Leaving the Search tab: the just-searched text goes into the recent-search
+  /// history (the keyword chips) and the box clears — the shell calls this on a
+  /// bottom-tab switch away from Search.
+  void commitAndClear() {
+    final q = _input.text.trim();
+    if (q.isNotEmpty && !context.read<PlayerController>().looksLikeLink(q)) {
+      // A link isn't a "search term" — only plain searches become keywords.
+      context.read<PlayerController>().searchHistory.add(q);
+      _historyVersion++;
+    }
+    _debounce?.cancel();
+    _input.clear();
+    if (_query.isNotEmpty && mounted) setState(() => _query = '');
+  }
+
+  /// Tap a recent-search chip: put it back in the box, run it, and focus.
+  void _pickRecent(String q) {
+    _input.text = q;
+    _input.selection = TextSelection.collapsed(offset: q.length);
+    setState(() => _query = q);
+    _focus.requestFocus();
   }
 
   // As-you-type: debounce the box text into [_query] so results refresh on each
@@ -751,6 +735,9 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
   Widget _browse() => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Recent searches — the terms you searched before, as tappable
+          // keyword chips (keyed so they reload after a new one is added).
+          _RecentSearches(key: ValueKey(_historyVersion), onPick: _pickRecent),
           const SizedBox(height: 18),
           // "Browse all" — the colourful station grid Spotify fills its
           // Search page with. Hides itself when no stations are set.
@@ -878,6 +865,83 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       );
 }
 
+/// The recent-search keyword chips on the Search page — the terms you searched
+/// before, newest first (SearchHistoryService). Tapping one re-runs it; Clear
+/// empties the list. Hidden when there's no history.
+class _RecentSearches extends StatefulWidget {
+  const _RecentSearches({super.key, required this.onPick});
+  final void Function(String) onPick;
+
+  @override
+  State<_RecentSearches> createState() => _RecentSearchesState();
+}
+
+class _RecentSearchesState extends State<_RecentSearches> {
+  List<String> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<PlayerController>().searchHistory.all().then((v) {
+      if (mounted) setState(() => _items = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Text('Recent searches',
+                style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+            const Spacer(),
+            TextButton(
+              onPressed: () async {
+                await context.read<PlayerController>().searchHistory.clear();
+                if (mounted) setState(() => _items = const []);
+              },
+              style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+              child: Text('Clear', style: TextStyle(color: Cream.c600, fontSize: 12)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final q in _items)
+              InkWell(
+                onTap: () => widget.onPick(q),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.history_rounded, size: 14, color: Cream.c400),
+                      const SizedBox(width: 6),
+                      Text(q, style: const TextStyle(color: Cream.c200, fontSize: 13)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 // ── Library tab ──────────────────────────────────────────────────────────────
 
 class _LibraryTab extends StatefulWidget {
@@ -959,7 +1023,10 @@ class _LibraryTabState extends State<_LibraryTab> {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
-        onTap: () => setState(() => _tab = i),
+        onTap: () {
+          FocusScope.of(context).unfocus(); // a tab switch closes the keyboard
+          setState(() => _tab = i);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

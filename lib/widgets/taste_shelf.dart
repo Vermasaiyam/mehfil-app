@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -124,7 +126,12 @@ Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) async 
       if (key.isNotEmpty && seen.add(key)) out.add(t);
     }
   }
-  return out.take(18).toList();
+  final result = out.take(18).toList();
+  // Fold the recommended songs into the local index, so the on-device search
+  // finds them too (Made for you / Popular / Because you listened / On Repeat
+  // all flow through here). Deduped and capped inside; costs nothing on a repeat.
+  unawaited(c.indexSongs(result, listTitle: seeds.isNotEmpty ? seeds.first : null));
+  return result;
 }
 
 /// A titled horizontal row of song cards from a future; hides itself while
