@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
 import '../main.dart';
+import '../nav.dart';
 import '../services/audio_handler.dart' show RepeatMode;
 import '../services/debug_log.dart';
 import '../state/player_controller.dart';
@@ -14,6 +15,7 @@ import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/seek_overlay.dart';
 import 'player_screen.dart' show SpeedSheet;
+import 'queue_sheet.dart';
 
 /// A video-only song keeps playing in the mini bar after you leave the full
 /// Theater — the website's persistent mini player. Theater hands its live
@@ -546,12 +548,28 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
           _qualityButton(),
           // "Just listen" switches to audio — but a video-only song HAS no
           // audio (that's why it's here), so offering it would only bounce the
-          // listener to a song that can't play. Hidden for those.
+          // listener to a song that can't play. For those, show the Queue in its
+          // place instead (a video-only song still has a queue behind it).
           if (!(track?.audioUnplayable ?? false))
             TextButton.icon(
               onPressed: _exit,
               icon: const Icon(Icons.headphones_rounded, size: 16, color: Cream.c200),
               label: const Text('Just listen', style: TextStyle(color: Cream.c200, fontSize: 12)),
+            )
+          else
+            IconButton(
+              tooltip: 'Queue',
+              onPressed: () {
+                final c = _c;
+                openOnce('queue', () => showModalBottomSheet(
+                      context: context,
+                      backgroundColor: Colors.transparent,
+                      isScrollControlled: true,
+                      builder: (_) =>
+                          ChangeNotifierProvider.value(value: c, child: const QueueSheet()),
+                    ));
+              },
+              icon: const Icon(Icons.queue_music_rounded, color: Cream.c200, size: 22),
             ),
         ],
       ),
