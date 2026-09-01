@@ -344,6 +344,13 @@ class PlayerController extends ChangeNotifier {
     return handler.jioSaavnSearch(query);
   }
 
+  /// An artist's real catalogue for the artist screen — many distinct songs,
+  /// not the same mega-hit repeated (see JioSaavnService.artistSongs).
+  Future<List<Track>> searchArtistSongs(String name) async {
+    if (!online || name.trim().isEmpty) return const [];
+    return handler.jioSaavnArtistSongs(name);
+  }
+
   /// Play a single chosen search result as a one-song queue.
   Future<void> playSearchResult(Track track) async {
     mlog('open', 'playSearchResult "${track.title}" videoId=${track.videoId}');
@@ -1521,6 +1528,8 @@ class PlayerController extends ChangeNotifier {
     if (id != null) {
       nowLiked ? _likedIds.add(id) : _likedIds.remove(id);
     }
+    mlog('LIKED',
+        'toggleLike "${track.title}" id=$id nowLiked=$nowLiked likedCount=${_likedIds.length} -> notifyListeners');
     notifyListeners();
     handler.refreshMediaState(); // update the notification's like button
     _scheduleSync(); // a like now reaches the account (debounced), not only at 3am
@@ -1544,11 +1553,17 @@ class PlayerController extends ChangeNotifier {
   /// the like has nothing to stick to. Used by the recommendation rows' hearts.
   Future<void> likeResolving(Track t) async {
     if (t.videoId == null && online) {
+      mlog('LIKED', 'likeResolving "${t.title}" has no videoId — resolving…');
       try {
         await _resolver.ensureVideoId(t);
-      } catch (_) {}
+      } catch (e) {
+        mlog('LIKED', 'likeResolving resolve failed: $e');
+      }
     }
-    if (t.videoId == null) return; // couldn't resolve — nothing to key the like on
+    if (t.videoId == null) {
+      mlog('LIKED', 'likeResolving "${t.title}" still no videoId — like DROPPED');
+      return; // couldn't resolve — nothing to key the like on
+    }
     await toggleLike(t);
   }
 

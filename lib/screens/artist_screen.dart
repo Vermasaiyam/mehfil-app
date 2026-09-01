@@ -45,10 +45,10 @@ class _ArtistScreenState extends State<ArtistScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final c = context.read<PlayerController>();
-    var out = await c.searchJioSaavn(widget.name);
+    var out = await c.searchArtistSongs(widget.name);
     if (out.isEmpty && c.online) {
       await Future<void>.delayed(const Duration(milliseconds: 600));
-      out = await c.searchJioSaavn(widget.name);
+      out = await c.searchArtistSongs(widget.name);
     }
     if (!mounted) return;
     setState(() {

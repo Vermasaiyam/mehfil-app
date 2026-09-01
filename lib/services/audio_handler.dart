@@ -960,10 +960,23 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// hits carry no videoId — it resolves on play, exactly like any other
   /// JioSaavn-first track. Empty on failure, so the caller falls back to YouTube.
   Future<List<Track>> jioSaavnSearch(String query) async {
-    final hits = await _jiosaavn.search(query);
-    // De-duplicate by song name — JioSaavn returns the same title as many album
-    // and compilation versions, which otherwise fill the queue with the same
-    // song over and over (see songTitleKey). Keep the first (best-ranked) of each.
+    return _dedupHits(await _jiosaavn.search(query));
+  }
+
+  /// An artist's real catalogue for the artist screen (many distinct songs),
+  /// falling back to the plain song search when the artist page can't be reached
+  /// — so it's never worse than the old behaviour. See JioSaavnService.artistSongs.
+  Future<List<Track>> jioSaavnArtistSongs(String name) async {
+    final artist = _dedupHits(await _jiosaavn.artistSongs(name));
+    if (artist.isNotEmpty) return artist;
+    return jioSaavnSearch(name);
+  }
+
+  // De-duplicate by song name — JioSaavn returns the same title as many album
+  // and compilation versions, which otherwise fill the queue with the same
+  // song over and over (see songTitleKey). Keep the first (best-ranked) of each.
+  List<Track> _dedupHits(
+      List<({String title, String? artist, String? image, int? seconds, String? url})> hits) {
     final seen = <String>{};
     final out = <Track>[];
     for (final h in hits) {

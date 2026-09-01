@@ -22,6 +22,14 @@ class JioSaavnService {
   // Same endpoint, more hits — for the search RESULTS list (not audio matching).
   static const _searchList =
       'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=20&p=1&q=';
+  // An ARTIST's own catalogue (top songs), by the artist's URL token. The plain
+  // song search for a bare artist name returns the same 2–3 mega-hits repeated
+  // (see artistSongs) — this returns the real, varied catalogue.
+  static const _artistPage =
+      'https://www.jiosaavn.com/api.php?__call=webapi.get&type=artist&p=0&n_song=40&n_album=0&sub_type=&category=popularity&sort_order=desc&includeMetaTags=0&ctx=web6dot0&api_version=4&_format=json&_marker=0&token=';
+
+  // Artist name → URL token, memoised (the token never changes for an artist).
+  final Map<String, String?> _artistTokenMemo = {};
 
   // JioSaavn encrypts each song's media URL with single DES-ECB under this fixed
   // key (public — the same key every JioSaavn client uses). pointycastle ships
@@ -323,6 +331,73 @@ class JioSaavnService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// An artist's real catalogue (top songs), for the artist screen. The plain
+  /// [search] of a bare artist name is a relevance search of the SONG index,
+  /// which returns the same 2–3 mega-hits over and over (e.g. "Arijit Singh" →
+  /// "Apna Bana Le" ×15) — so it collapses to a near-empty list after title
+  /// dedup. This resolves the artist's URL token and reads their artist page,
+  /// which lists many distinct songs. Empty on any failure — the caller then
+  /// falls back to the plain search, so this never returns *fewer* songs.
+  Future<List<({String title, String? artist, String? image, int? seconds, String? url})>>
+      artistSongs(String name) async {
+    final token = await _artistToken(name);
+    if (token == null) return const [];
+    try {
+      final res = await http
+          .get(Uri.parse('$_artistPage${Uri.encodeQueryComponent(token)}'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return const [];
+      final body = jsonDecode(res.body);
+      final top = body is Map ? body['topSongs'] : null;
+      final songs = top is Map ? top['songs'] : top; // {songs:[…]} or a bare list
+      // topSongs rows have the SAME shape as search results, so reuse the parser.
+      return parseSearchResults({'results': songs});
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// The artist's URL token (the last path segment of their perma_url), found
+  /// from a song search's artistMap by exact name. Memoised. Null when no artist
+  /// of that exact name is credited on the first results — the caller then falls
+  /// back to the plain song search rather than opening a wrong artist.
+  Future<String?> _artistToken(String name) async {
+    final key = name.toLowerCase().trim();
+    if (_artistTokenMemo.containsKey(key)) return _artistTokenMemo[key];
+    String? token;
+    try {
+      final res = await http
+          .get(Uri.parse('$_searchList${Uri.encodeQueryComponent(name)}'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final body = jsonDecode(res.body);
+        final results = (body is Map ? body['results'] : null) as List?;
+        outer:
+        for (final r in results ?? const []) {
+          final primary = r is Map
+              ? ((r['more_info'] is Map ? r['more_info']['artistMap'] : null) is Map
+                  ? r['more_info']['artistMap']['primary_artists']
+                  : null)
+              : null;
+          if (primary is! List) continue;
+          for (final a in primary) {
+            if (a is! Map) continue;
+            if ((a['name'] ?? '').toString().toLowerCase().trim() == key) {
+              final url = (a['perma_url'] ?? '').toString();
+              final seg = url.split('/').where((s) => s.isNotEmpty).toList();
+              if (seg.isNotEmpty) {
+                token = seg.last;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {/* leave token null → caller falls back */}
+    _artistTokenMemo[key] = token;
+    return token;
   }
 
   /// Map JioSaavn's search JSON to display rows — playable hits only, titles and

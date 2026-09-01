@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../models/track.dart';
+import '../services/debug_log.dart';
 import '../services/songs_service.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
@@ -610,8 +611,17 @@ class _SongCarouselState extends State<SongCarousel> {
     // like it "didn't appear").
     final sig = widget.liked ? c.likedCount : c.recVersion;
     if (sig != _sig) {
+      if (widget.liked) {
+        mlog('LIKED',
+            'SongCarousel "${widget.title}" rebuild: sig $_sig -> $sig, REFETCHING liked()');
+      }
       _sig = sig;
-      _future = widget.liked ? c.songs.liked() : c.songs.history();
+      _future = (widget.liked ? c.songs.liked() : c.songs.history()).then((v) {
+        if (widget.liked) {
+          mlog('LIKED', 'SongCarousel "${widget.title}" liked() returned ${v.length} songs');
+        }
+        return v;
+      });
     }
     final liked = widget.liked;
     final title = widget.title;
