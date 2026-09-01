@@ -607,12 +607,32 @@ class _SearchTab extends StatefulWidget {
   State<_SearchTab> createState() => _SearchTabState();
 }
 
-class _SearchTabState extends State<_SearchTab> {
+class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _focus = FocusNode();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  // The Search tab is kept alive in the shell's IndexedStack, so a half-typed
+  // query would otherwise still be in the box when the app is reopened after a
+  // background/kill. Clear it when the app leaves the foreground, so it always
+  // opens fresh (a true cold start already starts empty).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (_input.text.isNotEmpty) _input.clear();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _input.dispose();
     _focus.dispose();
     super.dispose();
