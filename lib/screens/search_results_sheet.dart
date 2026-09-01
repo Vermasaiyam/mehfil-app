@@ -177,7 +177,8 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
       children: [
         // Spotify-style: the artists present in the results as circular
         // chips, above the songs. Tapping one opens that artist's songs.
-        if (results != null && results.isNotEmpty) _ArtistChips(results: results),
+        if (results != null && results.isNotEmpty)
+          _ArtistChips(results: results, onBeforeOpen: widget.onBeforePlay),
         // Your own songs (history / opened playlists) that match — shown
         // first, like Spotify surfaces your library above the catalogue.
         if (_library.isNotEmpty)
@@ -354,8 +355,13 @@ class _LibrarySection extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.play_arrow_rounded, color: Cream.c400, size: 22),
+                  const SizedBox(width: 4),
+                  // The full song menu on a library hit too — add to queue,
+                  // like, add to a playlist, save offline, share — so an app-song
+                  // result behaves like a song anywhere else.
+                  SongMenu(
+                      track: Track(
+                          title: s.title, artist: s.artist, videoId: s.videoId)),
                 ],
               ),
             ),
@@ -371,8 +377,12 @@ class _LibrarySection extends StatelessWidget {
 /// artists, first-seen order), each with one of that artist's covers. Tapping
 /// closes the sheet and opens the artist's songs.
 class _ArtistChips extends StatelessWidget {
-  const _ArtistChips({required this.results});
+  const _ArtistChips({required this.results, this.onBeforeOpen});
   final List<Track> results;
+  /// Dismiss the search sheet before opening the artist (sheet case). Null when
+  /// the search is inline in the Search tab — then there's nothing to pop, and
+  /// popping would drop the shell / kill the artist screen's back button.
+  final VoidCallback? onBeforeOpen;
 
   List<({String name, String? art})> _artists() {
     final seen = <String>{};
@@ -411,7 +421,7 @@ class _ArtistChips extends StatelessWidget {
                 borderRadius: BorderRadius.circular(40),
                 onTap: () {
                   final nav = Navigator.of(context);
-                  nav.pop();
+                  onBeforeOpen?.call(); // pop the sheet (sheet case only)
                   pushOnceNav(nav, ArtistScreen.route(a.name));
                 },
                 child: SizedBox(
