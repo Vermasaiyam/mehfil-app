@@ -91,6 +91,74 @@ class HomeIntro extends StatelessWidget {
               label: const Text('Share Mehfil'),
             ),
           ),
+          // Branded sign-off — the "Crafted with ❤️ in India" wordmark at the
+          // very bottom of the home feed (like Instamart/Blinkit/Zepto, and the
+          // ecommerce_app footer).
+          const _BrandedFooter(),
+        ],
+      ),
+    );
+  }
+}
+
+/// The last block of the home feed: the महफ़िल wordmark, "Crafted with ❤️ in
+/// India", and a small copyright line. Purely presentational.
+class _BrandedFooter extends StatelessWidget {
+  const _BrandedFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 34, 20, 28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 1,
+            constraints: const BoxConstraints(maxWidth: 220),
+            margin: const EdgeInsets.only(bottom: 22),
+            color: Cream.c50.withValues(alpha: 0.06),
+          ),
+          Text('महफ़िल',
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 34,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -1.0,
+                height: 1.0,
+                color: Cream.c50.withValues(alpha: 0.16),
+              )),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Crafted with ',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Cream.c200.withValues(alpha: 0.55))),
+              const Icon(Icons.favorite, size: 13, color: Color(0xFFE53935)),
+              Text(' in India',
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Cream.c200.withValues(alpha: 0.55))),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text('Your everyday music companion',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: Cream.c400.withValues(alpha: 0.55))),
+          const SizedBox(height: 10),
+          Text('© ${DateTime.now().year} महफ़िल',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 10.5,
+                  letterSpacing: 0.2,
+                  color: Cream.c400.withValues(alpha: 0.45))),
         ],
       ),
     );
