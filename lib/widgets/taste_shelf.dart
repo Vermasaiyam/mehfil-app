@@ -47,16 +47,29 @@ class _TasteShelfState extends State<TasteShelf> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsService>();
+    final c = context.read<PlayerController>();
     final seeds = _seeds(s);
     final sig = '${s.hasTaste}:${seeds.join(",")}';
     if (sig != _sig) {
       _sig = sig;
-      _future = searchSeeds(context, seeds);
+      _future = _recommended(c, seeds);
     }
     return TrackCarousel(
       title: s.hasTaste ? 'Made for you' : 'Popular right now',
       future: _future,
     );
+  }
+
+  /// The recommendation songs, guaranteed to appear for EVERY online listener:
+  /// if the taste seeds return nothing (unusual picks, a blip), fall back to the
+  /// popular seeds so the shelf never silently vanishes. Takes the controller
+  /// (not context) so the fallback can await safely.
+  Future<List<Track>> _recommended(PlayerController c, List<String> seeds) async {
+    final out = await searchSeedsFor(c, seeds);
+    if (out.isNotEmpty) return out;
+    final popular = kPopularSeeds.take(3).toList();
+    if (listEquals(seeds, popular)) return out; // already the popular seeds
+    return searchSeedsFor(c, popular);
   }
 }
 
@@ -111,8 +124,12 @@ class _ArtistShelvesState extends State<ArtistShelves> {
 
 /// A handful of JioSaavn searches for [seeds], merged round-robin and
 /// de-duplicated into one list of playable tracks.
-Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) async {
-  final c = context.read<PlayerController>();
+Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) =>
+    searchSeedsFor(context.read<PlayerController>(), seeds);
+
+/// As [searchSeeds] but taking the controller directly, so a caller can await it
+/// after another await without touching a (possibly unmounted) BuildContext.
+Future<List<Track>> searchSeedsFor(PlayerController c, List<String> seeds) async {
   final lists = await Future.wait(seeds.map((q) => c.searchJioSaavn(q)));
   final seen = <String>{};
   final out = <Track>[];
