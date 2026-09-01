@@ -430,6 +430,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       unawaited(_controller.pushToAccount());
     } else if (state == AppLifecycleState.resumed) {
+      // If the audio service was killed during a long background pause, the
+      // queue was lost from memory — re-cue the saved session so the app doesn't
+      // come back to a "nothing playing" screen. No-op when the queue survived.
+      unawaited(_controller.restoreIfLost());
       // Coming back after the day's target hour reconciles once — a phone left
       // open across midnight, or reopened next morning, still catches up.
       unawaited(syncService.maybeDailySync());

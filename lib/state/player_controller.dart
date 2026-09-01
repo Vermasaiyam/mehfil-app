@@ -1372,6 +1372,17 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Re-cue the last saved session if the queue was LOST while backgrounded —
+  /// Android can kill the audio-service foreground service during a long
+  /// background PAUSE, which empties the in-memory queue, so the app came back
+  /// to a "nothing playing" screen with no active song even though the session
+  /// was saved. Called on resume; a no-op when the queue is still present (or
+  /// none was saved), so it's cheap to call every time.
+  Future<void> restoreIfLost() async {
+    if (tracks.isNotEmpty) return;
+    await _restoreSession();
+  }
+
   Future<void> _restoreSession() async {
     final s = await _session.load();
     if (s == null || handler.tracks.isNotEmpty) return;
