@@ -1852,13 +1852,14 @@ class PlayerController extends ChangeNotifier {
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
-  /// Share the listener's Liked Songs as a transferable playlist — one link that
-  /// carries every liked song, so opening it recreates them in the recipient's
-  /// library. Treats Liked like any own list; rides the same bundle transport as
-  /// "Share all". Returns false (no share) when there's nothing liked yet.
-  Future<bool> shareLikedSongs({String? imagePath}) async {
+  /// The share LINK for Liked Songs — a bundle that carries every liked song, so
+  /// opening it recreates them in the recipient's library. Signed in → a short
+  /// `?s=` code; else the self-contained `?bundle=`. Null when nothing is liked.
+  /// Treats Liked like any own list; rides the same bundle transport as "Share
+  /// all". Exposed so the share sheet's "Copy link" can use it.
+  Future<String?> likedShareUrl() async {
     final liked = await songs.liked();
-    if (liked.isEmpty) return false;
+    if (liked.isEmpty) return null;
     final list = SavedList(
       id: 'mehfil:liked-share',
       title: 'Liked Songs',
@@ -1867,9 +1868,16 @@ class PlayerController extends ChangeNotifier {
     );
     final bundle = encodePlaylistBundle([list]);
     final code = await sync?.createShare(bundle);
-    final url = code != null
+    return code != null
         ? '${AppConfig.backendUrl}/?s=$code'
         : '${AppConfig.backendUrl}/?bundle=$bundle';
+  }
+
+  /// The OS-share step for Liked Songs — the share sheet's onShare handler, given
+  /// the rendered card image. Returns false when nothing is liked.
+  Future<bool> shareLikedSongs({String? imagePath}) async {
+    final url = await likedShareUrl();
+    if (url == null) return false;
     await SharePlus.instance.share(ShareParams(
         text: 'My Liked Songs on Mehfil — open this to get them all: $url',
         files: imagePath != null ? [XFile(imagePath)] : null));

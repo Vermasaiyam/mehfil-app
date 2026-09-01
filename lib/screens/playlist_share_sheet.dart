@@ -37,6 +37,27 @@ Future<void> showPlaylistShareSheet(BuildContext context, SavedList list) {
   );
 }
 
+/// Liked Songs, shared as a playlist through the SAME card sheet — a cover
+/// collage of the liked songs, and a Share that carries every song in one link
+/// (the bundle transport), so the recipient gets them all.
+Future<void> showLikedShareSheet(BuildContext context, List<Track> tracks) {
+  final list = SavedList(
+    id: 'mehfil:liked-share',
+    title: 'Liked Songs',
+    tracks: tracks,
+    savedAt: 0,
+    source: 'own',
+  );
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-liked',
+    card: (_) => _ShareCard(list: list),
+    images: [for (final t in tracks.take(4)) t.thumbnail],
+    copyLink: (c) async => (await c.likedShareUrl()) ?? c.linkForApp(),
+    onShare: (c, path) => c.shareLikedSongs(imagePath: path),
+  );
+}
+
 /// The same beautiful card, for a single SONG — cover, title, artist, wordmark.
 Future<void> showSongShareSheet(BuildContext context, Track track) {
   return _openShareSheet(

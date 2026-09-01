@@ -9,6 +9,7 @@ import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/offline_dialog.dart';
+import 'playlist_share_sheet.dart' show showLikedShareSheet;
 import '../widgets/song_menu.dart';
 import '../widgets/song_tile.dart';
 import 'download_sheet.dart';
@@ -49,11 +50,15 @@ class LikedSongsScreen extends StatelessWidget {
             icon: const Icon(Icons.ios_share_rounded, color: Cream.c50),
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
-              final ok = await c.shareLikedSongs();
-              if (!ok) {
+              final liked = await c.songs.liked();
+              if (liked.isEmpty) {
                 messenger.showSnackBar(const SnackBar(
                     content: Text('Like a few songs first, then share them.')));
+                return;
               }
+              if (!context.mounted) return;
+              // Same share-card flow as every other share.
+              showLikedShareSheet(context, [for (final s in liked) s.toTrack()]);
             },
           ),
         ],
@@ -191,11 +196,14 @@ class _LikedHeader extends StatelessWidget {
                 icon: const Icon(Icons.ios_share_rounded, color: Cream.c200),
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
-                  final ok = await context.read<PlayerController>().shareLikedSongs();
-                  if (!ok) {
+                  final liked = await context.read<PlayerController>().songs.liked();
+                  if (liked.isEmpty) {
                     messenger.showSnackBar(const SnackBar(
                         content: Text('Like a few songs first, then share them.')));
+                    return;
                   }
+                  if (!context.mounted) return;
+                  showLikedShareSheet(context, [for (final s in liked) s.toTrack()]);
                 },
               ),
             ],
