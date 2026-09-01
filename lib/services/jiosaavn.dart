@@ -401,7 +401,11 @@ class JioSaavnService {
         }
       }
     } catch (_) {/* leave token null → caller falls back */}
-    _artistTokenMemo[key] = token;
+    // Cache ONLY a real resolved token. A null here can be a timeout / non-200 /
+    // transient empty search — caching that would degrade the artist for the
+    // whole session (every retry, pull-to-refresh included, would get the cached
+    // null and never page). Leaving it uncached lets a later open re-resolve.
+    if (token != null) _artistTokenMemo[key] = token;
     return token;
   }
 

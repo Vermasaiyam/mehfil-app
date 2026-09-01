@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../models/track.dart';
-import '../services/debug_log.dart';
 import '../services/songs_service.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
@@ -314,6 +313,11 @@ class SelectableSongs extends StatefulWidget {
 
 class _SelectableSongsState extends State<SelectableSongs> {
   final Set<String> _sel = {};
+  // Songs swiped away this session — hidden immediately so the list (fed by an
+  // async future that refetches a frame later) can't re-mount a just-dismissed
+  // Dismissible with the same key ("a dismissed Dismissible is still in the
+  // tree" assertion). The async removal catches up underneath.
+  final Set<String> _removed = {};
   bool get _selecting => _sel.isNotEmpty;
 
   void _toggle(String id) => setState(() {
@@ -352,7 +356,10 @@ class _SelectableSongsState extends State<SelectableSongs> {
     return Dismissible(
       key: ValueKey('hist:${s.videoId}'),
       direction: DismissDirection.endToStart,
-      onDismissed: (_) => onRemove(s.videoId),
+      onDismissed: (_) {
+        setState(() => _removed.add(s.videoId)); // hide now, before the refetch
+        onRemove(s.videoId);
+      },
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 22),
@@ -371,9 +378,13 @@ class _SelectableSongsState extends State<SelectableSongs> {
   Widget build(BuildContext context) {
     final rows = <Widget>[];
     if (widget.header != null) rows.add(widget.header!);
+    // Drop anything swiped away this session — see [_removed].
+    final songs = _removed.isEmpty
+        ? widget.songs
+        : widget.songs.where((s) => !_removed.contains(s.videoId)).toList();
     if (widget.groupByDate) {
       String? last;
-      for (final s in widget.songs) {
+      for (final s in songs) {
         final label = _dayLabel(s.playedAt ?? 0);
         if (label != last) {
           rows.add(Padding(
@@ -389,7 +400,7 @@ class _SelectableSongsState extends State<SelectableSongs> {
         rows.add(_tile(s));
       }
     } else {
-      rows.addAll(widget.songs.map(_tile));
+      rows.addAll(songs.map(_tile));
     }
 
     return Column(
@@ -604,24 +615,15 @@ class _SongCarouselState extends State<SongCarousel> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    // Refetch only when the SOURCE actually changes — the liked count for the
-    // liked row (so a new like shows immediately), the recommendation version
-    // for history — NOT on every notify, which fired each playback tick and made
-    // a fresh future flicker the shelf to empty and back (why a new like looked
-    // like it "didn't appear").
-    final sig = widget.liked ? c.likedCount : c.recVersion;
+    // Refetch only when the SOURCE actually changes — the liked VERSION for the
+    // liked row (so a new like, or an equal-count sync swap, shows), the
+    // recommendation version for history — NOT on every notify, which fired each
+    // playback tick and made a fresh future flicker the shelf to empty and back
+    // (why a new like looked like it "didn't appear").
+    final sig = widget.liked ? c.likedVersion : c.recVersion;
     if (sig != _sig) {
-      if (widget.liked) {
-        mlog('LIKED',
-            'SongCarousel "${widget.title}" rebuild: sig $_sig -> $sig, REFETCHING liked()');
-      }
       _sig = sig;
-      _future = (widget.liked ? c.songs.liked() : c.songs.history()).then((v) {
-        if (widget.liked) {
-          mlog('LIKED', 'SongCarousel "${widget.title}" liked() returned ${v.length} songs');
-        }
-        return v;
-      });
+      _future = widget.liked ? c.songs.liked() : c.songs.history();
     }
     final liked = widget.liked;
     final title = widget.title;

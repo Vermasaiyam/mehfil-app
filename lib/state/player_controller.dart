@@ -1456,6 +1456,10 @@ class PlayerController extends ChangeNotifier {
   // ── history & liked songs ──────────────────────────────────────────────────
 
   final Set<String> _likedIds = {};
+  // Bumped whenever the liked SET changes (a toggle, or a sync that swaps ids at
+  // an equal count) — the home "Songs you love" shelf refetches off this, not off
+  // the count, so a same-size cross-device swap still refreshes it.
+  int _likedVersion = 0;
   String? _lastHistoryId;
   Track? _lastPrewarmTrack; // dedup prewarm by the CURRENT track, not its index —
   // a new queue starting at the same index must still prewarm its 2nd song.
@@ -1466,6 +1470,7 @@ class PlayerController extends ChangeNotifier {
     _likedIds
       ..clear()
       ..addAll(liked.map((e) => e.videoId));
+    _likedVersion++; // the set may have changed at an equal count (a sync swap)
     notifyListeners();
   }
 
@@ -1528,6 +1533,7 @@ class PlayerController extends ChangeNotifier {
         src == likedId ||
         src == downloadsId ||
         src == onRepeatId ||
+        src == recapId || // a Recap preview snippet isn't a discovery to collect
         savedLists.any((e) => e.id == src);
     if (!fromList) unawaited(addToMixes(t));
   }
@@ -1539,6 +1545,10 @@ class PlayerController extends ChangeNotifier {
   /// liked shelf can refetch immediately (and only then), not on every tick.
   int get likedCount => _likedIds.length;
 
+  /// Changes whenever the liked SET changes (not just its size) — the liked home
+  /// shelf keys its refetch on this so an equal-count swap still refreshes.
+  int get likedVersion => _likedVersion;
+
   bool get isCurrentLiked => isSongLiked(current?.videoId);
   bool get canLike => current?.videoId != null;
 
@@ -1548,8 +1558,7 @@ class PlayerController extends ChangeNotifier {
     if (id != null) {
       nowLiked ? _likedIds.add(id) : _likedIds.remove(id);
     }
-    mlog('LIKED',
-        'toggleLike "${track.title}" id=$id nowLiked=$nowLiked likedCount=${_likedIds.length} -> notifyListeners');
+    _likedVersion++; // the liked SET changed — the home shelf refetches off this
     notifyListeners();
     handler.refreshMediaState(); // update the notification's like button
     _scheduleSync(); // a like now reaches the account (debounced), not only at 3am
@@ -1573,17 +1582,11 @@ class PlayerController extends ChangeNotifier {
   /// the like has nothing to stick to. Used by the recommendation rows' hearts.
   Future<void> likeResolving(Track t) async {
     if (t.videoId == null && online) {
-      mlog('LIKED', 'likeResolving "${t.title}" has no videoId — resolving…');
       try {
         await _resolver.ensureVideoId(t);
-      } catch (e) {
-        mlog('LIKED', 'likeResolving resolve failed: $e');
-      }
+      } catch (_) {}
     }
-    if (t.videoId == null) {
-      mlog('LIKED', 'likeResolving "${t.title}" still no videoId — like DROPPED');
-      return; // couldn't resolve — nothing to key the like on
-    }
+    if (t.videoId == null) return; // couldn't resolve — nothing to key the like on
     await toggleLike(t);
   }
 

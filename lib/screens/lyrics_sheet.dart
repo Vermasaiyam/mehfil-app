@@ -40,9 +40,12 @@ class _LyricsSheetState extends State<LyricsSheet> {
     _forKey = key;
     setState(() => _loading = true);
     // Pass the recording's length so LRCLIB returns the same-length entry — the
-    // timings only line up with the audio when the matched recording does.
+    // timings only line up with the audio when the matched recording does. Fall
+    // back to the engine's actual duration when the track carries no length
+    // (a JioSaavn/search hit), so the same-length match still happens.
+    final durationSec = track.seconds ?? c.handler.player.duration?.inSeconds;
     final l = await c.lyrics
-        .forSong(track.title, track.artist, durationSec: track.seconds);
+        .forSong(track.title, track.artist, durationSec: durationSec);
     if (mounted) {
       setState(() {
         _lyrics = l;

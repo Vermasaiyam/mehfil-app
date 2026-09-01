@@ -36,6 +36,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
   bool _loadingMore = false;
   bool _hasMore = true;
   int _page = 0;
+  int _req = 0; // bumped by _load; a stale _loadMore checks this and bails
 
   @override
   void initState() {
@@ -64,8 +65,10 @@ class _ArtistScreenState extends State<ArtistScreen> {
   /// retry ONCE after a short beat before giving up. Pull-to-refresh and the
   /// Retry button re-run this too.
   Future<void> _load() async {
+    final req = ++_req; // supersede any in-flight _loadMore
     setState(() {
       _loading = true;
+      _loadingMore = false;
       _page = 0;
       _hasMore = true;
       _all.clear();
@@ -77,7 +80,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       out = await c.searchArtistSongs(widget.name);
     }
-    if (!mounted) return;
+    if (!mounted || req != _req) return;
     setState(() {
       _addUnique(out);
       _tracks = List.of(_all);
@@ -89,10 +92,11 @@ class _ArtistScreenState extends State<ArtistScreen> {
   /// Fetch the next page and append the songs not already shown. An empty (or
   /// all-duplicate) page means the catalogue is exhausted.
   Future<void> _loadMore() async {
+    final req = _req;
     setState(() => _loadingMore = true);
     final c = context.read<PlayerController>();
     final out = await c.searchArtistSongs(widget.name, page: _page + 1);
-    if (!mounted) return;
+    if (!mounted || req != _req) return; // a refresh superseded us
     final before = _all.length;
     setState(() {
       _page += 1;
