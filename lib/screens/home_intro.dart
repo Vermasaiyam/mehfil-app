@@ -23,6 +23,7 @@ import '../widgets/recap_card.dart';
 import '../widgets/song_menu.dart';
 import 'download_sheet.dart';
 import 'playlist_detail_screen.dart';
+import 'playlist_share_sheet.dart' show showAppShareSheet;
 import 'songs_sections.dart';
 
 /// The scrolling part of the landing: a rotating line about listening, and — if
@@ -74,6 +75,22 @@ class HomeIntro extends StatelessWidget {
           if (hasLists) const _SavedPlaylists(),
           const _Stations(),
           if (!hasLists) const _EmptyHint(),
+          // Share Mehfil, at the very end of the home scroll — an easy invite
+          // once someone has scrolled their music.
+          const SizedBox(height: 24),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: () => showAppShareSheet(context),
+              icon: const Icon(Icons.ios_share_rounded, size: 18),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Cream.c50,
+                side: BorderSide(color: Cream.c400.withValues(alpha: 0.35)),
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+              ),
+              label: const Text('Share Mehfil'),
+            ),
+          ),
         ],
       ),
     );

@@ -10,6 +10,7 @@ import '../services/auth_service.dart';
 import '../services/firebase_service.dart';
 import '../services/update_service.dart';
 import 'insights_screen.dart';
+import 'playlist_share_sheet.dart' show showAppShareSheet;
 import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
@@ -189,6 +190,24 @@ class AccountSheet extends StatelessWidget {
                     style: TextStyle(color: Gold.c400, fontSize: 13)),
               ),
             ],
+            const SizedBox(height: 6),
+            // Share Mehfil — front and centre on the profile sheet, so it's a
+            // one-tap invite from the screen people open to manage themselves.
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(context).pop();
+                showAppShareSheet(context);
+              },
+              icon: const Icon(Icons.ios_share_rounded, size: 18),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Cream.c50,
+                side: BorderSide(color: Cream.c400.withValues(alpha: 0.4)),
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              ),
+              label: const Text('Share Mehfil'),
+            ),
+            const SizedBox(height: 2),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
