@@ -123,40 +123,58 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
             ],
           ),
           const SizedBox(height: 6),
-          // Spotify-style: the artists present in the results as circular chips,
-          // above the songs. Tapping one opens that artist's songs.
-          if (results != null && results.isNotEmpty) _ArtistChips(results: results),
-          // Your own songs (history / opened playlists) that match — shown first,
-          // like Spotify surfaces your library above the catalogue.
-          if (_library.isNotEmpty)
-            _LibrarySection(songs: _library, onPlay: _playIndexed),
-          if (results == null)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
-              ),
-            )
-          // Nothing found — but only when the library came up empty too.
-          else if (results.isEmpty && _library.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: Text('Nothing found. Try different words.',
-                    style: TextStyle(color: Cream.c600, fontSize: 13)),
-              ),
-            )
-          else if (results.isNotEmpty)
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: results.length,
-                itemBuilder: (_, i) => _ResultRow(track: results[i], onTap: () => _play(results[i])),
+          // One scrollable region for everything below the header — artist chips,
+          // the library section and the catalogue results — so a short viewport
+          // (landscape / split-screen) scrolls rather than overflowing.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Spotify-style: the artists present in the results as circular
+                  // chips, above the songs. Tapping one opens that artist's songs.
+                  if (results != null && results.isNotEmpty)
+                    _ArtistChips(results: results),
+                  // Your own songs (history / opened playlists) that match — shown
+                  // first, like Spotify surfaces your library above the catalogue.
+                  if (_library.isNotEmpty)
+                    _LibrarySection(
+                      songs: _library,
+                      onPlay: _playIndexed,
+                      dividerBelow: results != null && results.isNotEmpty,
+                    ),
+                  if (results == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Gold.c400)),
+                      ),
+                    )
+                  // Nothing found — but only when the library came up empty too.
+                  else if (results.isEmpty && _library.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: Text('Nothing found. Try different words.',
+                            style: TextStyle(color: Cream.c600, fontSize: 13)),
+                      ),
+                    )
+                  else if (results.isNotEmpty)
+                    ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: results.length,
+                      itemBuilder: (_, i) =>
+                          _ResultRow(track: results[i], onTap: () => _play(results[i])),
+                    ),
+                ],
               ),
             ),
+          ),
         ],
       ),
     );
@@ -225,9 +243,13 @@ class _ResultRow extends StatelessWidget {
 /// header and up to a few rows; tapping one plays it. Reuses the local song
 /// index (searchSongs), so it's instant and works offline.
 class _LibrarySection extends StatelessWidget {
-  const _LibrarySection({required this.songs, required this.onPlay});
+  const _LibrarySection(
+      {required this.songs, required this.onPlay, this.dividerBelow = true});
   final List<IndexedSong> songs;
   final void Function(IndexedSong) onPlay;
+  // Only draw the separator when catalogue results follow — otherwise a
+  // library-only match ended with a divider under nothing.
+  final bool dividerBelow;
 
   @override
   Widget build(BuildContext context) {
@@ -298,7 +320,7 @@ class _LibrarySection extends StatelessWidget {
               ),
             ),
           ),
-        const Divider(color: Colors.white10, height: 22),
+        if (dividerBelow) const Divider(color: Colors.white10, height: 22),
       ],
     );
   }
