@@ -1,0 +1,146 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../nav.dart';
+import '../screens/artist_screen.dart';
+import '../services/settings_service.dart';
+import '../state/player_controller.dart';
+import '../theme.dart';
+
+/// A horizontal row of circular artist avatars — Spotify-style — built from the
+/// listener's habits, then taste, then a fallback (see
+/// [PlayerController.artistCircles]). Tapping one opens that artist's songs.
+/// Hides while empty so it never leaves a dead gap.
+class ArtistRow extends StatefulWidget {
+  const ArtistRow({super.key, this.title = 'Artists for you'});
+  final String title;
+
+  @override
+  State<ArtistRow> createState() => _ArtistRowState();
+}
+
+class _ArtistRowState extends State<ArtistRow> {
+  List<({String name, String? art})> _artists = const [];
+  int _loadedVersion = -1;
+  String _tasteSig = '';
+
+  Future<void> _reload(SettingsService s) async {
+    final list = await context.read<PlayerController>().artistCircles(s);
+    if (mounted) setState(() => _artists = list);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsService>();
+    // Rebuild the (async) list when the recommendation source moves (a new song
+    // played) or the picked taste changes — never on every scroll tick.
+    final version = context.select<PlayerController, int>((c) => c.recVersion);
+    final tasteSig = '${s.tasteArtists.join(",")}|${s.tasteGenres.join(",")}';
+    if (version != _loadedVersion || tasteSig != _tasteSig) {
+      _loadedVersion = version;
+      _tasteSig = tasteSig;
+      _reload(s);
+    }
+    if (_artists.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 20, bottom: 10),
+          child: Text(widget.title,
+              style: const TextStyle(
+                  color: Cream.c50,
+                  fontSize: 18,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w700)),
+        ),
+        SizedBox(
+          height: 118,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _artists.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (_, i) {
+              final a = _artists[i];
+              return _ArtistCircle(name: a.name, art: a.art);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One tappable artist: a circular avatar with the name beneath.
+class _ArtistCircle extends StatelessWidget {
+  const _ArtistCircle({required this.name, required this.art});
+  final String name;
+  final String? art;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(48),
+      onTap: () => pushOnce(context, ArtistScreen.route(name)),
+      child: SizedBox(
+        width: 88,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ArtistAvatar(name: name, art: art, size: 84),
+            const SizedBox(height: 8),
+            Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Cream.c200, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A circular artist image — the song cover when one is known, else a letter
+/// monogram (mirrors [ProfileAvatar]'s circle + monogram). No label, no tap;
+/// callers add those. Shared by the artist row, search results and the artist
+/// screen header.
+class ArtistAvatar extends StatelessWidget {
+  const ArtistAvatar({super.key, required this.name, required this.art, this.size = 84});
+  final String name;
+  final String? art;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppInk.c600,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: (art != null && art!.isNotEmpty)
+          ? CachedNetworkImage(
+              imageUrl: art!,
+              fit: BoxFit.cover,
+              memCacheWidth: (size * 2).round(),
+              fadeInDuration: Duration.zero,
+              placeholder: (_, __) => Container(color: AppInk.c600),
+              errorWidget: (_, __, ___) => _monogram(),
+            )
+          : _monogram(),
+    );
+  }
+
+  Widget _monogram() => Container(
+        color: Gold.c400.withValues(alpha: 0.18),
+        alignment: Alignment.center,
+        child: Text(name.isNotEmpty ? name.characters.first.toUpperCase() : '?',
+            style: TextStyle(
+                color: Gold.c400, fontSize: size * 0.36, fontWeight: FontWeight.w700)),
+      );
+}

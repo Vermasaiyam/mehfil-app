@@ -1,0 +1,231 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/track.dart';
+import '../state/player_controller.dart';
+import '../theme.dart';
+import '../widgets/artwork.dart';
+import '../widgets/artist_row.dart' show ArtistAvatar;
+import 'main_shell.dart' show MiniBar;
+
+/// An artist's songs, Spotify-style: a circular header, Play + Shuffle, then the
+/// songs fetched live from JioSaavn by the artist's name. Opened from an artist
+/// circle on the home or search screens.
+class ArtistScreen extends StatefulWidget {
+  const ArtistScreen({super.key, required this.name});
+  final String name;
+
+  static Route<void> route(String name) => MaterialPageRoute(
+        settings: RouteSettings(name: 'artist:$name'),
+        builder: (_) => ArtistScreen(name: name),
+      );
+
+  @override
+  State<ArtistScreen> createState() => _ArtistScreenState();
+}
+
+class _ArtistScreenState extends State<ArtistScreen> {
+  Future<List<Track>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    // One live search for the artist's songs, built once (never in build, or a
+    // rebuild would refetch on every frame).
+    _future = context.read<PlayerController>().searchJioSaavn(widget.name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppInk.c900,
+      appBar: AppBar(
+        backgroundColor: AppInk.c900,
+        elevation: 0,
+        foregroundColor: Cream.c50,
+        title: Text(widget.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Expanded(
+              child: FutureBuilder<List<Track>>(
+                future: _future,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const Center(
+                        child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)));
+                  }
+                  final tracks = snap.data ?? const <Track>[];
+                  // Header art: one of the artist's own song covers when we have
+                  // songs, else a letter monogram.
+                  final headerArt = tracks.isNotEmpty ? tracks.first.thumbnail : null;
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    children: [
+                      Center(child: ArtistAvatar(name: widget.name, art: headerArt, size: 132)),
+                      const SizedBox(height: 14),
+                      Center(
+                        child: Text(widget.name,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                color: Cream.c50,
+                                fontSize: 22,
+                                fontFamily: 'Montserrat',
+                                fontWeight: FontWeight.w700)),
+                      ),
+                      const SizedBox(height: 16),
+                      if (tracks.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 30),
+                          child: Center(
+                            child: Text('No songs found for this artist right now.',
+                                style: TextStyle(color: Cream.c600, fontSize: 13)),
+                          ),
+                        )
+                      else ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _PillButton(
+                              icon: Icons.play_arrow_rounded,
+                              label: 'Play',
+                              filled: true,
+                              onTap: () => context.read<PlayerController>().playTracks(
+                                  tracks, title: widget.name),
+                            ),
+                            const SizedBox(width: 12),
+                            _PillButton(
+                              icon: Icons.shuffle_rounded,
+                              label: 'Shuffle',
+                              filled: false,
+                              onTap: () {
+                                final shuffled = [...tracks]..shuffle();
+                                context.read<PlayerController>().playTracks(
+                                    shuffled, title: widget.name);
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        for (var i = 0; i < tracks.length; i++)
+                          _SongRow(
+                            track: tracks[i],
+                            onTap: () => context.read<PlayerController>().playTracks(
+                                tracks, startIndex: i, title: widget.name),
+                          ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+            Consumer<PlayerController>(
+              builder: (_, c, __) => c.tracks.isEmpty
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                      child: MiniBar(controller: c),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PillButton extends StatelessWidget {
+  const _PillButton(
+      {required this.icon, required this.label, required this.filled, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool filled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+        decoration: BoxDecoration(
+          color: filled ? Gold.c400 : Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+          border: filled ? null : Border.all(color: Cream.c400.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: filled ? AppInk.c900 : Cream.c50),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    color: filled ? AppInk.c900 : Cream.c50,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SongRow extends StatelessWidget {
+  const _SongRow({required this.track, required this.onTap});
+  final Track track;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<PlayerController>();
+    final liked = c.isSongLiked(track.videoId);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Artwork(track: track, size: 50, radius: 8),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Cream.c50, fontSize: 14, fontWeight: FontWeight.w600)),
+                  if (track.artist != null && track.artist!.isNotEmpty)
+                    Text(track.artist!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Cream.c400, fontSize: 12)),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: () => c.likeResolving(track),
+              tooltip: liked ? 'Unlike' : 'Like',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: liked ? Gold.c400 : Cream.c400, size: 20),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

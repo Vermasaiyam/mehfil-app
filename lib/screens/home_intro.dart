@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../widgets/now_playing_shelf.dart';
 import '../widgets/downloads_card.dart';
 import '../widgets/taste_shelf.dart';
+import '../widgets/artist_row.dart';
 import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
@@ -59,6 +60,9 @@ class HomeIntro extends StatelessWidget {
           // Personalized "Made for you" (from onboarding taste) or "Popular
           // right now" (skipped/no taste) — so a fresh home is never empty.
           const TasteShelf(),
+          // Circular artist avatars — Spotify-style — from your habits, then
+          // taste, then a fallback; tap one to open that artist's songs.
+          const ArtistRow(),
           // "Because you listened to {artist}" — implicit taste from what gets
           // played. Renders nothing until there's enough history.
           const ArtistShelves(),

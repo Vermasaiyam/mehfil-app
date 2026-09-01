@@ -25,6 +25,7 @@ import '../services/resolver.dart';
 import '../services/session_service.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
+import '../services/settings_service.dart';
 import '../services/play_log.dart';
 import '../services/playlist_bundle.dart';
 import '../services/insights.dart' show RecTrack, recommendTracks;
@@ -1138,6 +1139,32 @@ class PlayerController extends ChangeNotifier {
     final picks = order.where((a) => (tally[a] ?? 0) >= minSongs).toList()
       ..sort((a, b) => (tally[b] ?? 0).compareTo(tally[a] ?? 0));
     return picks.take(limit).toList();
+  }
+
+  /// The circular "artists" seed for the home + search screens, Spotify-style.
+  /// Waterfall — the listener's habits, then taste, then a fallback:
+  ///   1. Artists this device actually plays, recency-first, each with a cover
+  ///      taken from one of their songs. Even a single play counts, so someone
+  ///      with just one or two songs still sees artists built from them.
+  ///   2. The onboarding taste artists, then the picked genres' artists.
+  ///   3. One artist from each genre — real, diverse names — so a fresh install
+  ///      is never empty (not the raw popular seeds like "trending"/"party").
+  /// Fallback artists have no local cover; their circle falls back to a monogram.
+  Future<List<({String name, String? art})>> artistCircles(
+      SettingsService s, {int limit = 12}) async {
+    // Candidates in priority order; dedupeArtists keeps the first of each name,
+    // so a played artist (with a cover) beats a later art-less seed of the same.
+    final cands = <({String name, String? art})>[
+      for (final e in await songs.history())
+        (name: e.artist ?? '', art: e.toTrack().thumbnail),
+      for (final a in s.tasteArtists) (name: a, art: null),
+      for (final id in s.tasteGenres)
+        for (final a in genreById(id)?.artists ?? const <String>[])
+          (name: a, art: null),
+      for (final g in kGenres)
+        if (g.artists.isNotEmpty) (name: g.artists.first, art: null),
+    ];
+    return dedupeArtists(cands, limit);
   }
 
   /// Play an arbitrary list of tracks as a queue from [startIndex] (a home
@@ -2461,4 +2488,22 @@ class DownloadManager extends ChangeNotifier {
 
   /// Let the controller push a status/progress change out to listeners.
   void notify() => notifyListeners();
+}
+
+/// De-duplicate artist candidates by name (case-insensitive), keeping the FIRST
+/// occurrence — so a played artist (carrying a cover) beats a later art-less
+/// seed of the same name — and cap the list at [limit]. Empty names are dropped.
+/// Pure, so the artist-circle waterfall can be unit-tested. See
+/// [PlayerController.artistCircles].
+List<({String name, String? art})> dedupeArtists(
+    List<({String name, String? art})> cands, int limit) {
+  final seen = <String>{};
+  final out = <({String name, String? art})>[];
+  for (final c in cands) {
+    final n = c.name.trim();
+    if (n.isEmpty || !seen.add(n.toLowerCase())) continue;
+    out.add((name: n, art: (c.art != null && c.art!.isNotEmpty) ? c.art : null));
+    if (out.length >= limit) break;
+  }
+  return out;
 }

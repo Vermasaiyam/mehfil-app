@@ -6,6 +6,8 @@ import '../models/track.dart';
 import '../nav.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/artist_row.dart' show ArtistAvatar;
+import 'artist_screen.dart';
 import 'player_screen.dart';
 
 /// Shows YouTube matches for a plain search term so the listener picks which
@@ -106,6 +108,9 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
             ],
           ),
           const SizedBox(height: 6),
+          // Spotify-style: the artists present in the results as circular chips,
+          // above the songs. Tapping one opens that artist's songs.
+          if (results != null && results.isNotEmpty) _ArtistChips(results: results),
           if (results == null)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
@@ -191,6 +196,79 @@ class _ResultRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The artists found in the song results, as circular chips — Spotify shows
+/// these above the songs when you search. Derived from the results (distinct
+/// artists, first-seen order), each with one of that artist's covers. Tapping
+/// closes the sheet and opens the artist's songs.
+class _ArtistChips extends StatelessWidget {
+  const _ArtistChips({required this.results});
+  final List<Track> results;
+
+  List<({String name, String? art})> _artists() {
+    final seen = <String>{};
+    final out = <({String name, String? art})>[];
+    for (final t in results) {
+      final a = t.artist?.trim();
+      if (a == null || a.isEmpty) continue;
+      if (seen.add(a.toLowerCase())) out.add((name: a, art: t.thumbnail));
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final artists = _artists();
+    if (artists.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 4, bottom: 8),
+          child: Text('Artists',
+              style: TextStyle(
+                  color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+        SizedBox(
+          height: 102,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: artists.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final a = artists[i];
+              return InkWell(
+                borderRadius: BorderRadius.circular(40),
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  pushOnceNav(nav, ArtistScreen.route(a.name));
+                },
+                child: SizedBox(
+                  width: 74,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ArtistAvatar(name: a.name, art: a.art, size: 66),
+                      const SizedBox(height: 6),
+                      Text(a.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Cream.c400, fontSize: 11)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 }
