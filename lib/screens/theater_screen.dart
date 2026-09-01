@@ -154,8 +154,32 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   /// website's own immersive mode, work. A tap must NOT collapse fullscreen;
   /// that reads as the video exiting on you. Exit is the explicit button.
   bool _chrome = true;
+  // Auto-hide the fullscreen chrome after a few idle seconds, like YouTube — the
+  // picture goes edge-to-edge and a tap brings the controls back.
+  Timer? _chromeTimer;
 
   PlayerController get _c => context.read<PlayerController>();
+
+  /// Show the fullscreen chrome and arm its auto-hide; call on any interaction
+  /// so the controls linger while the listener is using them.
+  void _showChrome() {
+    _chromeTimer?.cancel();
+    if (!_chrome) setState(() => _chrome = true);
+    _chromeTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _fullscreen) setState(() => _chrome = false);
+    });
+  }
+
+  /// A tap on the film: hide the chrome if it's showing, else show it (and let
+  /// it auto-hide). Matches YouTube's tap-to-toggle.
+  void _tapChrome() {
+    if (_chrome) {
+      _chromeTimer?.cancel();
+      setState(() => _chrome = false);
+    } else {
+      _showChrome();
+    }
+  }
 
   @override
   void initState() {
@@ -464,7 +488,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       await SystemChrome.setPreferredOrientations(
           [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      _showChrome(); // then let it fade after a few idle seconds, like YouTube
     } else {
+      _chromeTimer?.cancel();
       await _restoreOrientation();
     }
     if (mounted) setState(() {});
@@ -478,6 +504,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _chromeTimer?.cancel();
     // If the video was handed to the mini bar, the holder owns it AND the
     // handler's video hooks now — leave both alone. Otherwise hand interruptions
     // back to the audio player and tear the controller down.
@@ -644,7 +671,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   Widget _fullscreenView(VideoPlayerController? v) {
     if (v == null) {
       return GestureDetector(
-        onTap: () => setState(() => _chrome = !_chrome),
+        onTap: _tapChrome,
         child: Container(
           color: Colors.black,
           alignment: Alignment.center,
@@ -662,7 +689,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
           Positioned.fill(
             child: DoubleTapSeek(
               onSeek: _seekVideoBy,
-              onTap: () => setState(() => _chrome = !_chrome),
+              onTap: _tapChrome,
               child: Center(
                 child: AspectRatio(
                   aspectRatio: v.value.aspectRatio == 0 ? 16 / 9 : v.value.aspectRatio,
@@ -719,7 +746,12 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
                 child: SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: _controls(_c, track),
+                    // Touching the controls keeps them on screen (re-arms the
+                    // auto-hide) so they don't vanish mid-scrub.
+                    child: Listener(
+                      onPointerDown: (_) => _showChrome(),
+                      child: _controls(_c, track),
+                    ),
                   ),
                 ),
               ),
