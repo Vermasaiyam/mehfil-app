@@ -28,67 +28,12 @@ Future<void> showSearchResults(BuildContext context, String query) {
       ));
 }
 
-class _SearchResultsSheet extends StatefulWidget {
+class _SearchResultsSheet extends StatelessWidget {
   const _SearchResultsSheet({required this.query});
   final String query;
 
   @override
-  State<_SearchResultsSheet> createState() => _SearchResultsSheetState();
-}
-
-class _SearchResultsSheetState extends State<_SearchResultsSheet> {
-  List<Track>? _results;
-  List<IndexedSong> _library = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    _run();
-  }
-
-  Future<void> _run() async {
-    final c = context.read<PlayerController>();
-    // Your own songs first — a local, instant lookup — so history/library
-    // matches appear at once, the way Spotify shows your library above the
-    // catalogue. The global search fills in beneath.
-    final lib = await c.searchSongs(widget.query);
-    if (mounted) setState(() => _library = lib);
-    // Kick off BOTH at once. JioSaavn is a single fast JSON call and usually
-    // returns first, so results show quickly (the YouTube scrape was the slow
-    // part people reported). Fall back to YouTube only when JioSaavn has nothing
-    // — starting them together means that fallback adds no extra wait.
-    final saavnF = c.searchJioSaavn(widget.query);
-    final ytF = c.searchYouTube(widget.query);
-    final saavn = await saavnF;
-    if (!mounted) return;
-    if (saavn.isNotEmpty) {
-      setState(() => _results = saavn);
-      return;
-    }
-    final yt = await ytF;
-    if (mounted) setState(() => _results = yt);
-  }
-
-  void _play(Track t) {
-    final c = context.read<PlayerController>();
-    final nav = Navigator.of(context);
-    // Close the list at once and open the player; playback starts underneath.
-    nav.pop();
-    pushOnceNav(nav, PlayerScreen.route());
-    c.playSearchResult(t);
-  }
-
-  void _playIndexed(IndexedSong s) {
-    final c = context.read<PlayerController>();
-    final nav = Navigator.of(context);
-    nav.pop();
-    pushOnceNav(nav, PlayerScreen.route());
-    c.openIndexed(s);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final results = _results;
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
       decoration: const BoxDecoration(
@@ -111,7 +56,7 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
           Row(
             children: [
               Expanded(
-                child: Text('Results for “${widget.query}”',
+                child: Text('Results for “$query”',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
@@ -124,60 +69,151 @@ class _SearchResultsSheetState extends State<_SearchResultsSheet> {
             ],
           ),
           const SizedBox(height: 6),
-          // One scrollable region for everything below the header — artist chips,
-          // the library section and the catalogue results — so a short viewport
-          // (landscape / split-screen) scrolls rather than overflowing.
+          // One scrollable region for everything below the header — see the body.
           Flexible(
             child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Spotify-style: the artists present in the results as circular
-                  // chips, above the songs. Tapping one opens that artist's songs.
-                  if (results != null && results.isNotEmpty)
-                    _ArtistChips(results: results),
-                  // Your own songs (history / opened playlists) that match — shown
-                  // first, like Spotify surfaces your library above the catalogue.
-                  if (_library.isNotEmpty)
-                    _LibrarySection(
-                      songs: _library,
-                      onPlay: _playIndexed,
-                      dividerBelow: results != null && results.isNotEmpty,
-                    ),
-                  if (results == null)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 40),
-                      child: Center(
-                        child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Gold.c400)),
-                      ),
-                    )
-                  // Nothing found — but only when the library came up empty too.
-                  else if (results.isEmpty && _library.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 40),
-                      child: Center(
-                        child: Text('Nothing found. Try different words.',
-                            style: TextStyle(color: Cream.c600, fontSize: 13)),
-                      ),
-                    )
-                  else if (results.isNotEmpty)
-                    ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: results.length,
-                      itemBuilder: (_, i) =>
-                          _ResultRow(track: results[i], onTap: () => _play(results[i])),
-                    ),
-                ],
-              ),
+              // The sheet's rows pop the sheet before opening the player.
+              child: SearchResultsBody(
+                  query: query, onBeforePlay: () => Navigator.of(context).pop()),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The live search results — artist chips, your matching library songs, then
+/// the catalogue hits — with NO chrome and NO scroll view of its own, so it can
+/// sit inside the sheet (above) OR inline in the Search tab as you type. Re-runs
+/// itself whenever [query] changes; a stale in-flight search can't overwrite a
+/// newer one (see the request token). [onBeforePlay] lets the sheet dismiss
+/// itself before the player opens; inline callers pass null.
+class SearchResultsBody extends StatefulWidget {
+  const SearchResultsBody({super.key, required this.query, this.onBeforePlay});
+  final String query;
+  final VoidCallback? onBeforePlay;
+
+  @override
+  State<SearchResultsBody> createState() => _SearchResultsBodyState();
+}
+
+class _SearchResultsBodyState extends State<SearchResultsBody> {
+  List<Track>? _results;
+  List<IndexedSong> _library = const [];
+  int _token = 0; // guards against an older, slower search finishing last
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchResultsBody old) {
+    super.didUpdateWidget(old);
+    if (old.query != widget.query) _run(); // live: the box text changed
+  }
+
+  Future<void> _run() async {
+    final query = widget.query.trim();
+    final token = ++_token;
+    if (query.isEmpty) {
+      setState(() {
+        _results = const [];
+        _library = const [];
+      });
+      return;
+    }
+    // Reset to the loading state for the new query.
+    setState(() {
+      _results = null;
+      _library = const [];
+    });
+    final c = context.read<PlayerController>();
+    // Your own songs first — a local, instant lookup — so history/library
+    // matches appear at once, the way Spotify shows your library above the
+    // catalogue. The global search fills in beneath.
+    final lib = await c.searchSongs(query);
+    if (!mounted || token != _token) return; // superseded by a newer keystroke
+    setState(() => _library = lib);
+    // Kick off BOTH at once. JioSaavn is a single fast JSON call and usually
+    // returns first, so results show quickly (the YouTube scrape was the slow
+    // part people reported). Fall back to YouTube only when JioSaavn has nothing
+    // — starting them together means that fallback adds no extra wait.
+    final saavnF = c.searchJioSaavn(query);
+    final ytF = c.searchYouTube(query);
+    final saavn = await saavnF;
+    if (!mounted || token != _token) return;
+    if (saavn.isNotEmpty) {
+      setState(() => _results = saavn);
+      return;
+    }
+    final yt = await ytF;
+    if (mounted && token == _token) setState(() => _results = yt);
+  }
+
+  void _play(Track t) {
+    final c = context.read<PlayerController>();
+    final nav = Navigator.of(context);
+    widget.onBeforePlay?.call(); // the sheet dismisses itself; inline is a no-op
+    pushOnceNav(nav, PlayerScreen.route());
+    c.playSearchResult(t);
+  }
+
+  void _playIndexed(IndexedSong s) {
+    final c = context.read<PlayerController>();
+    final nav = Navigator.of(context);
+    widget.onBeforePlay?.call();
+    pushOnceNav(nav, PlayerScreen.route());
+    c.openIndexed(s);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _results;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Spotify-style: the artists present in the results as circular
+        // chips, above the songs. Tapping one opens that artist's songs.
+        if (results != null && results.isNotEmpty) _ArtistChips(results: results),
+        // Your own songs (history / opened playlists) that match — shown
+        // first, like Spotify surfaces your library above the catalogue.
+        if (_library.isNotEmpty)
+          _LibrarySection(
+            songs: _library,
+            onPlay: _playIndexed,
+            dividerBelow: results != null && results.isNotEmpty,
+          ),
+        if (results == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
+            ),
+          )
+        // Nothing found — but only when the library came up empty too.
+        else if (results.isEmpty && _library.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: Text('Nothing found. Try different words.',
+                  style: TextStyle(color: Cream.c600, fontSize: 13)),
+            ),
+          )
+        else if (results.isNotEmpty)
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: results.length,
+            itemBuilder: (_, i) =>
+                _ResultRow(track: results[i], onTap: () => _play(results[i])),
+          ),
+      ],
     );
   }
 }

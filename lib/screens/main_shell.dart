@@ -613,11 +613,28 @@ class _SearchTab extends StatefulWidget {
 class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  // The debounced query that drives the live results. Empty = show the browse
+  // page. Updated a short beat after typing stops so we don't fire a search on
+  // every keystroke (Spotify-style live search).
+  Timer? _debounce;
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  // As-you-type: debounce the box text into [_query] so results refresh on each
+  // change without a request per keystroke. A link is left to the Open-link card
+  // (see build) — we don't text-search a URL.
+  void _onChanged(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 280), () {
+      if (!mounted) return;
+      final q = _input.text.trim();
+      if (q != _query) setState(() => _query = q);
+    });
   }
 
   // The Search tab is kept alive in the shell's IndexedStack, so a half-typed
@@ -629,12 +646,15 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _debounce?.cancel();
       if (_input.text.isNotEmpty) _input.clear();
+      if (_query.isNotEmpty && mounted) setState(() => _query = '');
     }
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _input.dispose();
     _focus.dispose();
@@ -649,20 +669,24 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       return;
     }
     final c = context.read<PlayerController>();
-    FocusScope.of(context).unfocus();
-    // A plain search offers a list to pick from; a link opens straight away.
+    // A plain search already shows its results live below the box — so submit
+    // just flushes the query (no debounce wait) and drops the keyboard, rather
+    // than opening a second results sheet on top. A link opens straight away.
     if (!c.looksLikeLink(text)) {
-      // Cancel any in-flight open so the Play/Stop button doesn't stay stuck on
-      // "Stop" (a prior slow link-open) while we switch to a plain search.
-      c.cancelOpen();
-      c.clearError(); // drop any stale "nothing found" from a previous open
-      showSearchResults(context, text);
+      _debounce?.cancel();
+      c.cancelOpen(); // don't leave the button stuck on "Stop" from a prior open
+      c.clearError();
+      if (text != _query) setState(() => _query = text);
+      FocusScope.of(context).unfocus();
       return;
     }
+    FocusScope.of(context).unfocus();
     await c.open(text);
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
+      _debounce?.cancel();
       _input.clear();
+      setState(() => _query = ''); // link consumed — back to the browse page
       // A playlist link opens its detail screen (its 1st song is already playing
       // from open()); a single song or video opens the player as before.
       final list = c.currentList;
@@ -714,32 +738,82 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 18),
-                // "Browse all" — the colourful station grid Spotify fills its
-                // Search page with. Hides itself when no stations are set.
-                const BrowseAllGrid(),
-                const Divider(color: Colors.white10, height: 34),
-                Text('Your songs',
-                    style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
-                const SizedBox(height: 8),
-                const SongSearch(),
-                const PlaylistCarousel(),
-                const SongCarousel(title: 'Songs you love', liked: true),
-                const SizedBox(height: 22),
-                const RecentlyPlayedList(),
-                // Recommendations fill the search page too — personalized from
-                // taste, then what you've been playing.
-                const TasteShelf(),
-                const ArtistShelves(),
-              ],
-            ),
+            child: _query.isEmpty ? _browse() : _liveResults(),
           ),
         ),
       ],
       ),
+    );
+  }
+
+  // The Search page when the box is empty — browse stations + your library +
+  // recommendations, exactly as before.
+  Widget _browse() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 18),
+          // "Browse all" — the colourful station grid Spotify fills its
+          // Search page with. Hides itself when no stations are set.
+          const BrowseAllGrid(),
+          const Divider(color: Colors.white10, height: 34),
+          Text('Your songs',
+              style: TextStyle(color: Cream.c400, fontSize: 12, letterSpacing: 0.5)),
+          const SizedBox(height: 8),
+          const SongSearch(),
+          const PlaylistCarousel(),
+          const SongCarousel(title: 'Songs you love', liked: true),
+          const SizedBox(height: 22),
+          const RecentlyPlayedList(),
+          // Recommendations fill the search page too — personalized from
+          // taste, then what you've been playing.
+          const TasteShelf(),
+          const ArtistShelves(),
+        ],
+      );
+
+  // Live results as you type. A link isn't text-searched — it gets a single
+  // "Open link" card instead (auto-detected, opened on tap so an in-progress
+  // paste is never opened half-typed).
+  Widget _liveResults() {
+    final c = context.read<PlayerController>();
+    if (c.looksLikeLink(_query)) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _play,
+          child: GlassPanel(
+            radius: 14,
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(Icons.link_rounded, color: Gold.c400, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Open this link',
+                          style: TextStyle(
+                              color: Cream.c50, fontSize: 14, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(_query,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Cream.c600, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.arrow_forward_rounded, color: Cream.c400, size: 20),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: SearchResultsBody(query: _query),
     );
   }
 
@@ -759,6 +833,7 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
                   focusNode: _focus,
                   style: const TextStyle(color: Cream.c50),
                   textInputAction: TextInputAction.go,
+                  onChanged: _onChanged,
                   onSubmitted: (_) => _play(),
                   decoration: const InputDecoration(
                     hintText: 'What do you want to listen to?',
