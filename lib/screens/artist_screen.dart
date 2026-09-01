@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/track.dart';
+import '../nav.dart';
 import '../state/player_controller.dart';
+import 'queue_sheet.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/artist_row.dart' show ArtistAvatar;
@@ -72,6 +74,21 @@ class _ArtistScreenState extends State<ArtistScreen> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
                 color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+        actions: [
+          Consumer<PlayerController>(
+            builder: (_, c, __) => IconButton(
+              tooltip: 'Up next',
+              onPressed: () => openOnce('queue', () => showModalBottomSheet(
+                    context: context,
+                    backgroundColor: Colors.transparent,
+                    isScrollControlled: true,
+                    builder: (_) =>
+                        ChangeNotifierProvider.value(value: c, child: const QueueSheet()),
+                  )),
+              icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         top: false,

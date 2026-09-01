@@ -677,11 +677,31 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       bottom: false,
       child: CustomScrollView(
       slivers: [
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Text('Search',
-                style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+            padding: const EdgeInsets.fromLTRB(20, 16, 10, 8),
+            child: Row(
+              children: [
+                const Text('Search',
+                    style: TextStyle(color: Cream.c50, fontSize: 26, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+                const Spacer(),
+                // The queue, reachable from the Search top bar too.
+                Consumer<PlayerController>(
+                  builder: (_, c, __) => IconButton(
+                    tooltip: 'Up next',
+                    onPressed: () => openOnce('queue', () => showModalBottomSheet(
+                          context: context,
+                          backgroundColor: Colors.transparent,
+                          isScrollControlled: true,
+                          builder: (_) =>
+                              ChangeNotifierProvider.value(value: c, child: const QueueSheet()),
+                        )),
+                    icon: const Icon(Icons.queue_music_rounded, color: Gold.c400),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         SliverPersistentHeader(pinned: true, delegate: _PinnedBar(78, _searchBar())),
