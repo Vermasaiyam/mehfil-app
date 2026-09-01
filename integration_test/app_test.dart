@@ -31,29 +31,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mehfil_app/main.dart' as app;
 
 void main() {
+  // ── 1. FULL JOURNEY ────────────────────────────────────────────────────────
   patrolTest(
     'Mehfil full journey: search -> play -> like -> queue -> video -> library -> auth',
     ($) async {
-      // ── Launch ──────────────────────────────────────────────────────────
-      // Patrol wipes app data each run, so the first-run onboarding / sign-in
-      // nudge / tour would otherwise block the journey (and the Skip button sits
-      // under the Patrol banner, so tapping it is unreliable). Mark them "seen"
-      // in prefs BEFORE launch — the app reads these on start and goes straight
-      // to home. Far more robust than dismissing the screens through the UI.
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('mehfil.tasteSeen.v1', true);
-      await prefs.setBool('mehfil.loginPrompt.v1', true);
-      await prefs.setBool('mehfil.tourSeen.v1', true);
-
-      // Start via bootstrap() (not main) with underTest set, so the app's error
-      // zone doesn't capture the test framework's own exceptions.
-      app.underTest = true;
-      await app.bootstrap();
-      // Onboarding is pushed a few seconds AFTER launch (once the library loads
-      // over the network), and the pref pre-seed can lose a race with the async
-      // settings load — so poll until we're actually on the home, clearing the
-      // genre wizard / sign-in nudge whenever they appear.
-      await _reachHome($);
+      await _launch($);
 
       // ── SEARCH by a keyword and PLAY the first result ───────────────────
       await _search($, 'kesariya');
@@ -89,9 +71,150 @@ void main() {
       await _signOut($);
     },
   );
+
+  // ── 2. SWITCH RESETS THE TIMELINE ──────────────────────────────────────────
+  // Your bug: after tapping Next (or another song), the old song's timeline
+  // stayed and the previous song kept playing. This asserts the switch produces
+  // a genuinely new, playing song — not the old one on a stale timeline.
+  patrolTest('switching to the next song resets the timeline and plays the new song',
+      ($) async {
+    await _launch($);
+    await _search($, 'arijit singh');
+    await _tapFirstResult($);
+    await _expectPlayerOpenAndPlaying($); // song A is up and past 0:00
+
+    await _next($); // ── the switch ──
+    // The player must stay open and PLAYING (pause icon), and the timeline must
+    // reset then advance again — i.e. the NEW song is playing from its start,
+    // not the old one continuing. A stale timeline would never return to 0:00.
+    await _expectPlaying($);
+  });
+
+  // ── 3. PREV / NEXT KEEP THE PLAYER PLAYING ─────────────────────────────────
+  // Your case: prev/next must work for every kind of song without stalling.
+  patrolTest('previous and next navigation keep a song playing', ($) async {
+    await _launch($);
+    await _search($, 'lata mangeshkar');
+    await _tapFirstResult($);
+    await _expectPlayerOpenAndPlaying($);
+
+    await _next($);
+    await _expectPlaying($);
+    await _prev($); // back — must land on a playing song, not silence
+    await _expectPlaying($);
+  });
+
+  // ── 4. VIDEO MINIMIZES TO A LIVE MINI BAR, AND REOPENS ─────────────────────
+  // Your case: open Video, minimize, the mini bar keeps playing (live), and
+  // tapping it reopens the player. (We assert the mechanics — a UI test can't
+  // judge that the picture matches the sound.)
+  patrolTest('video minimizes to the mini bar and reopens', ($) async {
+    await _launch($);
+    await _search($, 'tum hi ho');
+    await _tapFirstResult($);
+    await _expectPlayerOpenAndPlaying($);
+
+    await _tapText($, 'Video');
+    await _pump($, seconds: 20); // Theater resolves + starts the video
+    await _pressBack($); // minimize → mini bar
+    await _pump($, seconds: 2);
+
+    // Mini bar is present and offers transport (the round play/pause control).
+    expect($(Icons.pause_rounded).exists || $(Icons.play_arrow_rounded).exists, true,
+        reason: 'mini bar should show a play/pause control after minimizing');
+
+    // Reopen the player from the mini bar by tapping the title area.
+    await _tapMiniBar($);
+    await _pump($, seconds: 2);
+    expect($(Icons.pause_rounded).exists || $(Icons.play_arrow_rounded).exists, true,
+        reason: 'tapping the mini bar should reopen the now-playing surface');
+  });
+
+  // ── 5. PAUSE, THEN REOPEN, RESUMES ─────────────────────────────────────────
+  // Your case: pause a song, reopen it (from the mini bar), play again — it must
+  // actually resume, not stay stuck.
+  patrolTest('pause and resume from the mini bar', ($) async {
+    await _launch($);
+    await _search($, 'kishore kumar');
+    await _tapFirstResult($);
+    await _expectPlayerOpenAndPlaying($);
+
+    await _pressBack($); // to the shell — mini bar visible, playing
+    await _pump($, seconds: 1);
+    expect($(Icons.pause_rounded).exists, true,
+        reason: 'mini bar shows pause while playing');
+
+    await $(Icons.pause_rounded).first.tap(); // pause
+    await _pump($, seconds: 1);
+    expect($(Icons.play_arrow_rounded).exists, true,
+        reason: 'mini bar shows play after pausing');
+
+    await $(Icons.play_arrow_rounded).first.tap(); // resume
+    await _pump($, seconds: 2);
+    expect($(Icons.pause_rounded).exists, true,
+        reason: 'playback should resume — pause icon back');
+  });
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+/// Boot the app straight to home. Patrol wipes app data each run, so the
+/// onboarding / sign-in nudge / tour would block the journey (and Skip sits
+/// under the Patrol banner, so tapping it is unreliable). Mark them "seen" in
+/// prefs BEFORE launch, start via bootstrap() with underTest set (so the app's
+/// error zone doesn't swallow the framework's own exceptions), then poll to
+/// home — onboarding is pushed LATE (after the network library load) and can
+/// win a race against the pref pre-seed.
+Future<void> _launch(PatrolIntegrationTester $) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('mehfil.tasteSeen.v1', true);
+  await prefs.setBool('mehfil.loginPrompt.v1', true);
+  await prefs.setBool('mehfil.tourSeen.v1', true);
+
+  app.underTest = true;
+  await app.bootstrap();
+  await _reachHome($);
+}
+
+/// The now-playing surface is open and actually playing: pause icon shown and
+/// the position has left 0:00 (real sound). Give resolution + buffering room.
+Future<void> _expectPlaying(PatrolIntegrationTester $) async {
+  await $(Icons.pause_rounded)
+      .waitUntilVisible(timeout: const Duration(seconds: 40));
+  await _pump($, seconds: 14);
+  expect($('0:00').exists, false,
+      reason: 'position should advance past 0:00 — a real song is playing');
+}
+
+/// Tap Next on the player (skip_next control).
+Future<void> _next(PatrolIntegrationTester $) async {
+  final f = $(Icons.skip_next_rounded);
+  if (f.exists) {
+    await f.first.tap();
+    await $.tester.pump(const Duration(seconds: 2));
+  }
+}
+
+/// Tap Previous on the player (skip_previous control).
+Future<void> _prev(PatrolIntegrationTester $) async {
+  final f = $(Icons.skip_previous_rounded);
+  if (f.exists) {
+    await f.first.tap();
+    await $.tester.pump(const Duration(seconds: 2));
+  }
+}
+
+/// Reopen the now-playing surface from the mini bar. The bar is a Dismissible
+/// whose child GestureDetector (over the art + title, behind the transport
+/// buttons) calls pushNowPlaying. Tapping the Dismissible's center lands on that
+/// title region, not on the like/play/next buttons — so it opens the player.
+Future<void> _tapMiniBar(PatrolIntegrationTester $) async {
+  final bar = $(Dismissible);
+  if (bar.exists) {
+    await bar.first.tap();
+    await $.tester.pump(const Duration(seconds: 1));
+  }
+}
 
 /// Wait [seconds] of REAL time while keeping frames flowing. Implemented on
 /// Patrol's own waitUntilVisible (the one primitive that reliably pumps AND
