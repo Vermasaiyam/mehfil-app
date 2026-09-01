@@ -21,6 +21,9 @@ class _LyricsSheetState extends State<LyricsSheet> {
   String? _forKey;
   final _scroll = ScrollController();
   int _activeLine = -1;
+  // Key on the currently-sung line so it can be scrolled to its exact centre
+  // (a fraction-of-scroll-extent estimate never lands on the right line).
+  final _activeKey = GlobalKey();
 
   @override
   void didChangeDependencies() {
@@ -36,7 +39,10 @@ class _LyricsSheetState extends State<LyricsSheet> {
     if (key == _forKey) return;
     _forKey = key;
     setState(() => _loading = true);
-    final l = await c.lyrics.forSong(track.title, track.artist);
+    // Pass the recording's length so LRCLIB returns the same-length entry — the
+    // timings only line up with the audio when the matched recording does.
+    final l = await c.lyrics
+        .forSong(track.title, track.artist, durationSec: track.seconds);
     if (mounted) {
       setState(() {
         _lyrics = l;
@@ -100,11 +106,14 @@ class _LyricsSheetState extends State<LyricsSheet> {
       );
     }
 
-    // Synced: highlight and follow.
+    // Synced: highlight and follow. Every line is built (a song is short enough)
+    // so the active line's key always resolves and can be centred exactly.
     return StreamBuilder<Duration>(
       stream: audioHandler.player.positionStream,
       builder: (context, snap) {
-        final pos = snap.data ?? Duration.zero;
+        // A small look-ahead so a line lights up as it is about to be sung, not
+        // a beat late — matches the website's +0.25s.
+        final pos = (snap.data ?? Duration.zero) + const Duration(milliseconds: 250);
         var active = -1;
         for (var i = 0; i < lyrics.lines.length; i++) {
           if (lyrics.lines[i].time <= pos) {
@@ -115,41 +124,49 @@ class _LyricsSheetState extends State<LyricsSheet> {
         }
         if (active != _activeLine && active >= 0) {
           _activeLine = active;
-          WidgetsBinding.instance.addPostFrameCallback((_) => _center(active, lyrics.lines.length));
+          WidgetsBinding.instance.addPostFrameCallback((_) => _center());
         }
-        return ListView.builder(
+        return SingleChildScrollView(
           controller: _scroll,
-          itemCount: lyrics.lines.length,
-          itemBuilder: (context, i) {
-            final line = lyrics.lines[i];
-            final on = i == active;
-            return GestureDetector(
-              onTap: () => context.read<PlayerController>().seek(line.time),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  line.text.isEmpty ? '♪' : line.text,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: on ? Cream.c50 : Cream.c600,
-                    fontSize: on ? 18 : 15,
-                    fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                    height: 1.4,
-                  ),
-                ),
-              ),
-            );
-          },
+          child: Column(
+            children: [
+              for (var i = 0; i < lyrics.lines.length; i++)
+                _line(context, lyrics.lines[i], on: i == active),
+            ],
+          ),
         );
       },
     );
   }
 
-  void _center(int index, int total) {
-    if (!_scroll.hasClients) return;
-    final target = (_scroll.position.maxScrollExtent) * (index / total);
-    _scroll.animateTo(target,
-        duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
+  Widget _line(BuildContext context, LyricLine line, {required bool on}) =>
+      GestureDetector(
+        key: on ? _activeKey : null,
+        onTap: () => context.read<PlayerController>().seek(line.time),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            line.text.isEmpty ? '♪' : line.text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: on ? Cream.c50 : Cream.c600,
+              fontSize: on ? 18 : 15,
+              fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+              height: 1.4,
+            ),
+          ),
+        ),
+      );
+
+  // Centre the active line exactly (alignment 0.5), without fighting a manual
+  // scroll mid-animation. Its key resolves because every line is built above.
+  void _center() {
+    final ctx = _activeKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(ctx,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOut);
   }
 
   @override
