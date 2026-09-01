@@ -41,6 +41,22 @@ class LikedSongsScreen extends StatelessWidget {
                 fontSize: 18,
                 fontFamily: 'Montserrat',
                 fontWeight: FontWeight.w700)),
+        actions: [
+          // Share Liked Songs as a playlist — one link carries every liked song
+          // so the recipient gets them all.
+          IconButton(
+            tooltip: 'Share liked songs',
+            icon: const Icon(Icons.ios_share_rounded, color: Cream.c50),
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final ok = await c.shareLikedSongs();
+              if (!ok) {
+                messenger.showSnackBar(const SnackBar(
+                    content: Text('Like a few songs first, then share them.')));
+              }
+            },
+          ),
+        ],
       ),
       body: const SafeArea(top: false, child: LikedSongsBody()),
       // Keep the now-playing mini bar visible here too — this full-screen route

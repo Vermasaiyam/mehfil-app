@@ -1842,6 +1842,30 @@ class PlayerController extends ChangeNotifier {
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
+  /// Share the listener's Liked Songs as a transferable playlist — one link that
+  /// carries every liked song, so opening it recreates them in the recipient's
+  /// library. Treats Liked like any own list; rides the same bundle transport as
+  /// "Share all". Returns false (no share) when there's nothing liked yet.
+  Future<bool> shareLikedSongs({String? imagePath}) async {
+    final liked = await songs.liked();
+    if (liked.isEmpty) return false;
+    final list = SavedList(
+      id: 'mehfil:liked-share',
+      title: 'Liked Songs',
+      tracks: liked.map((e) => e.toTrack()).toList(),
+      savedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    final bundle = encodePlaylistBundle([list]);
+    final code = await sync?.createShare(bundle);
+    final url = code != null
+        ? '${AppConfig.backendUrl}/?s=$code'
+        : '${AppConfig.backendUrl}/?bundle=$bundle';
+    await SharePlus.instance.share(ShareParams(
+        text: 'My Liked Songs on Mehfil — open this to get them all: $url',
+        files: imagePath != null ? [XFile(imagePath)] : null));
+    return true;
+  }
+
   /// Share a jam room's code (and its join link), with the card image when given.
   Future<void> shareJam(String code, {String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(
