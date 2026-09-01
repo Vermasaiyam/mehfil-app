@@ -706,13 +706,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         mlog('play', 'known video-only "${track.title}" → straight to video');
         return;
       }
-      // Background: video can't play behind a locked screen. Quietly step PAST
-      // this song to the next audio-playable one (prewarm has it ready) — WITHOUT
-      // re-grinding its audio and WITHOUT losing it: it keeps its place and plays
-      // as video the moment the app is in front again. _advance skips it via
-      // _playableNow. (In front, the branch above already opened Theater.)
+      // Background: no screen to show video on — but we can still play its SOUND
+      // by streaming the muxed (video+audio) file through the audio engine, which
+      // IS the media service and keeps going behind a locked screen. Only if that
+      // has no stream do we step PAST it (kept in place — it plays as video the
+      // moment the app is in front again; _advance skips it via _playableNow).
       if (!inForeground) {
-        mlog('play', 'video-only "${track.title}" in background → skip, keep for video');
+        if (await _playMuxedInBackground(track, token)) return;
+        mlog('play', 'video-only "${track.title}" in background, no muxed → skip, keep for video');
         unawaited(_advance());
         return;
       }
@@ -1216,12 +1217,52 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         mlog('play', 'no audio → switching to video "${track.title}"');
         return;
       }
-      mlog('play', 'no audio in background → skip, keep for video "${track.title}"');
-      unawaited(_advance());
+      // Background: play the muxed file's sound through the audio engine (the
+      // media service, so it survives a locked screen); only skip if there's no
+      // muxed stream. Kept in place either way — plays as video once in front.
+      mlog('play', 'no audio in background → try muxed audio, else skip "${track.title}"');
+      unawaited(() async {
+        if (await _playMuxedInBackground(track, token)) return;
+        unawaited(_advance());
+      }());
       return;
     }
     mlog('play', 'no audio and no video for "${track.title}" → skip');
     _skipUnplayable(track);
+  }
+
+  /// Play a video-only song's audio in the BACKGROUND by streaming its muxed
+  /// (video+audio) URL through the audio engine — just_audio plays the file's
+  /// audio track and, being the media service, keeps going behind a locked
+  /// screen where video_player cannot. Foreground still opens Theater (video);
+  /// this is only for when there's no screen to show it on. Returns false when
+  /// there's no muxed stream (caller then skips, keeping the song for video).
+  ///
+  /// ponytail: streams the muxed file, so it pulls the video bytes too for
+  /// audio we alone need — picks the LOWEST quality to keep that small; a
+  /// separate audio extraction would save bandwidth but this reuses the same
+  /// stream Theater already resolves.
+  Future<bool> _playMuxedInBackground(Track track, int token) async {
+    final vid = track.videoId;
+    if (vid == null) return false;
+    final variants = await _resolver.muxedVariants(vid);
+    if (token != _loadToken) return true; // superseded by a newer play — handled
+    if (variants.isEmpty) return false;
+    final url = variants.last.url; // lowest quality = least bandwidth
+    _loading = true; // protect from the event-stream skip while we set up
+    try {
+      await _player.setUrl(url, headers: _resolver.playbackHeaders).timeout(_setUrlTimeout);
+      if (token != _loadToken) return true;
+      await _player.play();
+      _loading = false;
+      mlog('play', 'video-only "${track.title}" → muxed audio in background');
+      mlog('SWITCH', 'BG-MUXED "${track.title}" playing audio from the muxed stream');
+      return true;
+    } catch (e) {
+      _loading = false;
+      mlog('play', 'muxed background audio failed "${track.title}": ${e.toString().split("\n").first}');
+      return false;
+    }
   }
 
   void _skipUnplayable(Track track) {

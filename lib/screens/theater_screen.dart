@@ -297,7 +297,18 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // Honour the remembered quality if this song has it, else the best on offer.
     final chosen = variants.firstWhere((x) => x.label == _quality,
         orElse: () => variants.first);
-    final v = VideoPlayerController.networkUrl(Uri.parse(chosen.url));
+    // ONLY for a video-only song: it's kept alive in the mini bar (see MiniVideo)
+    // when you leave Theater, and this keeps its AUDIO playing behind a locked
+    // screen / switched app instead of going silent — the media session (wired in
+    // MiniVideo.attach) still shows and controls it. A NORMAL song watched here
+    // must keep it OFF: on leaving, its audio engine resumes and the video is
+    // disposed, so background playback of the video would briefly double the
+    // sound. Gated on audioUnplayable so only the video-only case is affected.
+    final videoOnly = _c.current?.audioUnplayable ?? false;
+    final v = VideoPlayerController.networkUrl(
+      Uri.parse(chosen.url),
+      videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: videoOnly),
+    );
     try {
       await v.initialize();
       if (!mounted) {
