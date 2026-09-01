@@ -62,6 +62,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         _bufferStartMs = null;
         if (ms > 400) onBuffering?.call(Duration(milliseconds: ms)); // ignore blips
       }
+      // Offline buffering backstop. Arm on any buffering we intend to play; the
+      // timer only ACTS if we're still offline and stuck when it fires (a slow
+      // ONLINE buffer is normal and left alone). This catches a song that was
+      // streaming when the connection dropped — the long stall backstop was
+      // already cancelled once it started, so nothing else would.
+      if (state == ProcessingState.buffering && !videoMode && _player.playing) {
+        _offlineStallTimer ??= Timer(_offlineStallDeadline, _failOfflineStall);
+      } else {
+        _offlineStallTimer?.cancel();
+        _offlineStallTimer = null;
+      }
       if (state != ProcessingState.completed) return;
       if (videoMode) return; // Theater's video drives advancement, not audio.
       if (repeat == RepeatMode.one) {
@@ -257,6 +268,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   static const _stallDeadline = Duration(seconds: 22);
   Timer? _stallTimer;
 
+  /// A much shorter backstop for playing OFFLINE: a stream that buffers dry with
+  /// no connection (the network dropped mid-song, and there's no local copy)
+  /// never recovers, so there's no reason to wait out the long deadline. Switch
+  /// to the cached-songs backup within a few seconds.
+  static const _offlineStallDeadline = Duration(seconds: 6);
+  Timer? _offlineStallTimer;
+
   /// Arm the stall backstop for the track at [token]. Cancels any prior arming.
   /// On fire: if this is still the current track, we asked it to play, we're not
   /// in Theater, and the clock is still pinned at ~0 — the source loaded but
@@ -280,6 +298,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   void _cancelStall() {
     _stallTimer?.cancel();
     _stallTimer = null;
+    _offlineStallTimer?.cancel();
+    _offlineStallTimer = null;
+  }
+
+  /// The offline buffering backstop fired. If we're genuinely offline and still
+  /// stuck buffering a song we want to play, switch away FAST — mark it a miss
+  /// and skip to the next cached song, which cascades to the offline backup when
+  /// nothing in the queue is cached. A slow ONLINE buffer is left alone.
+  void _failOfflineStall() {
+    _offlineStallTimer = null;
+    if (isOnline() || videoMode || !_player.playing) return;
+    if (_player.processingState != ProcessingState.buffering) return;
+    final t = current;
+    if (t == null || t.missing) return;
+    mlog('play',
+        'OFFLINE STALL: "${t.title}" stuck buffering with no connection ${_offlineStallDeadline.inSeconds}s → next cached / offline backup');
+    onOfflineMiss?.call();
+    _skipUnplayable(t);
   }
 
   /// Whether the player can stream googlevideo URLs directly on this device:
