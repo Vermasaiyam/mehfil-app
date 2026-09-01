@@ -324,7 +324,16 @@ class PlayerController extends ChangeNotifier {
   /// YouTube matches for a plain search term, for the "pick which song" list.
   Future<List<Track>> searchYouTube(String query) async {
     if (!online || query.trim().isEmpty) return const [];
-    return _resolver.searchResults(query);
+    // De-duplicate by song name too, so the YouTube fallback doesn't fill the
+    // results/queue with the same title as several uploads (see songTitleKey).
+    final seen = <String>{};
+    final out = <Track>[];
+    for (final t in await _resolver.searchResults(query)) {
+      final key = songTitleKey(t.title);
+      if (key.isEmpty || !seen.add(key)) continue;
+      out.add(t);
+    }
+    return out;
   }
 
   /// Fast search over JioSaavn (one JSON call) — far quicker than the YouTube
@@ -980,7 +989,8 @@ class PlayerController extends ChangeNotifier {
       for (final l in lists) {
         if (i >= l.length) continue;
         final t = l[i];
-        if (seen.add('${t.title}|${t.artist}'.toLowerCase())) out.add(t);
+        final key = songTitleKey(t.title); // one per song name across seeds
+        if (key.isNotEmpty && seen.add(key)) out.add(t);
       }
     }
     return out.take(20).toList();

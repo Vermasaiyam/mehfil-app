@@ -118,8 +118,10 @@ Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) async 
     for (final list in lists) {
       if (i >= list.length) continue;
       final t = list[i];
-      final key = '${t.title}|${t.artist}'.toLowerCase();
-      if (seen.add(key)) out.add(t);
+      // By song name — so a title that appears under several artists/albums
+      // across the seed searches lands once, not a dozen times.
+      final key = songTitleKey(t.title);
+      if (key.isNotEmpty && seen.add(key)) out.add(t);
     }
   }
   return out.take(18).toList();

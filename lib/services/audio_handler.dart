@@ -961,11 +961,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// JioSaavn-first track. Empty on failure, so the caller falls back to YouTube.
   Future<List<Track>> jioSaavnSearch(String query) async {
     final hits = await _jiosaavn.search(query);
-    return [
-      for (final h in hits)
-        Track(title: h.title, artist: h.artist, artUrl: h.image, seconds: h.seconds)
-          ..saavnUrl = h.url,
-    ];
+    // De-duplicate by song name — JioSaavn returns the same title as many album
+    // and compilation versions, which otherwise fill the queue with the same
+    // song over and over (see songTitleKey). Keep the first (best-ranked) of each.
+    final seen = <String>{};
+    final out = <Track>[];
+    for (final h in hits) {
+      final key = songTitleKey(h.title);
+      if (key.isEmpty || !seen.add(key)) continue;
+      out.add(Track(title: h.title, artist: h.artist, artUrl: h.image, seconds: h.seconds)
+        ..saavnUrl = h.url);
+    }
+    return out;
   }
 
   Future<String?> jioSaavnAudioUrl(Track track) => _jiosaavn.audioUrl(

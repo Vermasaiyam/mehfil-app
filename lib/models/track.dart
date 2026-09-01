@@ -118,6 +118,18 @@ class Track {
       );
 }
 
+/// A normalized key for "the same song", used to de-duplicate search results so
+/// the same title doesn't fill a queue as a dozen album/compilation versions
+/// ("Tum Hi Ho", "Tum Hi Ho (From \"Aashiqui 2\")" and "Apna Bana Le" ×7 all
+/// collapse to one). Drops any parenthetical suffix ("(From …)", "(Unplugged)"),
+/// lowercases, and strips punctuation. Empty for a title with no letters/digits.
+String songTitleKey(String title) {
+  var s = title.toLowerCase();
+  s = s.replaceAll(RegExp(r'\([^)]*\)'), ' '); // "(From …)", "(Reprise)" …
+  s = s.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  return s;
+}
+
 /// The real singer/author hidden in a YouTube music title, or null when the
 /// title doesn't reveal one.
 ///
