@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -87,6 +89,8 @@ class _ArtistScreenState extends State<ArtistScreen> {
       _hasMore = out.isNotEmpty; // no first page → nothing more to page through
       _loading = false;
     });
+    // Remember this artist (with a real cover) so it joins the home artists row.
+    unawaited(c.recordArtistView(widget.name, art: _all.isNotEmpty ? _all.first.thumbnail : null));
   }
 
   /// Fetch the next page and append the songs not already shown. An empty (or

@@ -23,6 +23,7 @@ class ArtistRow extends StatefulWidget {
 class _ArtistRowState extends State<ArtistRow> {
   List<({String name, String? art})> _artists = const [];
   int _loadedVersion = -1;
+  int _artistsVersion = -1;
   String _tasteSig = '';
   // A real cover per artist (a song's art stands in for the artist), cached
   // across reloads so the seed artists aren't refetched every recVersion bump.
@@ -54,9 +55,12 @@ class _ArtistRowState extends State<ArtistRow> {
     // Rebuild the (async) list when the recommendation source moves (a new song
     // played) or the picked taste changes — never on every scroll tick.
     final version = context.select<PlayerController, int>((c) => c.recVersion);
+    // Also reload when a newly-searched artist is recorded, so the row updates.
+    final av = context.select<PlayerController, int>((c) => c.artistsVersion);
     final tasteSig = '${s.tasteArtists.join(",")}|${s.tasteGenres.join(",")}';
-    if (version != _loadedVersion || tasteSig != _tasteSig) {
+    if (version != _loadedVersion || av != _artistsVersion || tasteSig != _tasteSig) {
       _loadedVersion = version;
+      _artistsVersion = av;
       _tasteSig = tasteSig;
       _reload(s);
     }

@@ -23,6 +23,7 @@ import '../services/own_lists.dart';
 import '../services/lyrics_service.dart';
 import '../services/resolver.dart';
 import '../services/session_service.dart';
+import '../services/recent_artists.dart';
 import '../services/search_history.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
@@ -94,7 +95,21 @@ class PlayerController extends ChangeNotifier {
   final SessionService _session = SessionService();
   final SongIndexService songIndex = SongIndexService();
   final SearchHistoryService searchHistory = SearchHistoryService();
+  final RecentArtistsService recentArtists = RecentArtistsService();
   final SongsService songs;
+
+  /// Bumped when the recently-opened artists change, so the "Artists for you"
+  /// row reloads to include a just-searched artist.
+  int _artistsVersion = 0;
+  int get artistsVersion => _artistsVersion;
+
+  /// Remember an artist the listener opened (searched / tapped) so it joins the
+  /// home artists row. Called by the artist screen once it has a cover.
+  Future<void> recordArtistView(String name, {String? art}) async {
+    await recentArtists.add(name, art: art);
+    _artistsVersion++;
+    notifyListeners();
+  }
 
   /// Records each distinct song play for Insights (per-song counts, hours,
   /// sessions). Local-only; never synced. Null in tests that don't need it.
@@ -1239,6 +1254,9 @@ class PlayerController extends ChangeNotifier {
     // Candidates in priority order; dedupeArtists keeps the first of each name,
     // so a played artist (with a cover) beats a later art-less seed of the same.
     final cands = <({String name, String? art})>[
+      // Artists the listener just searched/opened come first, so a fresh search
+      // shows in the row right away (then their played artists, taste, genres).
+      for (final r in await recentArtists.all()) (name: r.name, art: r.art),
       for (final e in await songs.history())
         (name: e.artist ?? '', art: e.toTrack().thumbnail),
       for (final a in s.tasteArtists) (name: a, art: null),
