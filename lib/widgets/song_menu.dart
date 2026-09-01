@@ -153,7 +153,10 @@ class SongMenu extends StatelessWidget {
                           sheetCtx,
                           liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                           liked ? 'Remove from liked' : 'Add to liked', () {
-                        c.toggleLike(track);
+                        // likeResolving (not toggleLike): a search/artist track
+                        // has no videoId yet, and a like is keyed by it — so
+                        // resolve one first, else the like silently does nothing.
+                        c.likeResolving(track);
                         messenger.showSnackBar(SnackBar(
                             content: Text(liked ? 'Removed from liked' : 'Added to liked')));
                       }, tint: liked ? Gold.c400 : null),
