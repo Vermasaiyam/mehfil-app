@@ -367,6 +367,9 @@ class _HomeTabState extends State<_HomeTab> {
     FocusScope.of(context).unfocus();
     // A plain search offers a list to pick from; a link opens straight away.
     if (!c.looksLikeLink(text)) {
+      // Cancel any in-flight open so the Play/Stop button doesn't stay stuck on
+      // "Stop" (a prior slow link-open) while we switch to a plain search.
+      c.cancelOpen();
       c.clearError(); // drop any stale "nothing found" from a previous open
       showSearchResults(context, text);
       return;
@@ -649,6 +652,9 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
     FocusScope.of(context).unfocus();
     // A plain search offers a list to pick from; a link opens straight away.
     if (!c.looksLikeLink(text)) {
+      // Cancel any in-flight open so the Play/Stop button doesn't stay stuck on
+      // "Stop" (a prior slow link-open) while we switch to a plain search.
+      c.cancelOpen();
       c.clearError(); // drop any stale "nothing found" from a previous open
       showSearchResults(context, text);
       return;
