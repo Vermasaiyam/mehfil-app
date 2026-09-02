@@ -92,7 +92,11 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
     // your own editable copy the moment you add a song to it.
     final lists = c.savedLists.toList();
 
-    return SafeArea(
+    return Padding(
+      // Lift the sheet above the keyboard so the "New playlist" field stays
+      // visible while typing — without this it sits behind the keyboard.
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
       child: Container(
         decoration: const BoxDecoration(
           color: AppInk.c800,
@@ -193,6 +197,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
             ],
           ],
         ),
+      ),
       ),
     );
   }
