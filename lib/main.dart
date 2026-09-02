@@ -511,17 +511,17 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       if (ctx != null) unawaited(showJamSheet(ctx));
       return;
     }
-    // A Spotify artist link has no track list — resolve it to a name and open
-    // the artist screen instead of trying to import it.
-    final artistId = _controller.spotifyArtistId(url);
-    if (artistId != null) {
-      final name = await _controller.spotifyArtistName(artistId);
+    // An artist link (any platform) has no track list — resolve it to a name and
+    // open the artist screen instead of trying to import it.
+    final artist = _controller.artistLink(url);
+    if (artist != null) {
+      final name = await _controller.resolveArtistName(artist);
       final nav = navigatorKey.currentState;
       if (name != null && nav != null) {
         pushOnceNav(nav, ArtistScreen.route(name));
       } else {
         scaffoldMessengerKey.currentState?.showSnackBar(
-            const SnackBar(content: Text('Could not open that Spotify artist.')));
+            const SnackBar(content: Text('Could not open that artist.')));
       }
       return;
     }

@@ -331,7 +331,8 @@ class PlayerController extends ChangeNotifier {
     // Unwrap a Mehfil share link first, so one of our own links is opened
     // rather than searched for as if it were a song title.
     final t = _unwrapSelfLink(input.trim()) ?? input.trim();
-    return _isImportLink(t) ||
+    return artistLink(t) != null ||
+        _isImportLink(t) ||
         _mixParams(t) != null ||
         _playlistId(t) != null ||
         _openableListId(t) != null ||
@@ -339,8 +340,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// The Spotify artist id in a `.../artist/<id>` URL or a `spotify:artist:<id>`
-  /// URI, else null. An artist link has no track list to import — it resolves to
-  /// a name and opens the artist screen (see [spotifyArtistName]).
+  /// URI, else null.
   String? spotifyArtistId(String text) {
     final t = text.trim();
     final m = RegExp(r'open\.spotify\.com/(?:intl-[a-z-]+/)?artist/([A-Za-z0-9]{22})')
@@ -349,9 +349,69 @@ class PlayerController extends ChangeNotifier {
     return m?.group(1);
   }
 
-  /// Resolve a Spotify artist id to its display name (via the backend oEmbed
-  /// route). Null on any failure.
-  Future<String?> spotifyArtistName(String id) => _api.spotifyArtistName(id);
+  /// An artist link across every platform, reduced to what opens the (name-
+  /// driven, JioSaavn-powered) artist screen. Apple/JioSaavn/Gaana carry the
+  /// name in the URL slug (no network); Spotify/Deezer use opaque ids that come
+  /// back as a resolve target the caller turns into a name. Null if not an
+  /// artist link. Mirrors the web parseArtistLink.
+  ({String? name, String? resolve, String? id})? artistLink(String text) {
+    final t = text.trim();
+    final sid = spotifyArtistId(t);
+    if (sid != null) return (name: null, resolve: 'spotify', id: sid);
+    Uri uri;
+    try {
+      uri = Uri.parse(t.startsWith('http') ? t : 'https://$t');
+    } catch (_) {
+      return null;
+    }
+    final host = uri.host.replaceFirst(RegExp(r'^www\.'), '');
+    final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final at = segs.indexOf('artist');
+    if (at < 0) return null;
+    final slug = at + 1 < segs.length ? segs[at + 1] : '';
+    final slugHost = RegExp(r'^(music|embed\.music|beta\.music|geo\.music)\.apple\.com$')
+                .hasMatch(host) ||
+            host == 'itunes.apple.com' ||
+            RegExp(r'^(m\.)?jiosaavn\.com$').hasMatch(host) ||
+            RegExp(r'^(m\.)?gaana\.com$').hasMatch(host);
+    if (slugHost) {
+      final name = _slugToName(slug);
+      return name != null ? (name: name, resolve: null, id: null) : null;
+    }
+    if (RegExp(r'^deezer\.com$').hasMatch(host)) {
+      return RegExp(r'^\d{1,18}$').hasMatch(slug)
+          ? (name: null, resolve: 'deezer', id: slug)
+          : null;
+    }
+    return null;
+  }
+
+  /// A URL name-slug (`arijit-singh`) → a display name (`Arijit Singh`). The
+  /// JioSaavn search that backs the screen is case-insensitive, so this only has
+  /// to read as a heading. Null for anything that isn't a plausible name slug.
+  String? _slugToName(String slug) {
+    final s = slug.replaceAll(RegExp(r'[_+]'), '-').trim();
+    if (!RegExp(r'^[\p{L}0-9][\p{L}0-9-]{0,80}$', unicode: true).hasMatch(s) ||
+        RegExp(r'^\d+$').hasMatch(s)) {
+      return null;
+    }
+    return s
+        .split('-')
+        .where((w) => w.isNotEmpty)
+        .map((w) => w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+  }
+
+  /// Resolve a parsed artist link to a display name — the slug name directly, or
+  /// a Spotify/Deezer id looked up via the backend. Null on any failure.
+  Future<String?> resolveArtistName(({String? name, String? resolve, String? id}) link) async {
+    if (link.name != null) return link.name;
+    final id = link.id;
+    if (id == null) return null;
+    if (link.resolve == 'spotify') return _api.spotifyArtistName(id);
+    if (link.resolve == 'deezer') return _api.deezerArtistName(id);
+    return null;
+  }
 
   /// YouTube matches for a plain search term, for the "pick which song" list.
   Future<List<Track>> searchYouTube(String query) async {

@@ -133,6 +133,23 @@ class ApiClient {
     }
   }
 
+  /// The display name for a Deezer artist id, from the website's route (Deezer's
+  /// keyless api.deezer.com under the hood). Null on any failure.
+  Future<String?> deezerArtistName(String id) async {
+    try {
+      final res = await http
+          .get(Uri.parse('${AppConfig.backendUrl}/api/deezer/artist?id=$id'),
+              headers: _appHeader)
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(_plaintext(res.body));
+      final name = (data is Map ? data['name'] : null);
+      return (name is String && name.trim().isNotEmpty) ? name.trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The contents of a YouTube Mix (`list=RD…`). A mix has no playlist page — it
   /// only exists beside a playing video — so the backend reads it and hands back
   /// a fixed queue. Needs the mix id and the seed video it is built around.

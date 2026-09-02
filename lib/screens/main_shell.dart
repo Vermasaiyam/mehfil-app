@@ -665,11 +665,11 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       return;
     }
     FocusScope.of(context).unfocus();
-    // A Spotify artist link has no track list — resolve it to a name and open
-    // the artist screen instead of trying to import it.
-    final artistId = c.spotifyArtistId(text);
-    if (artistId != null) {
-      final name = await c.spotifyArtistName(artistId);
+    // An artist link (any platform) has no track list — resolve it to a name and
+    // open the artist screen instead of trying to import it.
+    final artist = c.artistLink(text);
+    if (artist != null) {
+      final name = await c.resolveArtistName(artist);
       if (!mounted) return;
       if (name != null) {
         _input.clear();
@@ -677,7 +677,7 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
         pushOnce(context, ArtistScreen.route(name));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not open that Spotify artist.')));
+            const SnackBar(content: Text('Could not open that artist.')));
       }
       return;
     }
