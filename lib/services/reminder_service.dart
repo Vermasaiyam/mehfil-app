@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-/// A local "come back" reminder.
+/// Local notifications: the "come back" reminder AND the "download saved" nudge.
 ///
 /// If the app is opened once and then goes unused for a day, a single
 /// notification nudges the listener back. It is scheduled ON THE DEVICE — no
@@ -14,8 +17,21 @@ import 'package:timezone/timezone.dart' as tz;
 /// The notification is interactive: an "Open Mehfil" action and a "Play On
 /// Repeat" action that starts the most-played mix straight away. Fails open —
 /// a device that blocks notifications simply gets no nudge.
+///
+/// A singleton, because flutter_local_notifications has ONE tap callback per
+/// process: the download flow reaches the same instance ([notifyDownloadSaved])
+/// so a download-saved notification and a reminder share one initialize().
 class ReminderService {
+  factory ReminderService() => _instance;
+  ReminderService._();
+  static final ReminderService _instance = ReminderService._();
+
   static const _channelId = 'ai.mehfil.reminders';
+  // A saved-download notification: tapping it opens the file in the phone's
+  // music player (audio) or Gallery (video). Its own channel so a listener can
+  // silence reminders without losing "your song is ready".
+  static const _downloadChannelId = 'ai.mehfil.downloads';
+  static const _downloadNotifBase = 4300;
   static const _notifId = 4201;
   static const _afterHours = 24;
   // A second, softer "we miss you" nudge for a longer absence — fires only if
@@ -57,6 +73,37 @@ class ReminderService {
   /// normally.
   String? pendingAction;
 
+  /// A saved file a download-notification tap wants opened — set only when a tap
+  /// COLD-LAUNCHED the app (a tap while running opens it immediately in [_onTap]).
+  /// Read once by main via [openPendingDownload] after startup.
+  String? pendingOpenPath;
+
+  /// A notification payload that is a saved-file path (a download nudge), not a
+  /// reminder action ('open'/'play') or empty.
+  bool _isFilePayload(String? p) =>
+      p != null && p.isNotEmpty && p != 'open' && p != 'play';
+
+  /// Handle a notification tap. A saved-download tap opens the file straight away
+  /// (the app is running to receive this); a reminder tap sets [pendingAction].
+  void _onTap(NotificationResponse r) {
+    if (_isFilePayload(r.payload)) {
+      unawaited(_openFile(r.payload!));
+    } else {
+      pendingAction = r.actionId ?? 'open';
+    }
+  }
+
+  Future<void> _openFile(String path) async {
+    try {
+      await OpenFilex.open(path, type: _mimeForPath(path));
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: open saved file failed: $e');
+    }
+  }
+
+  String _mimeForPath(String path) =>
+      path.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'audio/mp4';
+
   Future<void> init() async {
     if (_ready) return;
     try {
@@ -69,13 +116,18 @@ class ReminderService {
       );
       await _plugin.initialize(
         const InitializationSettings(android: android, iOS: ios),
-        onDidReceiveNotificationResponse: (r) => pendingAction = r.actionId ?? 'open',
+        onDidReceiveNotificationResponse: _onTap,
       );
-      // Was the app cold-launched by tapping the reminder (or one of its
-      // actions)? Capture that so main can act on it.
+      // Was the app cold-launched by tapping a notification? Capture it so main
+      // can act on it once the app is up.
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
-        pendingAction = launch!.notificationResponse?.actionId ?? 'open';
+        final resp = launch!.notificationResponse;
+        if (_isFilePayload(resp?.payload)) {
+          pendingOpenPath = resp!.payload; // a saved-download tap — main opens it
+        } else {
+          pendingAction = resp?.actionId ?? 'open';
+        }
       }
       // Android 13+ needs runtime permission; a no-op below that.
       await _plugin
@@ -214,5 +266,49 @@ class ReminderService {
     final a = pendingAction;
     pendingAction = null;
     return a;
+  }
+
+  /// Post a "saved" notification for a downloaded file. Tapping it opens the
+  /// file in the phone's music player (audio) or Gallery (video) — [path] is the
+  /// on-disk file just written, [video] chooses the wording and MIME. [index]
+  /// gives each file in a multi-song export its own notification id so they don't
+  /// overwrite one another. Best-effort: a blocked-notifications device silently
+  /// gets none (the file is still saved).
+  Future<void> notifyDownloadSaved(
+      {required String path, required bool video, String? title, int index = 0}) async {
+    if (!_ready) await init();
+    if (!_ready) return;
+    try {
+      final what = title == null || title.isEmpty
+          ? (video ? 'Your video' : 'Your song')
+          : title;
+      await _plugin.show(
+        _downloadNotifBase + index,
+        video ? 'Video saved' : 'Song saved',
+        '$what — tap to open',
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _downloadChannelId,
+            'Downloads',
+            channelDescription: 'Songs and videos saved to your device',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            icon: 'ic_stat_mehfil',
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+        payload: path,
+      );
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: download notification failed: $e');
+    }
+  }
+
+  /// If a download-notification tap COLD-LAUNCHED the app, open that file now
+  /// (once the app is up). No-op otherwise. See [pendingOpenPath].
+  Future<void> openPendingDownload() async {
+    final p = pendingOpenPath;
+    pendingOpenPath = null;
+    if (p != null) await _openFile(p);
   }
 }

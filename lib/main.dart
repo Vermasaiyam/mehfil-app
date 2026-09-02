@@ -436,6 +436,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         if (reminderService.consumePendingAction() == 'play') {
           unawaited(_controller.playRecommended());
         }
+        // If a "download saved" notification cold-launched the app, open that
+        // file now (a tap while running opens it straight away in ReminderService).
+        unawaited(reminderService.openPendingDownload());
       }));
     }
     WidgetsBinding.instance.addObserver(this);

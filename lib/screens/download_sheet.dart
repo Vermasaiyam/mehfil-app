@@ -105,7 +105,8 @@ Future<String?> _saveToDownloads(DownloadManager mgr) async {
 
   final store = MediaStore();
   var saved = 0;
-  for (final p in paths) {
+  for (var i = 0; i < paths.length; i++) {
+    final p = paths[i];
     try {
       // Route each file to the collection matching its type, so the OS indexes
       // it where apps look: a video (.mp4) into Movies/ (the Gallery's video
@@ -118,11 +119,25 @@ Future<String?> _saveToDownloads(DownloadManager mgr) async {
         dirType: isVideo ? DirType.video : DirType.audio,
         dirName: isVideo ? DirName.movies : DirName.music,
       );
-      if (info != null) saved++;
+      if (info != null) {
+        saved++;
+        // A notification per saved file — tapping it opens the song in the music
+        // player / the video in the Gallery. It opens the staged file (a real
+        // path open_filex can hand off), which is the same media now in MediaStore.
+        await reminderService.notifyDownloadSaved(
+            path: p, video: isVideo, title: _titleFromPath(p), index: i);
+      }
     } catch (_) {/* one file failed to save — keep going */}
   }
   if (saved == 0) return 'Could not save to your device.';
   return saved == 1 ? 'Saved to your device.' : '$saved files saved to your device.';
+}
+
+/// A readable title from a staged file path — its basename without the extension.
+String _titleFromPath(String path) {
+  final base = path.split('/').last;
+  final dot = base.lastIndexOf('.');
+  return dot > 0 ? base.substring(0, dot) : base;
 }
 
 String _resultMessage(DownloadManager mgr) {
