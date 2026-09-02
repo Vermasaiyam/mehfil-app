@@ -14,6 +14,20 @@ import 'debug_log.dart';
 import 'jiosaavn.dart';
 import 'resolver.dart';
 
+/// Every distinctive word of [artist] (>2 chars) appears in [title] — strong
+/// evidence the channel that uploaded the video really is the performer (an
+/// indie single like "Long Time No See - Taimour Baig"), as opposed to a label
+/// channel ("T-Series") whose name never shows up in a song title. `every`, not
+/// `any`, so a label's one stray common word can't qualify it. Top-level so the
+/// match logic can be unit-tested. See MehfilAudioHandler._artistForMatch.
+bool titleNamesArtist(String title, String artist) {
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+  final titleWords = norm(title).split(RegExp(r'\s+')).toSet();
+  final artistWords =
+      norm(artist).split(RegExp(r'\s+')).where((w) => w.length > 2).toSet();
+  return artistWords.isNotEmpty && artistWords.every(titleWords.contains);
+}
+
 /// off → play to the end and stop · all → loop the list · one → repeat the song.
 /// Matches the website's cycle (off → all → one).
 enum RepeatMode { off, all, one }
@@ -888,12 +902,27 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// played; only when a browsed list is never opened. Best-effort and silent:
   /// offline, already-cached, or any failure just leaves the play path to resolve
   /// as it always did.
-  /// A track we opened by its exact video id, with a real (non-channel) artist,
-  /// should only accept a JioSaavn match that agrees on that artist — otherwise
-  /// it's a wrong same-title recording and the exact video is the truth. The
-  /// video is our fallback, so refusing costs nothing but a slower-but-right start.
-  bool _requireArtist(Track t) =>
-      t.videoId != null && !t.artistIsUploader && (t.artist ?? '').isNotEmpty;
+  /// The artist to VERIFY a JioSaavn match against, or null when there's none we
+  /// trust. A title-parsed artist is trusted outright. An uploader-derived one
+  /// is trusted ONLY when the video title also names them — an indie single like
+  /// "Long Time No See - Taimour Baig" (where the uploader IS the artist) — but
+  /// NOT a label channel ("T-Series"), whose name never appears in a song title.
+  /// This is what lets us reject a wrong same-title JioSaavn recording and fall
+  /// back to the exact video's own audio, WITHOUT pushing every label-uploaded
+  /// Bollywood song off JioSaavn (which would defeat the JioSaavn-first design).
+  String? _artistForMatch(Track t) {
+    final a = (t.artist ?? '').trim();
+    if (a.isEmpty) return null;
+    if (!t.artistIsUploader) return a;
+    return titleNamesArtist(t.title, a) ? a : null;
+  }
+
+  /// A track we opened by its exact video id, with an artist we trust
+  /// ([_artistForMatch]), should only accept a JioSaavn match that agrees on
+  /// that artist — otherwise it's a wrong same-title recording and the exact
+  /// video is the truth. The video is our fallback, so refusing costs nothing
+  /// but a slower-but-right start.
+  bool _requireArtist(Track t) => t.videoId != null && _artistForMatch(t) != null;
 
   Future<void> prewarm(Track track) async {
     try {
@@ -909,7 +938,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // warm memoises the wrong URL and the play path reuses it.
       final js = await _jiosaavn.audioUrl(
         track.title,
-        artist: track.artistIsUploader ? null : track.artist,
+        artist: _artistForMatch(track),
         seconds: track.seconds,
         requireArtist: _requireArtist(track),
         // We hold the exact video whenever there's a videoId, so refuse a
@@ -1037,7 +1066,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // wrong song is worse than a slower-but-right one. See jiosaavn length gate.
       final url = await _jiosaavn.audioUrl(
         track.title,
-        artist: track.artistIsUploader ? null : track.artist,
+        artist: _artistForMatch(track),
         seconds: track.seconds,
         requireArtist: _requireArtist(track),
         // We hold the exact video whenever there's a videoId, so refuse a
