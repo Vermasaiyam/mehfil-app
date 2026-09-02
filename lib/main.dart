@@ -15,6 +15,7 @@ import 'screens/force_update_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
 import 'models/track.dart';
+import 'screens/artist_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/theater_screen.dart';
 import 'services/audio_handler.dart';
@@ -508,6 +509,20 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       _jam.invite = jam;
       final ctx = navigatorKey.currentContext;
       if (ctx != null) unawaited(showJamSheet(ctx));
+      return;
+    }
+    // A Spotify artist link has no track list — resolve it to a name and open
+    // the artist screen instead of trying to import it.
+    final artistId = _controller.spotifyArtistId(url);
+    if (artistId != null) {
+      final name = await _controller.spotifyArtistName(artistId);
+      final nav = navigatorKey.currentState;
+      if (name != null && nav != null) {
+        pushOnceNav(nav, ArtistScreen.route(name));
+      } else {
+        scaffoldMessengerKey.currentState?.showSnackBar(
+            const SnackBar(content: Text('Could not open that Spotify artist.')));
+      }
       return;
     }
     // voicePlay, not open: an assistant's App Action arrives here as the words

@@ -338,6 +338,21 @@ class PlayerController extends ChangeNotifier {
         _videoId(t) != null;
   }
 
+  /// The Spotify artist id in a `.../artist/<id>` URL or a `spotify:artist:<id>`
+  /// URI, else null. An artist link has no track list to import — it resolves to
+  /// a name and opens the artist screen (see [spotifyArtistName]).
+  String? spotifyArtistId(String text) {
+    final t = text.trim();
+    final m = RegExp(r'open\.spotify\.com/(?:intl-[a-z-]+/)?artist/([A-Za-z0-9]{22})')
+            .firstMatch(t) ??
+        RegExp(r'^spotify:artist:([A-Za-z0-9]{22})$').firstMatch(t);
+    return m?.group(1);
+  }
+
+  /// Resolve a Spotify artist id to its display name (via the backend oEmbed
+  /// route). Null on any failure.
+  Future<String?> spotifyArtistName(String id) => _api.spotifyArtistName(id);
+
   /// YouTube matches for a plain search term, for the "pick which song" list.
   Future<List<Track>> searchYouTube(String query) async {
     if (!online || query.trim().isEmpty) return const [];

@@ -28,6 +28,7 @@ import '../widgets/offline_dialog.dart';
 import '../widgets/profile_avatar.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
+import 'artist_screen.dart';
 import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
 import 'search_results_sheet.dart';
@@ -664,6 +665,22 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       return;
     }
     FocusScope.of(context).unfocus();
+    // A Spotify artist link has no track list — resolve it to a name and open
+    // the artist screen instead of trying to import it.
+    final artistId = c.spotifyArtistId(text);
+    if (artistId != null) {
+      final name = await c.spotifyArtistName(artistId);
+      if (!mounted) return;
+      if (name != null) {
+        _input.clear();
+        setState(() => _query = '');
+        pushOnce(context, ArtistScreen.route(name));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open that Spotify artist.')));
+      }
+      return;
+    }
     await c.open(text);
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
