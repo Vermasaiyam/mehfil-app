@@ -511,9 +511,22 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       if (ctx != null) unawaited(showJamSheet(ctx));
       return;
     }
+    // A spotify.link mobile short link hides the real entity behind a redirect —
+    // expand it, then treat the canonical URL like any other link below.
+    var link = url;
+    final short = _controller.spotifyShortLink(url);
+    if (short != null) {
+      final resolved = await _controller.expandSpotifyShortLink(short);
+      if (resolved == null) {
+        scaffoldMessengerKey.currentState?.showSnackBar(
+            const SnackBar(content: Text('Could not open that Spotify link.')));
+        return;
+      }
+      link = resolved;
+    }
     // An artist link (any platform) has no track list — resolve it to a name and
     // open the artist screen instead of trying to import it.
-    final artist = _controller.artistLink(url);
+    final artist = _controller.artistLink(link);
     if (artist != null) {
       final name = await _controller.resolveArtistName(artist);
       final nav = navigatorKey.currentState;
@@ -529,7 +542,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // that were spoken (DeepLinkService unwraps ?q=), and "my road trip
     // playlist" should open the saved list rather than search for those words.
     // A real link goes straight through to open() inside voicePlay.
-    await _controller.voicePlay(url);
+    await _controller.voicePlay(link);
     if (!mounted) return;
     if (_controller.tracks.isNotEmpty && _controller.error == null) {
       final nav = navigatorKey.currentState;

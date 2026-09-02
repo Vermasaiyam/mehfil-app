@@ -665,9 +665,23 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       return;
     }
     FocusScope.of(context).unfocus();
+    // A spotify.link mobile short link hides the real entity behind a redirect —
+    // expand it, then treat the canonical URL like any other link below.
+    var link = text;
+    final short = c.spotifyShortLink(text);
+    if (short != null) {
+      final resolved = await c.expandSpotifyShortLink(short);
+      if (!mounted) return;
+      if (resolved == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not open that Spotify link.')));
+        return;
+      }
+      link = resolved;
+    }
     // An artist link (any platform) has no track list — resolve it to a name and
     // open the artist screen instead of trying to import it.
-    final artist = c.artistLink(text);
+    final artist = c.artistLink(link);
     if (artist != null) {
       final name = await c.resolveArtistName(artist);
       if (!mounted) return;
@@ -681,7 +695,7 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
       }
       return;
     }
-    await c.open(text);
+    await c.open(link);
     if (!mounted) return;
     if (c.tracks.isNotEmpty && c.error == null) {
       _debounce?.cancel();

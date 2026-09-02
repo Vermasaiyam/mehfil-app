@@ -133,6 +133,25 @@ class ApiClient {
     }
   }
 
+  /// Expand a `spotify.link/xxxxx` mobile short link to its canonical
+  /// open.spotify.com URL (via the website's resolve route). Null on any failure.
+  Future<String?> spotifyResolve(String shortUrl) async {
+    try {
+      final res = await http
+          .get(
+              Uri.parse(
+                  '${AppConfig.backendUrl}/api/spotify/resolve?u=${Uri.encodeQueryComponent(shortUrl)}'),
+              headers: _appHeader)
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(_plaintext(res.body));
+      final url = (data is Map ? data['url'] : null);
+      return (url is String && url.startsWith('https://open.spotify.com/')) ? url : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The display name for a Deezer artist id, from the website's route (Deezer's
   /// keyless api.deezer.com under the hood). Null on any failure.
   Future<String?> deezerArtistName(String id) async {

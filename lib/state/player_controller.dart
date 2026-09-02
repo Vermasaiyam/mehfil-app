@@ -331,13 +331,26 @@ class PlayerController extends ChangeNotifier {
     // Unwrap a Mehfil share link first, so one of our own links is opened
     // rather than searched for as if it were a song title.
     final t = _unwrapSelfLink(input.trim()) ?? input.trim();
-    return artistLink(t) != null ||
+    return spotifyShortLink(t) != null ||
+        artistLink(t) != null ||
         _isImportLink(t) ||
         _mixParams(t) != null ||
         _playlistId(t) != null ||
         _openableListId(t) != null ||
         _videoId(t) != null;
   }
+
+  /// A `spotify.link/xxxxx` mobile short link (the default the Spotify phone app
+  /// shares), else null. It hides the real entity behind a redirect, so the
+  /// caller expands it (see [expandSpotifyShortLink]) and opens the result.
+  String? spotifyShortLink(String text) {
+    final m = RegExp(r'^https://spotify\.link/[A-Za-z0-9]+$').firstMatch(text.trim());
+    return m?.group(0);
+  }
+
+  /// Expand a spotify.link short link to its canonical open.spotify.com URL (via
+  /// the backend). Null on failure.
+  Future<String?> expandSpotifyShortLink(String shortUrl) => _api.spotifyResolve(shortUrl);
 
   /// The Spotify artist id in a `.../artist/<id>` URL or a `spotify:artist:<id>`
   /// URI, else null.
