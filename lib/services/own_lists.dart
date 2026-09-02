@@ -34,12 +34,15 @@ bool sameSong(Track a, Track b) {
   if (a.videoId != null && b.videoId != null) return a.videoId == b.videoId;
   final title = _bare(a.title);
   if (title.isEmpty || title != _bare(b.title)) return false;
-  // One side knowing the artist and the other not is common — history rows
-  // carry none — and refusing to match there would add the song again on every
-  // single attempt.
   final aa = _bare(a.artist);
   final ba = _bare(b.artist);
-  return aa.isEmpty || ba.isEmpty || aa == ba;
+  // Both artists known → they must AGREE. If ONE side knows the artist and the
+  // other doesn't, they are NOT the same song — otherwise "Long Time No See" by
+  // a new artist merges with a same-titled song by another artist already saved
+  // (adding one is refused as a duplicate, removing one removes the wrong one).
+  // Only when NEITHER side knows the artist does a shared title stand in.
+  if (aa.isEmpty && ba.isEmpty) return true;
+  return aa.isNotEmpty && ba.isNotEmpty && aa == ba;
 }
 
 /// What happened when a song was offered to a list.

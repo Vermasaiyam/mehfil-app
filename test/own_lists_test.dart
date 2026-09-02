@@ -30,10 +30,13 @@ void main() {
         isFalse);
   });
 
-  test('one side knowing the artist and the other not still matches', () {
-    // History rows carry no artist. Refusing to match there would add the song
-    // again every single time it was played.
-    expect(sameSong(t(title: 'Kesariya', artist: 'Arijit Singh'), t(title: 'Kesariya')), isTrue);
+  test('one side knowing the artist and the other not is NOT a match', () {
+    // A same-titled song by a different artist often arrives with no artist (a
+    // history row). Matching it against a known-artist track would merge the
+    // two — adding one is refused as a duplicate, removing one removes the
+    // wrong one. Only when NEITHER side knows the artist does the title stand in.
+    expect(sameSong(t(title: 'Kesariya', artist: 'Arijit Singh'), t(title: 'Kesariya')), isFalse);
+    expect(sameSong(t(title: 'Kesariya'), t(title: 'Kesariya')), isTrue);
   });
 
   test('the same song from a queue and from an import is one song', () {
