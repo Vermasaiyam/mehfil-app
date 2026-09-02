@@ -107,16 +107,22 @@ Future<String?> _saveToDownloads(DownloadManager mgr) async {
   var saved = 0;
   for (final p in paths) {
     try {
+      // Route each file to the collection matching its type, so the OS indexes
+      // it where apps look: a video (.mp4) into Movies/ (the Gallery's video
+      // collection) and audio (.m4a) into Music/ (music apps' audio collection).
+      // Dumping everything in Download/ registers them but leaves both invisible
+      // to Gallery and music apps.
+      final isVideo = p.toLowerCase().endsWith('.mp4');
       final info = await store.saveFile(
         tempFilePath: p,
-        dirType: DirType.download,
-        dirName: DirName.download,
+        dirType: isVideo ? DirType.video : DirType.audio,
+        dirName: isVideo ? DirName.movies : DirName.music,
       );
       if (info != null) saved++;
     } catch (_) {/* one file failed to save — keep going */}
   }
-  if (saved == 0) return 'Could not save to Downloads.';
-  return saved == 1 ? 'Saved to Downloads.' : '$saved files saved to Downloads.';
+  if (saved == 0) return 'Could not save to your device.';
+  return saved == 1 ? 'Saved to your device.' : '$saved files saved to your device.';
 }
 
 String _resultMessage(DownloadManager mgr) {
