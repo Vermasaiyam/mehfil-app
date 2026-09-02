@@ -5,6 +5,7 @@ import '../nav.dart';
 import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/artist_row.dart';
 import '../widgets/connectors.dart';
 import '../widgets/taste_shelf.dart';
 import '../widgets/song_search.dart';
@@ -155,6 +156,9 @@ class LibraryBody extends StatelessWidget {
             ),
         // Recommendations fill the library too — so it's never a dead end, even
         // with no playlists yet. Each shelf hides itself when it has nothing.
+        // The artist circles lead: habits first, then taste, then a genre
+        // fallback, so some artists show even with nothing played.
+        const ArtistRow(),
         const TasteShelf(),
         const ArtistShelves(),
       ],
