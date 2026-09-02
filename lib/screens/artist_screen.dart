@@ -40,6 +40,14 @@ class _ArtistScreenState extends State<ArtistScreen> {
   int _page = 0;
   int _req = 0; // bumped by _load; a stale _loadMore checks this and bails
 
+  // Search-within-artist: a search box in the app bar filters the loaded songs
+  // by title/artist. Opening it eagerly pulls the rest of the catalogue (bounded)
+  // so the filter sees more than the first page.
+  bool _searching = false;
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  String _searchQuery = '';
+
   @override
   void initState() {
     super.initState();
@@ -50,7 +58,45 @@ class _ArtistScreenState extends State<ArtistScreen> {
   @override
   void dispose() {
     _scroll.dispose();
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
     super.dispose();
+  }
+
+  /// The songs to show: all loaded, or those matching the search query.
+  List<Track> get _visible {
+    final all = _tracks ?? const <Track>[];
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all
+        .where((t) =>
+            t.title.toLowerCase().contains(q) ||
+            (t.artist ?? '').toLowerCase().contains(q))
+        .toList();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      if (!_searching) {
+        _searchCtrl.clear();
+        _searchQuery = '';
+      }
+    });
+    if (_searching) {
+      _searchFocus.requestFocus();
+      unawaited(_loadRemaining()); // so search covers more than the first page
+    }
+  }
+
+  /// Eagerly page through the rest of the catalogue (bounded) while searching, so
+  /// a query can find songs beyond the first page without manual scrolling.
+  Future<void> _loadRemaining() async {
+    var guard = 0;
+    while (_searching && _hasMore && !_loadingMore && mounted && guard < 8) {
+      await _loadMore();
+      guard++;
+    }
   }
 
   void _onScroll() {
@@ -123,22 +169,44 @@ class _ArtistScreenState extends State<ArtistScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tracks = _tracks ?? const <Track>[];
+    final loaded = _tracks ?? const <Track>[];
+    // The songs shown (and played by Play/Shuffle) — filtered while searching.
+    final tracks = _visible;
     // Header art: one of the artist's own song covers when we have songs, else a
-    // letter monogram.
-    final headerArt = tracks.isNotEmpty ? tracks.first.thumbnail : null;
+    // letter monogram (always the artist's, not the filtered result's).
+    final headerArt = loaded.isNotEmpty ? loaded.first.thumbnail : null;
     return Scaffold(
       backgroundColor: AppInk.c900,
       appBar: AppBar(
         backgroundColor: AppInk.c900,
         elevation: 0,
         foregroundColor: Cream.c50,
-        title: Text(widget.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-                color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+        title: _searching
+            ? TextField(
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                autofocus: true,
+                style: const TextStyle(color: Cream.c50, fontSize: 16),
+                cursorColor: Gold.c400,
+                textInputAction: TextInputAction.search,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                decoration: InputDecoration(
+                  hintText: 'Search ${widget.name}…',
+                  hintStyle: const TextStyle(color: Cream.c600, fontSize: 16),
+                  border: InputBorder.none,
+                ),
+              )
+            : Text(widget.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
         actions: [
+          IconButton(
+            tooltip: _searching ? 'Close search' : 'Search in this artist',
+            onPressed: _toggleSearch,
+            icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, color: Cream.c50),
+          ),
           Consumer<PlayerController>(
             builder: (_, c, __) => IconButton(
               tooltip: 'Up next',
@@ -190,6 +258,15 @@ class _ArtistScreenState extends State<ArtistScreen> {
                               height: 24,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400)),
                         ),
+                      )
+                    else if (tracks.isEmpty && _searchQuery.trim().isNotEmpty)
+                      // Searching, but nothing loaded matches (more may still be
+                      // paging in — _loadRemaining — so a spinner shows below).
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 30),
+                        child: Text('No songs match “${_searchQuery.trim()}”.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Cream.c600, fontSize: 13)),
                       )
                     else if (tracks.isEmpty)
                       Padding(
