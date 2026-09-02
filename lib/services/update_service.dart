@@ -11,6 +11,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'reminder_service.dart';
+
 import '../config.dart';
 
 /// IN-APP UPDATE for the sideloaded APK.
@@ -205,6 +207,13 @@ class UpdateService extends ChangeNotifier {
         notes: (j['notes'] as String?) ?? '',
       );
       notifyListeners();
+      // A new version is available → also nudge in the notification tray (once
+      // per version), so someone who doesn't open the app still hears about it.
+      // Tapping it opens the app, where the banner/gate is already waiting.
+      if (status != UpdateStatus.none) {
+        unawaited(ReminderService().notifyUpdateAvailable(
+            versionCode: latestCode, versionName: _info!.versionName));
+      }
       // Warm the APK on WiFi so "Update" is instant. Fire-and-forget.
       if (status != UpdateStatus.none) unawaited(_maybePrefetch(latestCode, _info!.apkUrl));
     } catch (e) {

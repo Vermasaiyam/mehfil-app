@@ -32,6 +32,12 @@ class ReminderService {
   // silence reminders without losing "your song is ready".
   static const _downloadChannelId = 'ai.mehfil.downloads';
   static const _downloadNotifBase = 4300;
+  // A "new version available" notification — tapping it opens the app, where the
+  // update banner / gate is shown. Fired once per version (a pref keyed to the
+  // versionCode), so a relaunch or re-check doesn't re-notify the same build.
+  static const _updateChannelId = 'ai.mehfil.updates';
+  static const _updateNotifId = 4210;
+  static const _updateNotifiedKey = 'mehfil.updateNotified.v1';
   static const _notifId = 4201;
   static const _afterHours = 24;
   // A second, softer "we miss you" nudge for a longer absence — fires only if
@@ -78,10 +84,10 @@ class ReminderService {
   /// Read once by main via [openPendingDownload] after startup.
   String? pendingOpenPath;
 
-  /// A notification payload that is a saved-file path (a download nudge), not a
-  /// reminder action ('open'/'play') or empty.
-  bool _isFilePayload(String? p) =>
-      p != null && p.isNotEmpty && p != 'open' && p != 'play';
+  /// A notification payload that is a saved-file path (a download nudge). Staged
+  /// files are absolute paths, so a leading '/' distinguishes them from every
+  /// other notification (reminders and the update nudge carry none).
+  bool _isFilePayload(String? p) => p != null && p.startsWith('/');
 
   /// Handle a notification tap. A saved-download tap opens the file straight away
   /// (the app is running to receive this); a reminder tap sets [pendingAction].
@@ -301,6 +307,44 @@ class ReminderService {
       );
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: download notification failed: $e');
+    }
+  }
+
+  /// Notify that a new app version is available; tapping opens the app, where
+  /// the update banner (or forced gate) is shown. Fired at most once per version
+  /// — the pref remembers the highest versionCode already announced, so a
+  /// relaunch or re-check of the same build stays quiet. Best-effort.
+  Future<void> notifyUpdateAvailable(
+      {required int versionCode, required String versionName}) async {
+    if (versionCode <= 0) return;
+    if (!_ready) await init();
+    if (!_ready) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if ((prefs.getInt(_updateNotifiedKey) ?? 0) >= versionCode) return; // told already
+      await _plugin.show(
+        _updateNotifId,
+        'Update available 🚀',
+        versionName.isNotEmpty
+            ? 'Mehfil $versionName is ready — tap to update.'
+            : 'A new version of Mehfil is ready — tap to update.',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _updateChannelId,
+            'Updates',
+            channelDescription: 'A new version of Mehfil is available',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            icon: 'ic_stat_mehfil',
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        // No payload: a tap just opens the app (pendingAction 'open'), where the
+        // update banner / gate is already waiting.
+      );
+      await prefs.setInt(_updateNotifiedKey, versionCode);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: update notification failed: $e');
     }
   }
 
