@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/track.dart';
 import '../nav.dart';
 import '../state/player_controller.dart';
+import 'playlist_share_sheet.dart' show showArtistShareSheet;
 import 'queue_sheet.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
@@ -226,7 +227,9 @@ class _ArtistScreenState extends State<ArtistScreen> {
           if (!_searching)
             IconButton(
               tooltip: 'Share this artist',
-              onPressed: () => context.read<PlayerController>().shareArtist(widget.name),
+              onPressed: () => showArtistShareSheet(context, widget.name,
+                  art: (_tracks ?? const <Track>[]).isNotEmpty ? _tracks!.first.thumbnail : null,
+                  songs: _tracks ?? const <Track>[]),
               icon: const Icon(Icons.ios_share_rounded, color: Cream.c50),
             ),
           Consumer<PlayerController>(

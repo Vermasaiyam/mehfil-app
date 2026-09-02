@@ -14,6 +14,7 @@ import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'home_intro.dart' show PlaylistCover;
+import '../widgets/artist_row.dart' show ArtistAvatar;
 
 /// The "Share this playlist" sheet — Spotify's beautiful share card. It shows a
 /// rendered card (cover collage, name, owner, first songs, the Mehfil wordmark)
@@ -78,6 +79,20 @@ Future<void> showAppShareSheet(BuildContext context) {
     card: (_) => const _AppShareCard(),
     copyLink: (c) async => c.linkForApp(),
     onShare: (c, path) => c.shareApp(imagePath: path),
+  );
+}
+
+/// The same beautiful card, for an ARTIST — a circular avatar, the name, a few
+/// of their songs, the wordmark. Shared with the /?artist= link.
+Future<void> showArtistShareSheet(BuildContext context, String name,
+    {String? art, List<Track> songs = const []}) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-artist',
+    card: (_) => _ArtistShareCard(name: name, art: art, songs: songs),
+    images: [if (art != null && art.isNotEmpty) art, for (final t in songs.take(4)) t.thumbnail],
+    copyLink: (c) async => c.linkForArtist(name),
+    onShare: (c, path) => c.shareArtist(name, imagePath: path),
   );
 }
 
@@ -423,6 +438,97 @@ class _ShareCard extends StatelessWidget {
                       color: Colors.white.withValues(alpha: 0.7), fontSize: 11.5)),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The share card for an ARTIST — a circular avatar, the name, a few of their
+/// songs, the wordmark. Same width and frame as the playlist card.
+class _ArtistShareCard extends StatelessWidget {
+  const _ArtistShareCard({required this.name, this.art, this.songs = const []});
+  final String name;
+  final String? art;
+  final List<Track> songs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 320,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              ArtistAvatar(name: name, art: art, size: 84),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontFamily: 'Montserrat',
+                            fontWeight: FontWeight.w800,
+                            height: 1.15)),
+                    const SizedBox(height: 6),
+                    Text('Artist',
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.75), fontSize: 12.5)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (songs.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            for (final t in songs.take(4))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: CachedNetworkImage(
+                        imageUrl: t.thumbnail,
+                        width: 36,
+                        height: 36,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => _coverFallback(36),
+                        errorWidget: (_, __, ___) => _coverFallback(36),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 16),
+          const _Wordmark(right: 'Artist'),
         ],
       ),
     );
