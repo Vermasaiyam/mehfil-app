@@ -379,9 +379,31 @@ class Resolver {
   /// id, or null if the track could not be matched.
   Future<String?> ensureVideoId(Track track) async {
     if (track.videoId != null) return track.videoId;
-    final id = await searchId(track.searchQuery);
+    final id = await _matchedSearchId(track);
     track.videoId = id;
     return id;
+  }
+
+  /// The id of a YouTube result that actually IS this track — one whose title or
+  /// channel names the track's artist, not merely the first hit for a common
+  /// title. When the track has no real (non-uploader) artist to verify against,
+  /// it falls back to the top hit as before. Null when nothing confidently
+  /// matches: better no id than a WRONG same-titled video, which — because this
+  /// resolution mutates track.videoId — would otherwise be saved to Liked / a
+  /// playlist and play back as a different song. (The "saved the wrong song" bug:
+  /// a JioSaavn track like "Long Time No See – Taimour Baig" resolved to a
+  /// different artist's "Long Time No See".)
+  Future<String?> _matchedSearchId(Track track) async {
+    final results = await searchResults(track.searchQuery, limit: 12);
+    if (results.isEmpty) return null;
+    final artist = (track.artist ?? '').trim();
+    // No real artist to verify against (an uploader-only credit) → top hit, as
+    // before. Otherwise require a result whose title/channel names the artist.
+    if (track.artistIsUploader || artist.isEmpty) return results.first.videoId;
+    for (final r in results) {
+      if (titleNamesArtist('${r.title} ${r.artist ?? ''}', artist)) return r.videoId;
+    }
+    return null; // no result names the artist — don't gamble on a wrong recording
   }
 
   /// A single video's metadata → a Track (for a pasted single-video link).

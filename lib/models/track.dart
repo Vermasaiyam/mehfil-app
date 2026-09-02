@@ -130,6 +130,19 @@ String songTitleKey(String title) {
   return s;
 }
 
+/// Every distinctive word of [artist] (>2 chars) appears in [title] — strong
+/// evidence the video really is by that artist, as opposed to a different song
+/// with the same title. `every`, not `any`, so a shared surname can't qualify a
+/// different singer. Used to reject wrong same-titled recordings when matching
+/// JioSaavn audio and when resolving a videoId to save (Liked / a playlist).
+bool titleNamesArtist(String title, String artist) {
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+  final titleWords = norm(title).split(RegExp(r'\s+')).toSet();
+  final artistWords =
+      norm(artist).split(RegExp(r'\s+')).where((w) => w.length > 2).toSet();
+  return artistWords.isNotEmpty && artistWords.every(titleWords.contains);
+}
+
 /// The real singer/author hidden in a YouTube music title, or null when the
 /// title doesn't reveal one.
 ///

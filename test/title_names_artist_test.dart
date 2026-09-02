@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mehfil_app/services/audio_handler.dart';
+import 'package:mehfil_app/models/track.dart';
 
 /// The gate that decides whether an uploader-derived artist is trusted enough to
 /// REQUIRE a JioSaavn match to agree with it. It must say yes for an indie
@@ -27,5 +27,20 @@ void main() {
     expect(titleNamesArtist('Tum Hi Ho', 'Arijit Singh'), isFalse);
     // Empty / junk never qualifies.
     expect(titleNamesArtist('Some Song', ''), isFalse);
+  });
+
+  test('titleNamesArtist — rejects a wrong same-title video by another artist', () {
+    // The "saved the wrong song" bug: resolving "Long Time No See" by Taimour Baig
+    // must NOT match a different artist's "Long Time No See" (from the screenshot).
+    expect(
+      titleNamesArtist('Long Time No See - MC Square, Radhika Bhide', 'Taimour Baig'),
+      isFalse,
+    );
+    expect(titleNamesArtist('Long Drive - Mika Singh', 'Taimour Baig'), isFalse);
+    // The real one — title/channel names the artist — matches.
+    expect(
+      titleNamesArtist('LONG TIME NO SEE - TAIMOUR BAIG ft. AUR (Official Video)', 'Taimour Baig'),
+      isTrue,
+    );
   });
 }

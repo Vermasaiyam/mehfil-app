@@ -14,20 +14,6 @@ import 'debug_log.dart';
 import 'jiosaavn.dart';
 import 'resolver.dart';
 
-/// Every distinctive word of [artist] (>2 chars) appears in [title] — strong
-/// evidence the channel that uploaded the video really is the performer (an
-/// indie single like "Long Time No See - Taimour Baig"), as opposed to a label
-/// channel ("T-Series") whose name never shows up in a song title. `every`, not
-/// `any`, so a label's one stray common word can't qualify it. Top-level so the
-/// match logic can be unit-tested. See MehfilAudioHandler._artistForMatch.
-bool titleNamesArtist(String title, String artist) {
-  String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
-  final titleWords = norm(title).split(RegExp(r'\s+')).toSet();
-  final artistWords =
-      norm(artist).split(RegExp(r'\s+')).where((w) => w.length > 2).toSet();
-  return artistWords.isNotEmpty && artistWords.every(titleWords.contains);
-}
-
 /// off → play to the end and stop · all → loop the list · one → repeat the song.
 /// Matches the website's cycle (off → all → one).
 enum RepeatMode { off, all, one }

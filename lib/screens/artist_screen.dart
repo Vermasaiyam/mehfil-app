@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
-import '../services/audio_handler.dart' show titleNamesArtist;
 import '../state/player_controller.dart';
 import 'playlist_share_sheet.dart' show showArtistShareSheet;
 import 'queue_sheet.dart';
