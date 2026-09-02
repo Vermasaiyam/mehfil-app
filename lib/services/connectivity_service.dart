@@ -33,6 +33,18 @@ class ConnectivityService extends ChangeNotifier {
     }
   }
 
+  /// Re-read connectivity now, rather than waiting for the next change event.
+  /// Android's connectivity stream coalesces/defers callbacks under Doze, so a
+  /// transition that happened while the app was backgrounded for a long time may
+  /// never be delivered — leaving [online] stuck on a stale value. Called on
+  /// resume so a reopened app doesn't wrongly think it's offline (which blocks
+  /// search, open, radio and the home shelves → the "nothing works" symptom).
+  Future<void> refresh() async {
+    try {
+      _apply(await Connectivity().checkConnectivity());
+    } catch (_) {/* if we can't tell, leave the last known value */}
+  }
+
   @override
   void dispose() {
     _sub?.cancel();

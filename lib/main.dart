@@ -318,6 +318,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   late final JamService _jam;
   final DeepLinkService _deepLinks = DeepLinkService();
   final VoiceIntentService _voiceIntents = VoiceIntentService();
+  // When the app last went to background — to tell a short switch-away from a
+  // long one (a long one likely expired the paused stream URL). See freshenAfterBackground.
+  DateTime? _pausedAt;
 
   @override
   void initState() {
@@ -468,12 +471,22 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // furthest out of step.
     if (state == AppLifecycleState.resumed) _jam.resync();
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _pausedAt = DateTime.now();
       unawaited(_controller.pushToAccount());
     } else if (state == AppLifecycleState.resumed) {
+      // Re-read connectivity first: after a long background the OS may not have
+      // delivered the transition, leaving us wrongly "offline" — which blocks
+      // search, open, radio and the home shelves (the "nothing works" symptom).
+      unawaited(connectivity.refresh());
       // If the audio service was killed during a long background pause, the
       // queue was lost from memory — re-cue the saved session so the app doesn't
       // come back to a "nothing playing" screen. No-op when the queue survived.
       unawaited(_controller.restoreIfLost());
+      // If the queue survived but the app was away long enough that the paused
+      // stream URL likely expired, drop the stale source so the next play
+      // re-resolves it fresh (rather than erroring and dead-ending to silence).
+      final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
+      unawaited(_controller.freshenAfterBackground(away));
       // Coming back after the day's target hour reconciles once — a phone left
       // open across midnight, or reopened next morning, still catches up.
       unawaited(syncService.maybeDailySync());

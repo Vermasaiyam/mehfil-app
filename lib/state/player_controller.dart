@@ -189,6 +189,11 @@ class PlayerController extends ChangeNotifier {
   /// Flushes any pending debounced edit immediately, so nothing waits behind the
   /// quiet timer when the app is leaving the foreground.
   Future<void> pushToAccount() async {
+    // Flush the resume-session NOW, not on the 3s debounce — if the OS kills the
+    // process during a long background before that timer fires, restoreIfLost has
+    // nothing to restore and the app reopens to "nothing playing".
+    _saveTimer?.cancel();
+    await _persistSession();
     _syncDebounce?.cancel();
     await sync?.pushEverything();
     // Likes/history and this device's listening (+ play log) also flush on the
@@ -1586,6 +1591,21 @@ class PlayerController extends ChangeNotifier {
   Future<void> restoreIfLost() async {
     if (tracks.isNotEmpty) return;
     await _restoreSession();
+  }
+
+  /// After a LONG background, a paused audio source's stream URL (googlevideo /
+  /// JioSaavn CDN) can have EXPIRED — resuming it errors, the song is marked
+  /// unplayable and a single-song queue dead-ends to silence ("pressed play,
+  /// nothing"). If the queue survived but the engine is paused after a long gap,
+  /// drop the stale source so the next play re-resolves it fresh (toggle()
+  /// re-loads an idle engine). No-op while actively playing (a live stream isn't
+  /// stale), for a short gap, or with an empty queue (restoreIfLost covers that).
+  Future<void> freshenAfterBackground(Duration awayFor) async {
+    if (tracks.isEmpty || handler.player.playing) return;
+    if (awayFor < const Duration(minutes: 30)) return;
+    try {
+      await handler.player.stop(); // → processingState idle → toggle() re-resolves
+    } catch (_) {/* best-effort */}
   }
 
   Future<void> _restoreSession() async {
