@@ -2027,6 +2027,14 @@ class PlayerController extends ChangeNotifier {
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
+  /// Share an artist — a link that opens their songs in Mehfil (the app opens it
+  /// as an artist deep link, the web as ?artist=).
+  Future<void> shareArtist(String name) async {
+    final url = '${AppConfig.backendUrl}/?artist=${Uri.encodeComponent(name)}';
+    await SharePlus.instance.share(ShareParams(
+        text: '🎤 $name on Mehfil — open the link to play their songs. $url'));
+  }
+
   /// Share a saved playlist from the library / home tab.
   Future<void> shareList(SavedList entry, {String? imagePath}) async {
     await SharePlus.instance.share(ShareParams(

@@ -514,6 +514,13 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
               : 'Those playlists are already in your library')));
       return;
     }
+    // A shared artist link (our own /?artist=<name>) opens that artist's screen.
+    final sharedArtist = Uri.tryParse(url)?.queryParameters['artist']?.trim();
+    if (sharedArtist != null && sharedArtist.isNotEmpty) {
+      final nav = navigatorKey.currentState;
+      if (nav != null) pushOnceNav(nav, ArtistScreen.route(sharedArtist));
+      return;
+    }
     /// A JAM LINK IS NOT A REQUEST TO PLAY SOMETHING — it is a request to join a
     /// room that is already playing. Whatever this phone was listening to is
     /// left where it was; the room's timeline arrives in a moment and takes

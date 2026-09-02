@@ -223,6 +223,12 @@ class _ArtistScreenState extends State<ArtistScreen> {
             onPressed: _toggleSearch,
             icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, color: Cream.c50),
           ),
+          if (!_searching)
+            IconButton(
+              tooltip: 'Share this artist',
+              onPressed: () => context.read<PlayerController>().shareArtist(widget.name),
+              icon: const Icon(Icons.ios_share_rounded, color: Cream.c50),
+            ),
           Consumer<PlayerController>(
             builder: (_, c, __) => IconButton(
               tooltip: 'Up next',
