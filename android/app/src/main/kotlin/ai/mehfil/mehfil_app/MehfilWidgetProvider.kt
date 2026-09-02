@@ -1,15 +1,25 @@
 package ai.mehfil.mehfil_app
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.BitmapFactory
+import android.view.KeyEvent
 import android.view.View
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
 
-/** The home-screen "now playing" widget. Reads the data Flutter saved via
- *  home_widget and renders title + artist; tapping it opens the app. */
+/**
+ * The home-screen "now playing" widget — album art, title/artist, and
+ * play/pause · previous · next controls (Spotify-style). Reads what Flutter
+ * saved via home_widget; tapping the art/text opens the app, while the control
+ * buttons send media-button events to the same MediaSession audio_service runs,
+ * so they work exactly like the lock-screen / headset controls.
+ */
 class MehfilWidgetProvider : HomeWidgetProvider() {
     override fun onUpdate(
         context: Context,
@@ -22,17 +32,69 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 val title = widgetData.getString("title", "Nothing playing") ?: "Nothing playing"
                 val artist = widgetData.getString("artist", "") ?: ""
                 val playing = widgetData.getBoolean("playing", false)
+                val artPath = widgetData.getString("artPath", null)
 
                 setTextViewText(R.id.widget_title, title)
                 setTextViewText(R.id.widget_artist, artist)
                 setViewVisibility(R.id.widget_artist, if (artist.isEmpty()) View.GONE else View.VISIBLE)
                 setViewVisibility(R.id.widget_dot, if (playing) View.VISIBLE else View.GONE)
 
-                val pendingIntent =
-                    HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java)
-                setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+                // Album art from the file Flutter downloaded, else the app icon.
+                val bmp = if (!artPath.isNullOrEmpty()) decodeArt(artPath) else null
+                if (bmp != null) setImageViewBitmap(R.id.widget_art, bmp)
+                else setImageViewResource(R.id.widget_art, R.mipmap.launcher_icon)
+
+                setImageViewResource(
+                    R.id.widget_playpause,
+                    if (playing) R.drawable.widget_ic_pause else R.drawable.widget_ic_play
+                )
+
+                // Tapping the art / text opens the app.
+                val open = HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java)
+                setOnClickPendingIntent(R.id.widget_art, open)
+                setOnClickPendingIntent(R.id.widget_title, open)
+                setOnClickPendingIntent(R.id.widget_artist, open)
+
+                // Controls → the media session audio_service already owns.
+                setOnClickPendingIntent(
+                    R.id.widget_prev, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                )
+                setOnClickPendingIntent(
+                    R.id.widget_playpause, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                )
+                setOnClickPendingIntent(
+                    R.id.widget_next, mediaButton(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+                )
             }
             appWidgetManager.updateAppWidget(widgetId, views)
         }
+    }
+
+    /** Decode the cover downsampled to ~240px — a RemoteViews bitmap is capped by
+     *  the binder transaction size, so a full-res cover would silently fail. */
+    private fun decodeArt(path: String): android.graphics.Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 240 || bounds.outHeight / sample > 240) sample *= 2
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** A media-button broadcast to audio_service's receiver — the same route the
+     *  lock screen / headset use, so it controls the running playback. */
+    private fun mediaButton(context: Context, keyCode: Int): PendingIntent {
+        val intent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+            component = ComponentName(
+                context.packageName, "com.ryanheise.audioservice.MediaButtonReceiver"
+            )
+            putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(context, keyCode, intent, flags)
     }
 }
