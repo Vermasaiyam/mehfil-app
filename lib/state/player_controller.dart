@@ -109,6 +109,15 @@ class PlayerController extends ChangeNotifier {
     await recentArtists.add(name, art: art);
     _artistsVersion++;
     notifyListeners();
+    // Sync to the account so the row follows the listener across devices.
+    unawaited(sync?.pushRecentArtists(await recentArtists.all()));
+  }
+
+  /// Signal that the recent-artists list changed out-of-band (e.g. merged from
+  /// the account on sign-in), so the "Artists for you" row reloads.
+  void bumpArtists() {
+    _artistsVersion++;
+    notifyListeners();
   }
 
   /// Records each distinct song play for Insights (per-song counts, hours,

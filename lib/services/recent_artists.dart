@@ -49,6 +49,23 @@ class RecentArtistsService {
     await _write();
   }
 
+  /// Merge artists pulled from the account into the local list — local first
+  /// (this device is the freshest), then remote, deduped case-insensitively by
+  /// name, re-capped. For cross-device sync on sign-in.
+  Future<void> merge(List<({String name, String? art})> remote) async {
+    await _ensure();
+    final seen = <String>{};
+    final out = <({String name, String? art})>[];
+    for (final e in [..._items, ...remote]) {
+      final n = e.name.trim();
+      if (n.isEmpty || !seen.add(n.toLowerCase())) continue;
+      out.add((name: n, art: e.art));
+      if (out.length >= _max) break;
+    }
+    _items = out;
+    await _write();
+  }
+
   Future<void> _write() async {
     try {
       await (await SharedPreferences.getInstance()).setString(

@@ -833,6 +833,40 @@ class SyncService {
     }
   }
 
+  /// Artists the listener has opened/searched → the account, so the "Artists for
+  /// you" row follows them across devices. Same shape both apps read (a field on
+  /// the user doc, next to taste). Fails open — a guest keeps it local.
+  Future<void> pushRecentArtists(List<({String name, String? art})> items) async {
+    final uid = _uid;
+    if (uid == null) return;
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'recentArtists': [
+          for (final e in items) {'name': e.name, if (e.art != null) 'art': e.art},
+        ],
+      }, SetOptions(merge: true));
+    } catch (_) {/* stays local */}
+  }
+
+  Future<List<({String name, String? art})>?> pullRecentArtists() async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final snap =
+          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final list = snap.data()?['recentArtists'];
+      if (list is! List) return null;
+      final out = <({String name, String? art})>[
+        for (final e in list)
+          if (e is Map && (e['name'] ?? '').toString().isNotEmpty)
+            (name: e['name'].toString(), art: e['art'] as String?),
+      ];
+      return out.isEmpty ? null : out;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ── share bundles (short "copy all my playlists" links) ──────────────────────
   static const _shareAlphabet = 'abcdefghijkmnpqrstuvwxyz23456789'; // no look-alikes
 

@@ -401,6 +401,17 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       } else if (settings.hasTaste) {
         unawaited(syncService.pushTaste(settings.tasteGenres, settings.tasteArtists));
       }
+      // Adopt the account's recently-opened artists (searched on another device);
+      // merge with this device's, then push the union back so both converge.
+      final remoteArtists = await syncService.pullRecentArtists();
+      if (remoteArtists != null) {
+        await _controller.recentArtists.merge(remoteArtists);
+        _controller.bumpArtists();
+        unawaited(syncService.pushRecentArtists(await _controller.recentArtists.all()));
+      } else {
+        final local = await _controller.recentArtists.all();
+        if (local.isNotEmpty) unawaited(syncService.pushRecentArtists(local));
+      }
       // They have an account now — drop the "create an account" nudge.
       unawaited(reminderService.cancelGuestNudge());
     };
