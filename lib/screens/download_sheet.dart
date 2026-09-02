@@ -122,10 +122,11 @@ Future<String?> _saveToDownloads(DownloadManager mgr) async {
       if (info != null) {
         saved++;
         // A notification per saved file — tapping it opens the song in the music
-        // player / the video in the Gallery. It opens the staged file (a real
-        // path open_filex can hand off), which is the same media now in MediaStore.
+        // player / the video in the Gallery. Open the MediaStore entry (its
+        // content:// URI), NOT the staged temp file: saveFile deletes that temp
+        // source, so it would no longer exist by the time the notification is tapped.
         await reminderService.notifyDownloadSaved(
-            path: p, video: isVideo, title: _titleFromPath(p), index: i);
+            uri: info.uri.toString(), video: isVideo, title: _titleFromPath(p), index: i);
       }
     } catch (_) {/* one file failed to save — keep going */}
   }

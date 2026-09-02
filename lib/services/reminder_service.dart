@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:android_intent_plus/android_intent.dart';
+import 'package:android_intent_plus/flag.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:open_filex/open_filex.dart';
@@ -79,36 +81,55 @@ class ReminderService {
   /// normally.
   String? pendingAction;
 
-  /// A saved file a download-notification tap wants opened — set only when a tap
+  /// A saved-download tap payload (`<mime>\n<uri>`) to open — set only when a tap
   /// COLD-LAUNCHED the app (a tap while running opens it immediately in [_onTap]).
   /// Read once by main via [openPendingDownload] after startup.
-  String? pendingOpenPath;
+  String? pendingOpenPayload;
 
-  /// A notification payload that is a saved-file path (a download nudge). Staged
-  /// files are absolute paths, so a leading '/' distinguishes them from every
-  /// other notification (reminders and the update nudge carry none).
-  bool _isFilePayload(String? p) => p != null && p.startsWith('/');
+  /// A saved-download notification carries `<mime>\n<target>`, where target is
+  /// the MediaStore content:// URI of the saved file (or, as a fallback, a file
+  /// path). Reminders and the update nudge carry no payload, so the newline
+  /// marker distinguishes a download tap from those.
+  bool _isOpenPayload(String? p) => p != null && p.contains('\n');
 
   /// Handle a notification tap. A saved-download tap opens the file straight away
   /// (the app is running to receive this); a reminder tap sets [pendingAction].
   void _onTap(NotificationResponse r) {
-    if (_isFilePayload(r.payload)) {
-      unawaited(_openFile(r.payload!));
+    if (_isOpenPayload(r.payload)) {
+      unawaited(_openFromPayload(r.payload!));
     } else {
       pendingAction = r.actionId ?? 'open';
     }
   }
 
-  Future<void> _openFile(String path) async {
+  /// Open the saved media a `<mime>\n<target>` payload names.
+  Future<void> _openFromPayload(String payload) async {
+    final nl = payload.indexOf('\n');
+    if (nl < 0) return;
+    final mime = payload.substring(0, nl);
+    final target = payload.substring(nl + 1);
     try {
-      await OpenFilex.open(path, type: _mimeForPath(path));
+      if (target.startsWith('content://')) {
+        // The staged file media_store_plus saved from is deleted by saveFile, so
+        // we open the MediaStore entry itself (the permanent, real stored file).
+        // open_filex only takes real file paths, so ACTION_VIEW the content URI
+        // directly — the phone's music player (audio) / Gallery (video) opens it.
+        await AndroidIntent(
+          action: 'action_view',
+          data: target,
+          type: mime,
+          flags: <int>[
+            Flag.FLAG_ACTIVITY_NEW_TASK,
+            Flag.FLAG_GRANT_READ_URI_PERMISSION,
+          ],
+        ).launch();
+      } else {
+        await OpenFilex.open(target, type: mime);
+      }
     } catch (e) {
-      if (kDebugMode) debugPrint('Mehfil: open saved file failed: $e');
+      if (kDebugMode) debugPrint('Mehfil: open saved media failed: $e');
     }
   }
-
-  String _mimeForPath(String path) =>
-      path.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'audio/mp4';
 
   Future<void> init() async {
     if (_ready) return;
@@ -129,8 +150,8 @@ class ReminderService {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
         final resp = launch!.notificationResponse;
-        if (_isFilePayload(resp?.payload)) {
-          pendingOpenPath = resp!.payload; // a saved-download tap — main opens it
+        if (_isOpenPayload(resp?.payload)) {
+          pendingOpenPayload = resp!.payload; // a saved-download tap — main opens it
         } else {
           pendingAction = resp?.actionId ?? 'open';
         }
@@ -281,7 +302,7 @@ class ReminderService {
   /// overwrite one another. Best-effort: a blocked-notifications device silently
   /// gets none (the file is still saved).
   Future<void> notifyDownloadSaved(
-      {required String path, required bool video, String? title, int index = 0}) async {
+      {required String uri, required bool video, String? title, int index = 0}) async {
     if (!_ready) await init();
     if (!_ready) return;
     try {
@@ -303,7 +324,7 @@ class ReminderService {
           ),
           iOS: const DarwinNotificationDetails(),
         ),
-        payload: path,
+        payload: '${video ? 'video/mp4' : 'audio/mp4'}\n$uri',
       );
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: download notification failed: $e');
@@ -349,10 +370,10 @@ class ReminderService {
   }
 
   /// If a download-notification tap COLD-LAUNCHED the app, open that file now
-  /// (once the app is up). No-op otherwise. See [pendingOpenPath].
+  /// (once the app is up). No-op otherwise. See [pendingOpenPayload].
   Future<void> openPendingDownload() async {
-    final p = pendingOpenPath;
-    pendingOpenPath = null;
-    if (p != null) await _openFile(p);
+    final p = pendingOpenPayload;
+    pendingOpenPayload = null;
+    if (p != null) await _openFromPayload(p);
   }
 }
