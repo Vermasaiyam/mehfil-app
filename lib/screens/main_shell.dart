@@ -54,22 +54,33 @@ class _MainShellState extends State<MainShell> {
   final _queueKey = GlobalKey();
   final _accountKey = GlobalKey();
   final _searchKey = GlobalKey<_SearchTabState>();
+  // The three tabs live in a swipeable PageView (Home ↔ Search ↔ Library, like
+  // WhatsApp/Instagram); the bottom bar animates it and a swipe drives the bar.
+  final _pageController = PageController();
 
   /// Open the Search tab and focus its bar — from the Home search launcher. The
-  /// focus is deferred a frame so the tab is on screen (IndexedStack) first.
+  /// focus is deferred a frame so the tab is on screen first.
   void _goToSearch() {
-    if (_index != 1) setState(() => _index = 1);
+    if (_index != 1) _pageController.jumpToPage(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _searchKey.currentState?.focusInput();
     });
   }
 
-  /// Switch bottom tabs. Any tab change closes the keyboard (an outside tap) and,
-  /// when leaving Search, clears its box into the search history.
+  /// Switch bottom tabs — animate the PageView; [_onPageChanged] syncs the rest.
   void _selectTab(int i) {
+    if (_index == i) return;
+    _pageController.animateToPage(i,
+        duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+  }
+
+  /// A tab became current (via tap-animate or a swipe): close the keyboard (an
+  /// outside tap) and, when leaving Search, clear its box into the history.
+  void _onPageChanged(int i) {
+    if (_index == i) return;
     FocusScope.of(context).unfocus();
     if (_index == 1 && i != 1) _searchKey.currentState?.commitAndClear();
-    if (_index != i) setState(() => _index = i);
+    setState(() => _index = i);
   }
 
   @override
@@ -89,6 +100,12 @@ class _MainShellState extends State<MainShell> {
         authService.addListener(_onAuthReady);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 
   void _onAuthReady() {
@@ -301,16 +318,21 @@ class _MainShellState extends State<MainShell> {
               child: MediaQuery.removePadding(
                 context: context,
                 removeTop: bannerShowing,
-                child: IndexedStack(
-                  index: _index,
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: _onPageChanged,
+                  // Keep every tab alive across swipes, like the old IndexedStack,
+                  // so scroll positions and the search box survive a tab change.
                   children: [
-                    _HomeTab(
-                        pasteKey: _pasteKey,
-                        queueKey: _queueKey,
-                        accountKey: _accountKey,
-                        onSearchTap: _goToSearch),
-                    _SearchTab(key: _searchKey),
-                    _LibraryTab(active: _index == 2),
+                    _KeepAlive(
+                      child: _HomeTab(
+                          pasteKey: _pasteKey,
+                          queueKey: _queueKey,
+                          accountKey: _accountKey,
+                          onSearchTap: _goToSearch),
+                    ),
+                    _KeepAlive(child: _SearchTab(key: _searchKey)),
+                    _KeepAlive(child: _LibraryTab(active: _index == 2)),
                   ],
                 ),
               ),
@@ -556,6 +578,25 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
 }
 
 // ── Search tab ───────────────────────────────────────────────────────────────
+
+/// Keeps a PageView child alive when swiped off-screen (so a tab's scroll and
+/// state survive), matching the old IndexedStack's keep-everything behaviour.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+  final Widget child;
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
 
 class _SearchTab extends StatefulWidget {
   const _SearchTab({super.key});
