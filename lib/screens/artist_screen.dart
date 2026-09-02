@@ -41,17 +41,14 @@ class _ArtistScreenState extends State<ArtistScreen> {
   int _page = 0;
   int _req = 0; // bumped by _load; a stale _loadMore checks this and bails
 
-  // Search-within-artist: a search box in the app bar searches JioSaavn GLOBALLY
-  // for this artist (not just the songs already loaded), so a deep cut is found
-  // even before its page is paged in.
+  // Search-within-artist: filter THIS artist's own catalogue by the query. On
+  // opening the box the whole catalogue is paged in (bounded), so the search is
+  // global across the artist's songs — and, because it's the artist's catalogue,
+  // it never returns other artists' songs.
   bool _searching = false;
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   String _searchQuery = '';
-  List<Track>? _results; // global results for "<artist> <query>"
-  bool _searchBusy = false;
-  Timer? _debounce;
-  int _searchReq = 0;
 
   @override
   void initState() {
@@ -65,13 +62,24 @@ class _ArtistScreenState extends State<ArtistScreen> {
     _scroll.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
-    _debounce?.cancel();
     super.dispose();
   }
 
-  /// The songs to show: the artist's catalogue, or the global search results.
-  List<Track> get _visible =>
-      _searchQuery.trim().isEmpty ? (_tracks ?? const <Track>[]) : (_results ?? const <Track>[]);
+  /// The songs to show: the whole catalogue, or those matching the query (title
+  /// or a featured-artist name) — always drawn from THIS artist's catalogue.
+  List<Track> get _visible {
+    final all = _tracks ?? const <Track>[];
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all
+        .where((t) =>
+            t.title.toLowerCase().contains(q) || (t.artist ?? '').toLowerCase().contains(q))
+        .toList();
+  }
+
+  /// True while the catalogue is still paging in for a search (so a not-yet-found
+  /// deep cut shows a spinner rather than "no match").
+  bool get _searchBusy => _searchQuery.trim().isNotEmpty && _hasMore;
 
   void _toggleSearch() {
     setState(() {
@@ -79,44 +87,27 @@ class _ArtistScreenState extends State<ArtistScreen> {
       if (!_searching) {
         _searchCtrl.clear();
         _searchQuery = '';
-        _results = null;
-        _searchBusy = false;
-        _debounce?.cancel();
       }
     });
-    if (_searching) _searchFocus.requestFocus();
-  }
-
-  void _onSearchChanged(String v) {
-    setState(() => _searchQuery = v);
-    _debounce?.cancel();
-    final q = v.trim();
-    if (q.isEmpty) {
-      setState(() {
-        _results = null;
-        _searchBusy = false;
-      });
-      return;
+    if (_searching) {
+      _searchFocus.requestFocus();
+      unawaited(_loadAll()); // page in the whole catalogue so the search is global
     }
-    setState(() => _searchBusy = true);
-    _debounce = Timer(const Duration(milliseconds: 320), () => _runSearch(q));
   }
 
-  /// Search JioSaavn globally, scoped to this artist, so results aren't limited
-  /// to the songs currently on screen.
-  Future<void> _runSearch(String q) async {
-    final req = ++_searchReq;
-    final hits = await context.read<PlayerController>().searchJioSaavn('${widget.name} $q');
-    if (!mounted || req != _searchReq) return;
-    setState(() {
-      _results = hits;
-      _searchBusy = false;
-    });
+  /// Page through the rest of the artist's catalogue (bounded) so a search sees
+  /// every song, not just the first page.
+  Future<void> _loadAll() async {
+    var guard = 0;
+    while (_searching && _hasMore && !_loadingMore && mounted && guard < 15) {
+      await _loadMore();
+      guard++;
+    }
   }
 
   void _onScroll() {
     // Load the next page as the list nears the bottom (infinite scroll). Paused
-    // while searching — the shown list is then global results, not the catalogue.
+    // while searching — _loadAll is paging the whole catalogue in instead.
     if (_searchQuery.trim().isNotEmpty) return;
     if (!_hasMore || _loadingMore || _loading) return;
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 400) {
@@ -206,7 +197,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                 style: const TextStyle(color: Cream.c50, fontSize: 16),
                 cursorColor: Gold.c400,
                 textInputAction: TextInputAction.search,
-                onChanged: _onSearchChanged,
+                onChanged: (v) => setState(() => _searchQuery = v),
                 decoration: InputDecoration(
                   hintText: 'Search ${widget.name}…',
                   hintStyle: const TextStyle(color: Cream.c600, fontSize: 16),
