@@ -426,9 +426,15 @@ class _SeekState extends State<_Seek> {
   }
 
   static String _fmt(Duration d) {
-    final m = d.inMinutes;
+    final h = d.inHours;
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
+    // Roll minutes into hours past an hour (h:mm:ss) — a long video showed
+    // "305:48" instead of "5:05:48".
+    if (h > 0) {
+      final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+      return '$h:$m:$s';
+    }
+    return '${d.inMinutes}:$s';
   }
 }
 

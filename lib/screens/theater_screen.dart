@@ -1019,8 +1019,13 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   }
 
   static String _fmt(Duration d) {
-    final m = d.inMinutes;
+    final h = d.inHours;
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
+    // h:mm:ss past an hour, else m:ss (a long video showed "305:48").
+    if (h > 0) {
+      final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+      return '$h:$m:$s';
+    }
+    return '${d.inMinutes}:$s';
   }
 }
