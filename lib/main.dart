@@ -400,8 +400,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // On-device "come back" reminder: schedule a nudge a day out, then act on a
       // reminder that just launched the app (its "Play On Repeat" action). Local
       // only — no server, no Firebase. See ReminderService.
-      unawaited(reminderService.init().then((_) {
-        reminderService.bumpActivity();
+      unawaited(reminderService.init().then((_) async {
+        reminderService.bumpActivity(favArtist: await _favArtist());
         // Still a guest? Queue the one-time "create a free account" nudge. If a
         // saved session restores in a moment, onSignedIn cancels it.
         if (authService.user == null) {
@@ -439,9 +439,20 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       unawaited(syncService.maybeDailySync());
       // Any return pushes the "come back" reminder another day out, so it only
       // fires after a real day of not opening the app.
-      unawaited(reminderService.bumpActivity());
+      unawaited(_favArtist().then((a) => reminderService.bumpActivity(favArtist: a)));
       final action = reminderService.consumePendingAction();
       if (action == 'play') unawaited(_controller.playRecommended());
+    }
+  }
+
+  /// The listener's most-recent artist (for a personalised come-back nudge), or
+  /// null when none is known yet. Fails soft — a nudge without it is generic.
+  Future<String?> _favArtist() async {
+    try {
+      final list = await _controller.recentArtists.all();
+      return list.isNotEmpty ? list.first.name : null;
+    } catch (_) {
+      return null;
     }
   }
 

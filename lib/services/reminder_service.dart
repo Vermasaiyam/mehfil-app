@@ -18,6 +18,30 @@ class ReminderService {
   static const _channelId = 'ai.mehfil.reminders';
   static const _notifId = 4201;
   static const _afterHours = 24;
+  // A second, softer "we miss you" nudge for a longer absence — fires only if
+  // three days pass with no open (every open pushes it out too). Different copy
+  // so a longer silence gets a fresh message, not the same 24h one again.
+  static const _awayNotifId = 4203;
+  static const _awayHours = 72;
+  // Rotating copy for the 24h nudge so repeat lapses don't read identically —
+  // covers "waiting", "new picks", "not listened today". {a} is filled with the
+  // listener's most-recent artist when known, else a generic line is used.
+  static const _rotationKey = 'mehfil.reminderRotation.v1';
+  static const List<(String, String)> _nudges = [
+    ('Your mehfil is waiting 🎶',
+        'Pick up where you left off — play your On Repeat mix or paste a new link.'),
+    ('New picks are ready 🎧',
+        'Fresh songs for your taste are waiting. Tap to hear what\'s new.'),
+    ('Haven\'t listened today? 🎵',
+        'Your On Repeat mix is one tap away. Let\'s get the mehfil going.'),
+    ('Miss the music? 💫',
+        'Your favourites are right here — jump back in and press play.'),
+  ];
+  // Personalised variant used when a most-recent artist is known ({a}).
+  static const (String, String) _artistNudge = (
+    'More from {a} 🎤',
+    'New songs and picks around {a} are waiting in your mehfil.'
+  );
   // A one-time nudge for listeners still playing as a guest — you can listen
   // free, an account just keeps your likes/playlists/history across devices.
   static const _guestNotifId = 4202;
@@ -64,44 +88,70 @@ class ReminderService {
     }
   }
 
-  /// Push the reminder a day out from now. Call on every app open — the last
-  /// call before a day of silence is the one that fires.
-  Future<void> bumpActivity() async {
+  /// Push the come-back nudges a day (and three days) out from now. Call on
+  /// every app open — the last call before a real silence is the one that
+  /// fires. The 24h nudge rotates its copy per lapse (and personalises to
+  /// [favArtist] when given), so repeat reminders never read the same twice.
+  Future<void> bumpActivity({String? favArtist}) async {
     if (!_ready) await init();
     if (!_ready) return;
     try {
-      final when = tz.TZDateTime.now(tz.local).add(const Duration(hours: _afterHours));
-      await _plugin.zonedSchedule(
-        _notifId,
-        'Your mehfil is waiting 🎶',
-        'Pick up where you left off — play your On Repeat mix or paste a new link.',
-        when,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _channelId,
-            'Reminders',
-            channelDescription: 'A gentle nudge to come back to your music',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
-            icon: 'ic_stat_mehfil',
-            actions: <AndroidNotificationAction>[
-              AndroidNotificationAction('open', 'Open Mehfil',
-                  showsUserInterface: true, cancelNotification: true),
-              AndroidNotificationAction('play', 'Play On Repeat',
-                  showsUserInterface: true, cancelNotification: true),
-            ],
-          ),
-          iOS: DarwinNotificationDetails(),
-        ),
-        // Inexact so no exact-alarm permission is needed; a nudge does not need
-        // to land on the minute. allowWhileIdle so Doze does not swallow it.
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-      );
+      final (title, body) = await _nextNudge(favArtist);
+      await _scheduleNudge(_notifId, _afterHours, title, body);
+      // The longer "we miss you" tier — same rotation isn't needed; one warm
+      // line for a multi-day absence.
+      await _scheduleNudge(_awayNotifId, _awayHours, 'We miss you at the mehfil 💛',
+          'It\'s been a while — your playlists, likes and On Repeat mix are all still here.');
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: reminder schedule failed: $e');
     }
+  }
+
+  /// The next 24h-nudge copy: personalised to [favArtist] when known, else the
+  /// next entry in the persisted rotation (advanced each call so lapses vary).
+  Future<(String, String)> _nextNudge(String? favArtist) async {
+    if (favArtist != null && favArtist.trim().isNotEmpty) {
+      return (
+        _artistNudge.$1.replaceAll('{a}', favArtist),
+        _artistNudge.$2.replaceAll('{a}', favArtist),
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final i = (prefs.getInt(_rotationKey) ?? 0) % _nudges.length;
+    await prefs.setInt(_rotationKey, (i + 1) % _nudges.length);
+    return _nudges[i];
+  }
+
+  Future<void> _scheduleNudge(int id, int afterHours, String title, String body) async {
+    final when = tz.TZDateTime.now(tz.local).add(Duration(hours: afterHours));
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      when,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'Reminders',
+          channelDescription: 'A gentle nudge to come back to your music',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          icon: 'ic_stat_mehfil',
+          actions: <AndroidNotificationAction>[
+            AndroidNotificationAction('open', 'Open Mehfil',
+                showsUserInterface: true, cancelNotification: true),
+            AndroidNotificationAction('play', 'Play On Repeat',
+                showsUserInterface: true, cancelNotification: true),
+          ],
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      // Inexact so no exact-alarm permission is needed; a nudge does not need
+      // to land on the minute. allowWhileIdle so Doze does not swallow it.
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
   }
 
   /// A one-time nudge for a guest to create a free account. Scheduled ONCE ever
