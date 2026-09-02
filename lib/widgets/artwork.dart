@@ -24,7 +24,10 @@ class Artwork extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = track?.thumbnail ?? '';
     final r = BorderRadius.circular(radius);
-    return Container(
+    // Decorative: the song title/artist sit next to the cover in every row, so a
+    // screen reader shouldn't also announce an unlabeled image node.
+    return ExcludeSemantics(
+      child: Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -53,6 +56,7 @@ class Artwork extends StatelessWidget {
                 ),
         ),
       ),
+    ),
     );
   }
 

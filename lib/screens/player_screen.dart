@@ -445,39 +445,53 @@ class _Transport extends StatelessWidget {
       children: [
         IconButton(
           onPressed: controller.toggleShuffle,
+          tooltip: controller.shuffle ? 'Shuffle on' : 'Shuffle off',
           icon: Icon(Icons.shuffle_rounded,
               color: controller.shuffle ? Gold.c400 : Cream.c400, size: 24),
         ),
         IconButton(
           onPressed: controller.prev,
+          tooltip: 'Previous',
           icon: const Icon(Icons.skip_previous_rounded, color: Cream.c50, size: 34),
         ),
         StreamBuilder<bool>(
           stream: audioHandler.playbackState.map((s) => s.playing).distinct(),
           builder: (context, snap) {
             final playing = snap.data ?? false;
-            return GestureDetector(
-              onTap: controller.toggle,
-              child: Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: Cream.c50,
-                  shape: BoxShape.circle,
-                  boxShadow: kShadowLift,
+            // Semantics: the play/pause is a bare GestureDetector, so a screen
+            // reader announces nothing without an explicit button label.
+            return Semantics(
+              button: true,
+              label: playing ? 'Pause' : 'Play',
+              child: GestureDetector(
+                onTap: controller.toggle,
+                child: Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    color: Cream.c50,
+                    shape: BoxShape.circle,
+                    boxShadow: kShadowLift,
+                  ),
+                  child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: AppInk.c900, size: 32),
                 ),
-                child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: AppInk.c900, size: 32),
               ),
             );
           },
         ),
         IconButton(
           onPressed: controller.next,
+          tooltip: 'Next',
           icon: const Icon(Icons.skip_next_rounded, color: Cream.c50, size: 34),
         ),
         IconButton(
           onPressed: controller.cycleRepeat,
+          tooltip: controller.repeat == RepeatMode.one
+              ? 'Repeat one'
+              : controller.repeat == RepeatMode.off
+                  ? 'Repeat off'
+                  : 'Repeat all',
           icon: Icon(repeatIcon,
               color: controller.repeat == RepeatMode.off ? Cream.c400 : Gold.c400, size: 24),
         ),
