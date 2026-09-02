@@ -2031,8 +2031,10 @@ class PlayerController extends ChangeNotifier {
   /// as an artist deep link, the web as ?artist=).
   Future<void> shareArtist(String name) async {
     final url = '${AppConfig.backendUrl}/?artist=${Uri.encodeComponent(name)}';
+    // Kept identical to the web's artist share so it reads the same everywhere.
     await SharePlus.instance.share(ShareParams(
-        text: '🎤 $name on Mehfil — open the link to play their songs. $url'));
+        text: '🎤 $name on Mehfil — open the link and their songs play start to finish, '
+            'on one quiet screen.\n\n$url'));
   }
 
   /// Share a saved playlist from the library / home tab.
