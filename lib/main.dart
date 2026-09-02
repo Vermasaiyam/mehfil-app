@@ -482,6 +482,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       unawaited(_favArtist().then((a) => reminderService.bumpActivity(favArtist: a)));
       final action = reminderService.consumePendingAction();
       if (action == 'play') unawaited(_controller.playRecommended());
+      // Reopening from the background is a natural moment to re-check for a new
+      // build — a fresh one then surfaces the banner automatically (the build in
+      // MyApp watches UpdateService). Not under test (its dialog is not tested).
+      if (!underTest) unawaited(updateService.check());
     }
   }
 

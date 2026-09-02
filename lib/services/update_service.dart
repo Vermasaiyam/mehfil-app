@@ -62,6 +62,9 @@ class UpdateService extends ChangeNotifier {
   UpdateInfo? get info => _info;
 
   bool _optionalShown = false;
+  // The version the optional banner was last shown for. When a re-check (e.g. on
+  // resume) finds a DIFFERENT version, the banner is allowed to surface again.
+  String? _shownVersion;
 
   // ── in-app update (download + install) state ───────────────────────────────
   bool _updating = false;
@@ -105,7 +108,10 @@ class UpdateService extends ChangeNotifier {
   bool get hasOptionalToShow =>
       _info?.status == UpdateStatus.optional && !_optionalShown;
 
-  void markOptionalShown() => _optionalShown = true;
+  void markOptionalShown() {
+    _optionalShown = true;
+    _shownVersion = _info?.versionName;
+  }
 
   /// [major, minor, patch] from a version name, or null if it doesn't parse.
   static List<int>? _parseSemver(String v) {
@@ -200,9 +206,13 @@ class UpdateService extends ChangeNotifier {
 
       final apk = (j['apkUrl'] as String?);
       _latestCode = latestCode;
+      final versionName = (j['versionName'] as String?) ?? '';
+      // A newer version than the one whose banner was already shown → let it
+      // surface again (so a re-check on resume nudges about a fresh build).
+      if (versionName != _shownVersion) _optionalShown = false;
       _info = UpdateInfo(
         status: status,
-        versionName: (j['versionName'] as String?) ?? '',
+        versionName: versionName,
         apkUrl: (apk != null && apk.isNotEmpty) ? apk : _apkFallbackUrl,
         notes: (j['notes'] as String?) ?? '',
       );
@@ -313,6 +323,8 @@ class UpdateService extends ChangeNotifier {
               type: 'application/vnd.android.package-archive');
           if (open.type != ResultType.done) {
             _fail('Could not open the installer. Try again, or use the browser download.');
+          } else {
+            _installLaunched();
           }
         } catch (e) {
           if (kDebugMode) debugPrint('Mehfil: prefetched install failed: $e');
@@ -384,6 +396,8 @@ class UpdateService extends ChangeNotifier {
       if (open.type != ResultType.done) {
         if (kDebugMode) debugPrint('Mehfil: installer open: ${open.type} ${open.message}');
         _fail('Could not open the installer. Try again, or use the browser download.');
+      } else {
+        _installLaunched();
       }
     } catch (e) {
       if (_cancelRequested) return; // a cancel closed the client mid-stream
@@ -399,6 +413,17 @@ class UpdateService extends ChangeNotifier {
     _updating = false;
     _installing = false;
     _updateError = message;
+    notifyListeners();
+  }
+
+  /// The OS package installer is now open over the app — stop blocking on the
+  /// in-app "installing" screen so a FOREGROUNDED app isn't left stuck on it
+  /// ("100% then nothing"). The OS finishes the install and relaunches the new
+  /// version; a forced gate, if any, reappears underneath until then. On a
+  /// cold-launch install the process is replaced, so this was never seen there.
+  void _installLaunched() {
+    _updating = false;
+    _installing = false;
     notifyListeners();
   }
 
