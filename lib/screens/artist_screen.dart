@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
+import '../services/audio_handler.dart' show titleNamesArtist;
 import '../state/player_controller.dart';
 import 'playlist_share_sheet.dart' show showArtistShareSheet;
 import 'queue_sheet.dart';
@@ -49,6 +50,12 @@ class _ArtistScreenState extends State<ArtistScreen> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   String _searchQuery = '';
+  // Songs by this artist that are on YouTube but not JioSaavn — fetched on search
+  // and filtered to ones the artist is actually named in, so the result set isn't
+  // limited to JioSaavn's (Indian-heavy) catalogue.
+  List<Track> _ytResults = [];
+  Timer? _ytDebounce;
+  int _ytReq = 0;
 
   @override
   void initState() {
@@ -62,19 +69,29 @@ class _ArtistScreenState extends State<ArtistScreen> {
     _scroll.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
+    _ytDebounce?.cancel();
     super.dispose();
   }
 
-  /// The songs to show: the whole catalogue, or those matching the query (title
-  /// or a featured-artist name) — always drawn from THIS artist's catalogue.
+  /// The songs to show: the whole catalogue, or those matching the query — the
+  /// artist's JioSaavn catalogue filtered, PLUS any YouTube-only matches (deduped
+  /// by title). Always this artist's songs, never other artists'.
   List<Track> get _visible {
     final all = _tracks ?? const <Track>[];
     final q = _searchQuery.trim().toLowerCase();
     if (q.isEmpty) return all;
-    return all
-        .where((t) =>
-            t.title.toLowerCase().contains(q) || (t.artist ?? '').toLowerCase().contains(q))
-        .toList();
+    final out = <Track>[];
+    final seen = <String>{};
+    for (final t in [
+      ...all.where((t) =>
+          t.title.toLowerCase().contains(q) || (t.artist ?? '').toLowerCase().contains(q)),
+      ..._ytResults,
+    ]) {
+      final k = songTitleKey(t.title);
+      if (k.isEmpty || !seen.add(k)) continue;
+      out.add(t);
+    }
+    return out;
   }
 
   /// True while the catalogue is still paging in for a search (so a not-yet-found
@@ -87,12 +104,39 @@ class _ArtistScreenState extends State<ArtistScreen> {
       if (!_searching) {
         _searchCtrl.clear();
         _searchQuery = '';
+        _ytResults = [];
+        _ytDebounce?.cancel();
       }
     });
     if (_searching) {
       _searchFocus.requestFocus();
       unawaited(_loadAll()); // page in the whole catalogue so the search is global
     }
+  }
+
+  /// Set the query and debounce a YouTube search for this artist's songs that
+  /// aren't on JioSaavn — kept to results the artist is actually named in.
+  void _onQueryChanged(String v) {
+    setState(() => _searchQuery = v);
+    _ytDebounce?.cancel();
+    final q = v.trim();
+    if (q.isEmpty) {
+      if (_ytResults.isNotEmpty) setState(() => _ytResults = []);
+      return;
+    }
+    _ytDebounce = Timer(const Duration(milliseconds: 400), () => _searchYouTube(q));
+  }
+
+  Future<void> _searchYouTube(String q) async {
+    final req = ++_ytReq;
+    final hits = await context.read<PlayerController>().searchYouTube('${widget.name} $q');
+    if (!mounted || req != _ytReq) return;
+    // Keep only results the artist is actually named in, so a general YouTube
+    // match for the query alone (a different artist) never sneaks in.
+    final mine = hits
+        .where((t) => titleNamesArtist('${t.title} ${t.artist ?? ''}', widget.name))
+        .toList();
+    setState(() => _ytResults = mine);
   }
 
   /// Page through the rest of the artist's catalogue (bounded) so a search sees
@@ -197,7 +241,7 @@ class _ArtistScreenState extends State<ArtistScreen> {
                 style: const TextStyle(color: Cream.c50, fontSize: 16),
                 cursorColor: Gold.c400,
                 textInputAction: TextInputAction.search,
-                onChanged: (v) => setState(() => _searchQuery = v),
+                onChanged: _onQueryChanged,
                 decoration: InputDecoration(
                   hintText: 'Search ${widget.name}…',
                   hintStyle: const TextStyle(color: Cream.c600, fontSize: 16),
