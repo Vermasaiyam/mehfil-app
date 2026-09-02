@@ -27,6 +27,7 @@ import 'services/voice_intent_service.dart';
 import 'services/jam.dart';
 import 'services/jam_service.dart';
 import 'screens/jam_sheet.dart';
+import 'widgets/connectors.dart';
 import 'services/firebase_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/library_service.dart';
@@ -536,6 +537,13 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         scaffoldMessengerKey.currentState?.showSnackBar(
             const SnackBar(content: Text('Could not open that artist.')));
       }
+      return;
+    }
+    // A YouTube channel link has no single playable item — open the connector
+    // (pre-filled) so its public playlists can be brought across.
+    if (_controller.channelLink(link) != null) {
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) unawaited(showConnectorsSheet(ctx, link));
       return;
     }
     // voicePlay, not open: an assistant's App Action arrives here as the words

@@ -20,6 +20,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
+import '../widgets/connectors.dart';
 import '../widgets/glass.dart';
 import '../widgets/taste_shelf.dart';
 import '../services/network_quality.dart';
@@ -693,6 +694,14 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Could not open that artist.')));
       }
+      return;
+    }
+    // A YouTube channel link has no single playable item — open the connector
+    // (pre-filled) so its public playlists can be brought across.
+    if (c.channelLink(link) != null) {
+      _input.clear();
+      setState(() => _query = '');
+      showConnectorsSheet(context, link);
       return;
     }
     await c.open(link);

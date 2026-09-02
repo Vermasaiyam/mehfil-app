@@ -12,7 +12,12 @@ import 'offline_dialog.dart';
 /// Private playlists and Liked Songs stay on YouTube — only public ones can be
 /// read, and the copy says so honestly.
 class Connectors extends StatefulWidget {
-  const Connectors({super.key});
+  const Connectors({super.key, this.initialQuery});
+
+  /// A channel link to pre-fill and look up straight away — set when a channel
+  /// link is pasted into the main box and this opens in its own sheet.
+  final String? initialQuery;
+
   @override
   State<Connectors> createState() => _ConnectorsState();
 }
@@ -23,6 +28,19 @@ class _ConnectorsState extends State<Connectors> {
   String? _error;
   String? _channelName;
   List<ChannelPlaylist> _results = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    final seed = widget.initialQuery?.trim();
+    if (seed != null && seed.isNotEmpty) {
+      _input.text = seed;
+      // After the first frame so context (offline check) and the field are ready.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _find();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -156,4 +174,49 @@ class _ConnectorsState extends State<Connectors> {
       ],
     );
   }
+}
+
+/// Open the channel connector in its own sheet, pre-filled with [seed] and
+/// looking it up at once — used when a channel link is pasted into the main box
+/// (a channel has no single playable item, so it opens this rather than playing).
+Future<void> showConnectorsSheet(BuildContext context, String seed) {
+  final c = context.read<PlayerController>();
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (_) => ChangeNotifierProvider.value(
+      value: c,
+      child: SafeArea(
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.7,
+          minChildSize: 0.4,
+          maxChildSize: 0.92,
+          expand: false,
+          builder: (_, scroll) => Container(
+            decoration: const BoxDecoration(
+              color: AppInk.c800,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+            ),
+            child: ListView(
+              controller: scroll,
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Connectors(initialQuery: seed),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

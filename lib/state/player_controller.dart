@@ -333,6 +333,7 @@ class PlayerController extends ChangeNotifier {
     final t = _unwrapSelfLink(input.trim()) ?? input.trim();
     return spotifyShortLink(t) != null ||
         artistLink(t) != null ||
+        channelLink(t) != null ||
         _isImportLink(t) ||
         _mixParams(t) != null ||
         _playlistId(t) != null ||
@@ -351,6 +352,58 @@ class PlayerController extends ChangeNotifier {
   /// Expand a spotify.link short link to its canonical open.spotify.com URL (via
   /// the backend). Null on failure.
   Future<String?> expandSpotifyShortLink(String shortUrl) => _api.spotifyResolve(shortUrl);
+
+  /// A YouTube channel path (`@handle`, `channel/UC…`, `c/name`, `user/name`),
+  /// normalised, else null. Mirrors the web channelPath. NB: a bare word is read
+  /// as a forgotten @handle — fine in the connector box, but the search/paste box
+  /// must use [channelLink], which ignores bare words (they are searches).
+  String? channelPath(String input) {
+    final raw = input.trim();
+    if (raw.isEmpty || raw.length > 2048 || raw.contains('..')) return null;
+    final handle = RegExp(r'^@[A-Za-z0-9_.\-]{1,60}$');
+    final name = RegExp(r'^[A-Za-z0-9_.\-]{1,80}$');
+    final channelId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
+    const reserved = {
+      'watch', 'playlist', 'results', 'feed', 'shorts', 'embed', 'live',
+      'hashtag', 'channel', 'c', 'user', 'gaming', 'premium', 'account',
+      'oembed', 'v', 'about',
+    };
+    String? asName(String s) =>
+        name.hasMatch(s) && !reserved.contains(s.toLowerCase()) ? '@$s' : null;
+    if (handle.hasMatch(raw)) return raw;
+    if (channelId.hasMatch(raw)) return 'channel/$raw';
+    final looksUrl = raw.contains('/') ||
+        RegExp(r'^https?:', caseSensitive: false).hasMatch(raw) ||
+        RegExp(r'youtube\.com', caseSensitive: false).hasMatch(raw);
+    if (!looksUrl) return asName(raw);
+    Uri url;
+    try {
+      url = Uri.parse(raw.startsWith('http') ? raw : 'https://$raw');
+    } catch (_) {
+      return null;
+    }
+    if (!RegExp(r'^((www|m|music)\.)?youtube\.com$').hasMatch(url.host)) return null;
+    final parts = url.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (parts.isEmpty) return null;
+    if (handle.hasMatch(parts[0])) return parts[0];
+    if ((parts[0] == 'channel' || parts[0] == 'c' || parts[0] == 'user') &&
+        parts.length > 1) {
+      final seg = parts[1];
+      final ok = parts[0] == 'channel' ? channelId.hasMatch(seg) : name.hasMatch(seg);
+      return ok ? '${parts[0]}/$seg' : null;
+    }
+    return asName(parts[0]);
+  }
+
+  /// A channel link only when the text looks like a link or an @handle — never a
+  /// bare word (which is a search). Use this from the search/paste box.
+  String? channelLink(String text) {
+    final v = text.trim();
+    final looksLink = RegExp(r'youtube\.com', caseSensitive: false).hasMatch(v) ||
+        v.startsWith('@') ||
+        RegExp(r'^https?:', caseSensitive: false).hasMatch(v);
+    return looksLink ? channelPath(v) : null;
+  }
 
   /// The Spotify artist id in a `.../artist/<id>` URL or a `spotify:artist:<id>`
   /// URI, else null.
