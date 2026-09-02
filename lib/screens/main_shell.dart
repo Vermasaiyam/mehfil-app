@@ -563,7 +563,7 @@ class _SearchTab extends StatefulWidget {
   State<_SearchTab> createState() => _SearchTabState();
 }
 
-class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
+class _SearchTabState extends State<_SearchTab> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   // The debounced query that drives the live results. Empty = show the browse
@@ -574,12 +574,6 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
   // Bumped when a term is added to the history, so the recent-searches chips
   // (keyed on it) reload the next time the browse page shows.
   int _historyVersion = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
 
   /// Focus the search bar — called by the shell when the Home launcher or the
   /// Search tab is opened.
@@ -622,25 +616,9 @@ class _SearchTabState extends State<_SearchTab> with WidgetsBindingObserver {
     });
   }
 
-  // The Search tab is kept alive in the shell's IndexedStack, so a half-typed
-  // query would otherwise still be in the box when the app is reopened after a
-  // background/kill. Clear it when the app leaves the foreground, so it always
-  // opens fresh (a true cold start already starts empty).
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
-      _debounce?.cancel();
-      if (_input.text.isNotEmpty) _input.clear();
-      if (_query.isNotEmpty && mounted) setState(() => _query = '');
-    }
-  }
-
   @override
   void dispose() {
     _debounce?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
     _input.dispose();
     _focus.dispose();
     super.dispose();
