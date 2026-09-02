@@ -415,7 +415,8 @@ class Resolver {
   Future<({String title, String? author})?> _oembed(String videoId) async {
     try {
       final res = await http.get(Uri.parse(
-          'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json'));
+          'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json'))
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final title = (data['title'] as String?)?.trim();

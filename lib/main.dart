@@ -211,6 +211,30 @@ Future<void> bootstrap() async {
           unawaited(Sentry.captureException(details.exception, stackTrace: details.stack));
         }
       };
+      // Errors that surface through engine/platform callbacks can bypass the
+      // runZonedGuarded boundary — catch those too so nothing vanishes silently.
+      WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
+        _onZoneError(error, stack);
+        return true;
+      };
+      // A widget-build exception in release otherwise shows Flutter's grey error
+      // box. Replace it with a plain branded panel so a failed subtree reads as a
+      // hiccup, not the app breaking. (Left default in debug for the real error.)
+      if (!kDebugMode) {
+        ErrorWidget.builder = (_) => Container(
+              color: AppInk.c900,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(24),
+              child: const Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  'Something went wrong here.\nTry again in a moment.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Cream.c400, fontSize: 14),
+                ),
+              ),
+            );
+      }
     }
 
     // Firebase first, but optional: with no config the whole accounts layer is
