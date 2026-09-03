@@ -112,7 +112,11 @@ class _JamSheetState extends State<_JamSheet> {
     final signedIn = context.watch<AuthService>().user != null;
 
     return SafeArea(
-      child: Container(
+      // Lift the whole sheet above the on-screen keyboard so the join-code field
+      // is never hidden behind it.
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Container(
         decoration: const BoxDecoration(
           color: AppInk.c800,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -162,6 +166,7 @@ class _JamSheetState extends State<_JamSheet> {
             else
               ..._startOrJoin(jam),
           ],
+        ),
         ),
       ),
     );

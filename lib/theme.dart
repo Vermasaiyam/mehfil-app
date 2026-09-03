@@ -105,3 +105,17 @@ ThemeData mehfilTheme() {
     ),
   );
 }
+
+/// Lifts a bottom-sheet's content above the on-screen keyboard, so a text field
+/// inside the sheet is never hidden behind it. Wrap a sheet's root with this
+/// (the sheet must be opened with `isScrollControlled: true`).
+class KeyboardInsets extends StatelessWidget {
+  const KeyboardInsets({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: child,
+      );
+}
