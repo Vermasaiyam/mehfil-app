@@ -174,8 +174,8 @@ class UpdateService extends ChangeNotifier {
 
       // How urgent the update is comes from the version-NAME (semver) jump:
       //   • major (1.x.x → 2.x.x)  → mandatory at once (0 waits)
-      //   • minor (x.1.x → x.2.x)  → allow 3 launches before it is forced
-      //   • patch (x.x.1 → x.x.2)  → allow 5 launches before it is forced
+      //   • minor (x.1.x → x.2.x)  → allow 4 launches before it is forced
+      //   • patch (x.x.1 → x.x.2)  → allow 7 launches before it is forced
       // A "wait" is one launch on which the update was available and not taken.
       // The manifest's minVersionCode stays a hard emergency override. Falls back
       // to the plain versionCode comparison when either version name won't parse.
@@ -185,7 +185,7 @@ class UpdateService extends ChangeNotifier {
 
       final UpdateStatus status;
       if (bump > 0) {
-        final allowance = bump == 3 ? 0 : (bump == 2 ? 3 : 5);
+        final allowance = bump == 3 ? 0 : (bump == 2 ? 4 : 7);
         final waits = await _bumpWaits((j['versionName'] as String?) ?? '');
         status = (waits > allowance || installed < minCode)
             ? UpdateStatus.forced
