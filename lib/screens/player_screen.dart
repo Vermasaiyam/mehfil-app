@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
+import '../models/track.dart';
 import '../nav.dart';
 import '../services/audio_handler.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/artists_sheet.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/shimmer.dart';
@@ -339,33 +341,40 @@ class _TitleBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = controller.current;
+    // Tapping the title/artist opens the artists in this song — each one leads to
+    // that artist's screen. Nothing to open when there's no artist credit.
+    final names = artistNames(t?.artist);
     // Title/artist left, the heart on the right — Spotify's single most
     // recognizable row. The like used to be buried in the bottom strip.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                t?.title ?? 'Nothing playing',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: Cream.c50, fontSize: 24, height: 1.15, fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
-              ),
-              if (t?.artist != null) ...[
-                const SizedBox(height: 6),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: names.isEmpty ? null : () => openArtists(context, names),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  t!.artist!.toUpperCase(),
-                  maxLines: 1,
+                  t?.title ?? 'Nothing playing',
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      color: Cream.c400, fontSize: 11.5, letterSpacing: 2),
+                      color: Cream.c50, fontSize: 24, height: 1.15, fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
                 ),
+                if (t?.artist != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    t!.artist!.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Cream.c400, fontSize: 11.5, letterSpacing: 2),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         const SizedBox(width: 12),

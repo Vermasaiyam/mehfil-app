@@ -147,6 +147,27 @@ bool titleNamesArtist(String title, String artist) {
   return artistWords.isNotEmpty && artistWords.every(titleWords.contains);
 }
 
+/// The individual artists named in a joined credit — "Ikka, Dino James &
+/// Badshah", "Lashcurry x Aditya Pushkarna", "Arijit Singh feat. Shreya" — so
+/// tapping the credit can offer each one on its own (the "open this artist"
+/// sheet). Splits on comma, ampersand, semicolon, a spaced "x", and feat/ft;
+/// trims, drops empties and de-duplicates case-insensitively, keeping order.
+/// A single plain name comes back as a one-element list. Kept in step with the
+/// website's artistNames (lib/format.ts).
+List<String> artistNames(String? credit) {
+  if (credit == null) return const [];
+  final parts = credit.split(
+      RegExp(r',|&|;|\s+x\s+|\s+feat\.?\s+|\s+ft\.?\s+', caseSensitive: false));
+  final out = <String>[];
+  final seen = <String>{};
+  for (final p in parts) {
+    final name = p.trim();
+    if (name.isEmpty) continue;
+    if (seen.add(name.toLowerCase())) out.add(name);
+  }
+  return out;
+}
+
 /// The real singer/author hidden in a YouTube music title, or null when the
 /// title doesn't reveal one.
 ///
