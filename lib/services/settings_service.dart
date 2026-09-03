@@ -54,10 +54,10 @@ class SettingsService extends ChangeNotifier {
   bool _autoBackupEnabled = true;
   bool get autoBackupEnabled => _autoBackupEnabled;
 
-  /// Crossfade length in seconds between songs, 0 = off (default). Opt-in — the
-  /// audio engine only fades when this is &gt; 0, so the default playback path is
-  /// unchanged. Pushed to the handler via [onCrossfadeChanged].
-  int _crossfadeSeconds = 0;
+  /// Crossfade length in seconds between songs, 0 = off. On by default at 6s so
+  /// songs blend out of the box; the listener can lower it or turn it off. Pushed
+  /// to the handler via [onCrossfadeChanged].
+  int _crossfadeSeconds = 6;
   int get crossfadeSeconds => _crossfadeSeconds;
   void Function(int seconds)? onCrossfadeChanged;
 
@@ -101,9 +101,9 @@ class SettingsService extends ChangeNotifier {
     await prefs.setDouble(_bassKey, _bassBoost);
   }
 
-  /// "Canvas" — a slow living-cover animation on the now-playing artwork. Off by
+  /// "Canvas" — a slow living-cover animation on the now-playing artwork. On by
   /// default; purely visual, it never affects playback.
-  bool _canvasEnabled = false;
+  bool _canvasEnabled = true;
   bool get canvasEnabled => _canvasEnabled;
   Future<void> setCanvasEnabled(bool on) async {
     _canvasEnabled = on;
@@ -149,10 +149,10 @@ class SettingsService extends ChangeNotifier {
     _loginPromptSeen = prefs.getBool(_loginPromptKey) ?? false;
     _readTaste(prefs.getString(_tasteKey));
     _autoBackupEnabled = prefs.getBool(_autoBackupKey) ?? true;
-    _crossfadeSeconds = prefs.getInt(_crossfadeKey) ?? 0;
+    _crossfadeSeconds = prefs.getInt(_crossfadeKey) ?? 6;
     _eqEnabled = prefs.getBool(_eqEnabledKey) ?? false;
     _bassBoost = prefs.getDouble(_bassKey) ?? 0;
-    _canvasEnabled = prefs.getBool(_canvasKey) ?? false;
+    _canvasEnabled = prefs.getBool(_canvasKey) ?? true;
     final rawGains = prefs.getString(_eqGainsKey);
     if (rawGains != null && rawGains.isNotEmpty) {
       try {
