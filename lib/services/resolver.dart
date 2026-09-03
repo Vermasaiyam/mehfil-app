@@ -422,12 +422,42 @@ class Resolver {
       // whole open over METADATA: fetch the title from oEmbed (token-free and
       // reliable) so JioSaavn can be searched, and let the play chain resolve
       // the audio. A bare track is the last resort so the song can still open.
-      final meta = await _oembed(videoId);
+      //
+      // Fetch the LENGTH too (token-free, from the watch page): it is the one
+      // signal that keeps the played audio matching the video — without it the
+      // length gate is off, and JioSaavn hands back a different-length recording
+      // (a cover, a studio cut of a live performance) that plays over the real
+      // song ("wrong audio"). Both run in parallel so the fallback stays quick.
+      final metaF = _oembed(videoId);
+      final lenF = _watchPageLength(videoId);
+      final meta = await metaF;
+      final seconds = await lenF;
       return _ytTrack(
         videoId: videoId,
         title: meta?.title ?? 'YouTube video',
         author: meta?.author,
+        seconds: seconds,
       );
+    }
+  }
+
+  /// The video's length in seconds, scraped token-free from the watch page's
+  /// `lengthSeconds` — the one field oEmbed omits. It matters because the length
+  /// gate that rejects a different-length JioSaavn recording is OFF when the
+  /// length is unknown, and youtube_explode's metadata (which carries it) is
+  /// exactly what is blocked on the devices that fall back to here. Null on any
+  /// failure, so the gate simply stays off as it did before.
+  Future<int?> _watchPageLength(String videoId) async {
+    try {
+      final res = await http
+          .get(Uri.parse('https://www.youtube.com/watch?v=$videoId'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final m = RegExp(r'"lengthSeconds":"(\d+)"').firstMatch(res.body);
+      final s = m == null ? 0 : (int.tryParse(m.group(1)!) ?? 0);
+      return s > 0 ? s : null;
+    } catch (_) {
+      return null;
     }
   }
 
