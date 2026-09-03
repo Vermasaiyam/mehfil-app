@@ -297,6 +297,8 @@ Future<void> bootstrap() async {
     // Keep automatic offline backup in step with the listener's setting.
     audioHandler.autoBackup = settings.autoBackupEnabled;
     settings.addListener(() => audioHandler.autoBackup = settings.autoBackupEnabled);
+    audioHandler.setCrossfade(settings.crossfadeSeconds);
+    settings.onCrossfadeChanged = audioHandler.setCrossfade;
 
     // Keep the home-screen widget in step with what's playing (de-duped inside).
     final homeWidget = HomeWidgetService();

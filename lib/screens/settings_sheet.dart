@@ -88,6 +88,25 @@ class SettingsSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
+          Text('Crossfade',
+              style: TextStyle(
+                  color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+              set.crossfadeSeconds == 0
+                  ? 'Off — songs change with a clean cut.'
+                  : 'Songs fade into each other over ${set.crossfadeSeconds}s.',
+              style: TextStyle(color: Cream.c400, fontSize: 13)),
+          Slider(
+            value: set.crossfadeSeconds.toDouble(),
+            min: 0,
+            max: 12,
+            divisions: 12,
+            activeColor: Gold.c400,
+            label: set.crossfadeSeconds == 0 ? 'Off' : '${set.crossfadeSeconds}s',
+            onChanged: (v) => set.setCrossfadeSeconds(v.round()),
+          ),
+          const SizedBox(height: 24),
           Text('Offline music',
               style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),

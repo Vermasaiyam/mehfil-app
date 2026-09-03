@@ -77,6 +77,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (videoMode) return; // Theater's video drives advancement, not audio.
       if (repeat == RepeatMode.one) {
         _player.seek(Duration.zero);
+        _resetFade(); // the tail fade left it quiet — restore for the replay
+        _fadedInItem = null; // let it fade back in on the replay
         _player.play();
       } else {
         _advance();
@@ -91,6 +93,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // The clock moved past 0 — the source is actually producing audio, so the
       // stall backstop is no longer needed.
       if (_stallTimer != null && pos > const Duration(seconds: 1)) _cancelStall();
+      // Crossfade runs off the raw stream (before the 1/s broadcast throttle
+      // below) so the fade stays smooth. A no-op unless the listener enabled it.
+      _tickCrossfade(pos);
       if ((pos - _lastPosBroadcast).abs() < const Duration(milliseconds: 900)) return;
       _lastPosBroadcast = pos;
       _broadcastState(_player.playbackEvent);
@@ -420,8 +425,100 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
   double get speed => _player.speed;
 
-  /// Set the output volume (0..1) — used by the Recap's mute toggle.
-  Future<void> setVolume(double v) => _player.setVolume(v.clamp(0.0, 1.0));
+  /// Set the output volume (0..1) — used by the Recap's mute toggle. Kept as the
+  /// listener's base level; the crossfade fader multiplies on top of it.
+  Future<void> setVolume(double v) async {
+    _userVolume = v.clamp(0.0, 1.0);
+    await _applyVolume();
+  }
+
+  // ── crossfade (opt-in; 0 = off, the default) ───────────────────────────────
+  // Eases the outgoing track's volume down over its last N seconds and the
+  // incoming track's up over its first N. A pure volume fade on the one player —
+  // no overlap, no second source — so it never touches the queue/advance/media
+  // -session logic. When [crossfadeSeconds] is 0 the fader multiplier stays 1
+  // and playback is byte-for-byte what it was.
+  int crossfadeSeconds = 0;
+  void setCrossfade(int s) {
+    crossfadeSeconds = s.clamp(0, 12);
+    if (crossfadeSeconds == 0) _resetFade();
+  }
+
+  double _userVolume = 1.0; // the listener's chosen level
+  double _fadeMul = 1.0; // 0..1 crossfade multiplier
+  Timer? _fadeTimer;
+  bool _fadingOut = false;
+  String? _fadedInItem; // media id we've already faded in, so it runs once
+
+  Future<void> _applyVolume() =>
+      _player.setVolume((_userVolume * _fadeMul).clamp(0.0, 1.0));
+
+  void _resetFade() {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _fadingOut = false;
+    _fadeMul = 1.0;
+    _applyVolume();
+  }
+
+  void _startFadeIn() {
+    _fadeTimer?.cancel();
+    _fadingOut = false;
+    if (crossfadeSeconds <= 0) {
+      _fadeMul = 1.0;
+      _applyVolume();
+      return;
+    }
+    final total = crossfadeSeconds * 1000;
+    final start = DateTime.now();
+    _fadeMul = 0.0;
+    _applyVolume();
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
+      final e = DateTime.now().difference(start).inMilliseconds;
+      _fadeMul = (e / total).clamp(0.0, 1.0);
+      _applyVolume();
+      if (e >= total) {
+        _fadeMul = 1.0;
+        _applyVolume();
+        t.cancel();
+      }
+    });
+  }
+
+  void _startFadeOut() {
+    if (_fadingOut || crossfadeSeconds <= 0) return;
+    _fadingOut = true;
+    _fadeTimer?.cancel();
+    final total = crossfadeSeconds * 1000;
+    final startMul = _fadeMul;
+    final start = DateTime.now();
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
+      final e = DateTime.now().difference(start).inMilliseconds;
+      _fadeMul = (startMul * (1 - e / total)).clamp(0.0, 1.0);
+      _applyVolume();
+      if (e >= total) t.cancel();
+    });
+  }
+
+  /// Drive the crossfade off the position stream: fade a fresh track in, and
+  /// begin fading out once it's inside its last [crossfadeSeconds]. A no-op when
+  /// crossfade is off. Called from the position listener.
+  void _tickCrossfade(Duration pos) {
+    if (crossfadeSeconds <= 0 || videoMode || !_player.playing) return;
+    final itemId = mediaItem.value?.id;
+    if (itemId != null && itemId != _fadedInItem && pos < const Duration(seconds: 2)) {
+      _fadedInItem = itemId;
+      _startFadeIn();
+    }
+    final dur = _player.duration;
+    if (dur != null) {
+      final remaining = dur - pos;
+      if (remaining > Duration.zero &&
+          remaining <= Duration(seconds: crossfadeSeconds)) {
+        _startFadeOut();
+      }
+    }
+  }
 
   List<Track> get tracks => List.unmodifiable(_queue);
   int get currentIndex => _index;
@@ -1445,6 +1542,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   @override
   Future<void> seek(Duration position) {
     if (videoMode) return onVideoSeek?.call(position) ?? Future<void>.value();
+    // A manual seek can jump out of (or into) the crossfade tail — clear the
+    // fade state so a scrub back from the end doesn't leave the volume ducked.
+    if (crossfadeSeconds > 0) _resetFade();
     return _player.seek(position);
   }
 

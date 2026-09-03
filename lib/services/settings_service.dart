@@ -16,6 +16,7 @@ class SettingsService extends ChangeNotifier {
   static const _tasteKey = 'mehfil.taste.v1'; // {genres:[], artists:[]}
   static const _tasteSeenKey = 'mehfil.tasteSeen.v1';
   static const _loginPromptKey = 'mehfil.loginPrompt.v1';
+  static const _crossfadeKey = 'mehfil.crossfade.v1';
 
   /// Whether the one-time first-run "sign in to sync" nudge has been shown.
   bool _loginPromptSeen = true; // assume seen until load says otherwise
@@ -48,6 +49,23 @@ class SettingsService extends ChangeNotifier {
   /// stop the app filling storage on its own — manual "Save offline" still works.
   bool _autoBackupEnabled = true;
   bool get autoBackupEnabled => _autoBackupEnabled;
+
+  /// Crossfade length in seconds between songs, 0 = off (default). Opt-in — the
+  /// audio engine only fades when this is &gt; 0, so the default playback path is
+  /// unchanged. Pushed to the handler via [onCrossfadeChanged].
+  int _crossfadeSeconds = 0;
+  int get crossfadeSeconds => _crossfadeSeconds;
+  void Function(int seconds)? onCrossfadeChanged;
+
+  Future<void> setCrossfadeSeconds(int s) async {
+    final v = s.clamp(0, 12);
+    if (_crossfadeSeconds == v) return;
+    _crossfadeSeconds = v;
+    notifyListeners();
+    onCrossfadeChanged?.call(v);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_crossfadeKey, v);
+  }
 
   /// The hard ceiling on the OS text-scale we honour. Past this, buttons and
   /// rows stop fitting; the app grows text up to here and no further.
@@ -86,6 +104,7 @@ class SettingsService extends ChangeNotifier {
     _loginPromptSeen = prefs.getBool(_loginPromptKey) ?? false;
     _readTaste(prefs.getString(_tasteKey));
     _autoBackupEnabled = prefs.getBool(_autoBackupKey) ?? true;
+    _crossfadeSeconds = prefs.getInt(_crossfadeKey) ?? 0;
     notifyListeners();
   }
 
