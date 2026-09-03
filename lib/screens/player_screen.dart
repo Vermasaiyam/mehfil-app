@@ -226,6 +226,8 @@ class _OverflowMenu extends StatelessWidget {
             } else {
               c.shareCurrent();
             }
+          case 'story':
+            if (c.current != null) showSongStoryShareSheet(context, c.current!);
         }
       },
       itemBuilder: (_) => [
@@ -237,6 +239,7 @@ class _OverflowMenu extends StatelessWidget {
         _item('sleep', Icons.bedtime_rounded, _sleepLabel(c)),
         if (hasTrack) _item('save', Icons.download_rounded, 'Save'),
         _item('share', Icons.ios_share_rounded, 'Share'),
+        if (hasTrack) _item('story', Icons.auto_awesome_rounded, 'Share as story'),
       ],
     );
   }

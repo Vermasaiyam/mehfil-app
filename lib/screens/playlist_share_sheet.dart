@@ -71,6 +71,18 @@ Future<void> showSongShareSheet(BuildContext context, Track track) {
   );
 }
 
+/// A song as a 9:16 story image — for Instagram / WhatsApp status.
+Future<void> showSongStoryShareSheet(BuildContext context, Track track) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-story',
+    card: (_) => _SongStoryCard(track: track),
+    images: [track.thumbnail],
+    copyLink: (c) async => c.linkForTrack(track),
+    onShare: (c, path) => c.shareTrack(track, imagePath: path),
+  );
+}
+
 /// And for Mehfil itself — a branded card people can post to bring others in.
 Future<void> showAppShareSheet(BuildContext context) {
   return _openShareSheet(
@@ -588,6 +600,69 @@ class _SongShareCard extends StatelessWidget {
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 13)),
           ],
           const SizedBox(height: 16),
+          const _Wordmark(right: 'Now playing'),
+        ],
+      ),
+    );
+  }
+}
+
+/// A 9:16 story card for Instagram / WhatsApp status — full-bleed, big art,
+/// title/artist and the wordmark. Captured at 3× → a 1080×1920 PNG. Same MEHFIL
+/// styling as the square card, just sized for a story.
+class _SongStoryCard extends StatelessWidget {
+  const _SongStoryCard({required this.track});
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 300,
+      height: 533, // 9:16
+      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 44),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Spacer(),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: CachedNetworkImage(
+              imageUrl: track.thumbnail,
+              width: 230,
+              height: 230,
+              fit: BoxFit.cover,
+              placeholder: (_, __) => _coverFallback(230),
+              errorWidget: (_, __, ___) => _coverFallback(230),
+            ),
+          ),
+          const SizedBox(height: 26),
+          Text(track.title,
+              maxLines: 3,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  height: 1.15)),
+          if ((track.artist ?? '').isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(track.artist!,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 14)),
+          ],
+          const Spacer(),
           const _Wordmark(right: 'Now playing'),
         ],
       ),
