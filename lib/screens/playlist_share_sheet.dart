@@ -93,9 +93,10 @@ Future<void> showAppShareSheet(BuildContext context) {
     fileName: 'mehfil',
     card: (_) => const _AppShareCard(),
     storyCard: (_) => const _StoryCard(
+        assetCover: 'assets/images/logo.png',
         title: 'Mehfil',
         subtitle: 'A quieter way to listen.',
-        footerRight: 'mehfil.app'),
+        footerRight: 'mehfilmusic.vercel.app'),
     copyLink: (c) async => c.linkForApp(),
     onShare: (c, path) => c.shareApp(imagePath: path),
   );
@@ -657,11 +658,16 @@ class _SongShareCard extends StatelessWidget {
 class _StoryCard extends StatelessWidget {
   const _StoryCard({
     this.cover,
+    this.assetCover,
     required this.title,
     this.subtitle,
     this.footerRight = 'Now playing',
   });
   final String? cover;
+
+  /// A bundled asset (the Mehfil logo) used as the hero when there's no network
+  /// cover — for the Mehfil-invite card, so the logo blends into the gradient.
+  final String? assetCover;
   final String title;
   final String? subtitle;
   final String footerRight;
@@ -687,16 +693,18 @@ class _StoryCard extends StatelessWidget {
           const Spacer(),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: hasCover
-                ? CachedNetworkImage(
-                    imageUrl: cover!,
-                    width: 230,
-                    height: 230,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => _coverFallback(230),
-                    errorWidget: (_, __, ___) => _coverFallback(230),
-                  )
-                : _coverFallback(230),
+            child: assetCover != null
+                ? Image.asset(assetCover!, width: 230, height: 230, fit: BoxFit.cover)
+                : hasCover
+                    ? CachedNetworkImage(
+                        imageUrl: cover!,
+                        width: 230,
+                        height: 230,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => _coverFallback(230),
+                        errorWidget: (_, __, ___) => _coverFallback(230),
+                      )
+                    : _coverFallback(230),
           ),
           const SizedBox(height: 26),
           Text(title,
@@ -787,8 +795,24 @@ class _AppShareCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.graphic_eq_rounded, color: Gold.c400, size: 34),
-          const SizedBox(height: 12),
+          // The Mehfil logo as the hero — its dark-purple ground blends into the
+          // card's indigo gradient; a soft gold glow lifts it off the panel.
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                    color: Gold.c400.withValues(alpha: 0.28),
+                    blurRadius: 28,
+                    spreadRadius: -4),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Image.asset('assets/images/logo.png', width: 92, height: 92),
+            ),
+          ),
+          const SizedBox(height: 14),
           const Text('MEHFIL',
               style: TextStyle(
                   color: Colors.white,
