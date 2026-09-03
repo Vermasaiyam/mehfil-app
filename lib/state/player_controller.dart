@@ -1554,6 +1554,53 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── sleep timer ────────────────────────────────────────────────────────────
+  // Stop playback after a set time (or at the end of the current song), the way
+  // people fall asleep to music. A plain wall-clock Timer that pauses the same
+  // engine everything else drives — no engine change.
+  Timer? _sleepTimer;
+  DateTime? _sleepFireAt; // when it will pause; for a live countdown in the UI
+
+  /// True while a sleep timer is armed.
+  bool get sleepActive => _sleepTimer?.isActive ?? false;
+
+  /// How long until playback pauses, or null if no timer is set.
+  Duration? get sleepRemaining {
+    final at = _sleepFireAt;
+    if (at == null) return null;
+    final left = at.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// Arm a countdown timer; [d] null cancels it. Pauses (does not stop) so the
+  /// queue survives and a tap resumes where it left off.
+  void setSleepTimer(Duration? d) {
+    _sleepTimer?.cancel();
+    if (d == null || d <= Duration.zero) {
+      _sleepTimer = null;
+      _sleepFireAt = null;
+    } else {
+      _sleepFireAt = DateTime.now().add(d);
+      _sleepTimer = Timer(d, () {
+        handler.pause();
+        _sleepTimer = null;
+        _sleepFireAt = null;
+        notifyListeners();
+      });
+    }
+    notifyListeners();
+  }
+
+  /// Stop at the end of the current song — timed to the audio remaining, so it
+  /// lands on the track boundary without hooking the completion path.
+  void setSleepAtEndOfTrack() {
+    final dur = handler.player.duration;
+    final pos = handler.player.position;
+    if (dur == null) return;
+    final left = dur - pos;
+    setSleepTimer(left > Duration.zero ? left : const Duration(seconds: 1));
+  }
+
   // ── resume where you left off ──────────────────────────────────────────────
 
   bool _restoring = false;
@@ -2725,6 +2772,7 @@ class PlayerController extends ChangeNotifier {
     _saveTimer?.cancel();
     _statsTimer?.cancel();
     _syncDebounce?.cancel();
+    _sleepTimer?.cancel();
     _resolver.dispose();
     super.dispose();
   }

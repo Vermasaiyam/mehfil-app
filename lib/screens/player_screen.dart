@@ -211,6 +211,13 @@ class _OverflowMenu extends StatelessWidget {
                   builder: (_) => SafeArea(
                       top: false, child: SpeedSheet(controller: c)),
                 ));
+          case 'sleep':
+            openOnce('sleep', () => showModalBottomSheet(
+                  context: context,
+                  backgroundColor: Colors.transparent,
+                  builder: (_) => ChangeNotifierProvider.value(
+                      value: c, child: SleepSheet(controller: c)),
+                ));
           case 'save':
             if (c.current != null) downloadFlow(context, [c.current!]);
           case 'share':
@@ -227,10 +234,18 @@ class _OverflowMenu extends StatelessWidget {
         _item('lyrics', Icons.article_outlined, 'Lyrics'),
         _item('speed', Icons.speed_rounded,
             c.speed == 1.0 ? 'Playback speed' : 'Speed · ${c.speed}×'),
+        _item('sleep', Icons.bedtime_rounded, _sleepLabel(c)),
         if (hasTrack) _item('save', Icons.download_rounded, 'Save'),
         _item('share', Icons.ios_share_rounded, 'Share'),
       ],
     );
+  }
+
+  String _sleepLabel(PlayerController c) {
+    final left = c.sleepRemaining;
+    if (left == null) return 'Sleep timer';
+    final m = left.inMinutes;
+    return m > 0 ? 'Sleep · ${m}m left' : 'Sleep · ${left.inSeconds}s left';
   }
 
   PopupMenuItem<String> _item(String value, IconData icon, String label) =>
@@ -577,6 +592,110 @@ class _BottomBar extends StatelessWidget {
 /// The playback-speed picker. Public because the theater opens the same sheet —
 /// speed is one setting, so it gets one control and one list of choices, not a
 /// second copy that drifts.
+/// Stop playback after a chosen time, or at the end of the current song.
+/// Stateful only to tick a live countdown while a timer is armed.
+class SleepSheet extends StatefulWidget {
+  const SleepSheet({super.key, required this.controller});
+  final PlayerController controller;
+
+  @override
+  State<SleepSheet> createState() => _SleepSheetState();
+}
+
+class _SleepSheetState extends State<SleepSheet> {
+  static const _mins = [5, 10, 15, 30, 45, 60];
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    // Repaint the countdown once a second while a timer is running.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return m > 0 ? '$m min' : '${s}s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final left = c.sleepRemaining;
+    return SafeArea(
+      child: Container(
+        decoration: const BoxDecoration(
+          color: AppInk.c800,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text('Sleep timer',
+                    style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+                const Spacer(),
+                if (left != null)
+                  Text('Pausing in ${_fmt(left)}',
+                      style: const TextStyle(color: Gold.c400, fontSize: 13, fontWeight: FontWeight.w600)),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final m in _mins)
+                  _chip('$m min', selected: false, onTap: () {
+                    c.setSleepTimer(Duration(minutes: m));
+                    Navigator.of(context).pop();
+                  }),
+                _chip('End of track', selected: false, onTap: () {
+                  c.setSleepAtEndOfTrack();
+                  Navigator.of(context).pop();
+                }),
+                if (c.sleepActive)
+                  _chip('Off', selected: true, onTap: () {
+                    c.setSleepTimer(null);
+                    Navigator.of(context).pop();
+                  }),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String label, {required bool selected, required VoidCallback onTap}) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? Gold.c400 : AppInk.c700,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  color: selected ? AppInk.c900 : Cream.c200,
+                  fontWeight: FontWeight.w600)),
+        ),
+      );
+}
+
 class SpeedSheet extends StatelessWidget {
   const SpeedSheet({super.key, required this.controller});
   final PlayerController controller;
