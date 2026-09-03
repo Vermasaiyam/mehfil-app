@@ -481,9 +481,9 @@ class _HomeTabState extends State<_HomeTab> {
               visualDensity: VisualDensity.compact,
             ),
             IconButton(
-              tooltip: 'Text size',
-              onPressed: () => _sheet(const SettingsSheet()),
-              icon: const Icon(Icons.text_fields_rounded, color: Gold.c400),
+              tooltip: 'Settings',
+              onPressed: () => Navigator.of(context).push(SettingsScreen.route()),
+              icon: const Icon(Icons.settings_rounded, color: Gold.c400),
               visualDensity: VisualDensity.compact,
             ),
             IconButton(

@@ -8,36 +8,42 @@ import '../theme.dart';
 import 'equalizer_sheet.dart';
 import 'onboarding_screen.dart';
 
-/// The listener's own controls — currently text size, matching the website's
-/// Normal / Large / Larger. Kept behind a sheet so the main screen stays quiet.
-class SettingsSheet extends StatelessWidget {
-  const SettingsSheet({super.key});
+/// The listener's own controls — text size, playback (crossfade, equalizer,
+/// canvas) and offline. A full screen (not a bottom sheet) wrapped in SafeArea,
+/// so every control has room and the whole page scrolls correctly.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  static Route<void> route() => MaterialPageRoute(
+        settings: const RouteSettings(name: 'settings'),
+        builder: (_) => const SettingsScreen(),
+      );
 
   @override
   Widget build(BuildContext context) {
     final set = context.watch<SettingsService>();
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppInk.c800,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    return Scaffold(
+      backgroundColor: AppInk.c800,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Cream.c50),
+        title: const Text('Settings',
+            style: TextStyle(
+                color: Cream.c50,
+                fontSize: 18,
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w700)),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text('Your music',
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Your music',
               style: TextStyle(
                   color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
@@ -89,9 +95,17 @@ class SettingsSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
-          Text('Crossfade',
-              style: TextStyle(
-                  color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+          Row(
+            children: [
+              Text('Crossfade',
+                  style: TextStyle(
+                      color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+              const _InfoButton(
+                message:
+                    'Blends the end of one song into the start of the next so there\'s no silent gap between them. The slider sets how many seconds they overlap — higher means a longer, smoother blend. Off means songs change with a clean cut.',
+              ),
+            ],
+          ),
           const SizedBox(height: 4),
           Text(
               set.crossfadeSeconds == 0
@@ -108,33 +122,50 @@ class SettingsSheet extends StatelessWidget {
             onChanged: (v) => set.setCrossfadeSeconds(v.round()),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => showModalBottomSheet(
-                context: context,
-                backgroundColor: Colors.transparent,
-                isScrollControlled: true,
-                builder: (_) => ChangeNotifierProvider.value(
-                    value: set, child: const EqualizerSheet()),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => showModalBottomSheet(
+                    context: context,
+                    backgroundColor: Colors.transparent,
+                    isScrollControlled: true,
+                    builder: (_) => ChangeNotifierProvider.value(
+                        value: set, child: const EqualizerSheet()),
+                  ),
+                  icon: const Icon(Icons.equalizer_rounded, color: Gold.c400, size: 18),
+                  label: Text('Equalizer',
+                      style: TextStyle(color: Cream.c50, fontSize: 14)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
               ),
-              icon: const Icon(Icons.equalizer_rounded, color: Gold.c400, size: 18),
-              label: Text('Equalizer',
-                  style: TextStyle(color: Cream.c50, fontSize: 14)),
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              const _InfoButton(
+                message:
+                    'Shapes the sound to your taste. Each slider is a frequency band — drag it up to make those tones louder, down to make them quieter (bass on the left, treble on the right). Bass boost adds extra low-end punch. Android only.',
               ),
-            ),
+            ],
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: set.canvasEnabled,
             onChanged: (v) => set.setCanvasEnabled(v),
             activeColor: Gold.c400,
-            title: Text('Canvas (animated cover)',
-                style: TextStyle(color: Cream.c50, fontSize: 14)),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text('Canvas (animated cover)',
+                      style: TextStyle(color: Cream.c50, fontSize: 14)),
+                ),
+                const _InfoButton(
+                  message:
+                      'Gives the cover art on the now-playing screen a slow, gentle zoom so it feels alive while music plays — like Spotify\'s Canvas. It\'s purely visual and does not change the sound or use extra data.',
+                ),
+              ],
+            ),
             subtitle: Text(
                 'A slow, living motion on the now-playing artwork while a song plays.',
                 style: TextStyle(color: Cream.c400, fontSize: 12, height: 1.3)),
@@ -159,7 +190,38 @@ class SettingsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const _CacheRow(),
-        ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small "i" that explains a feature in plain words. Tapping it shows a
+/// tooltip (tap trigger, so it works on a phone with no hover/long-press).
+class _InfoButton extends StatelessWidget {
+  const _InfoButton({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: message,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 8),
+      preferBelow: true,
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.all(12),
+      textStyle: const TextStyle(color: Cream.c50, fontSize: 12.5, height: 1.35),
+      decoration: BoxDecoration(
+        color: AppInk.c700,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(Icons.info_outline_rounded, size: 17, color: Cream.c400),
       ),
     );
   }
