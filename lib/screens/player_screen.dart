@@ -426,6 +426,7 @@ class _SeekState extends State<_Seek> {
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<Duration?>? _durSub;
   StreamSubscription<MediaItem?>? _itemSub;
+  StreamSubscription<PlaybackState>? _stateSub;
 
   @override
   void initState() {
@@ -475,12 +476,30 @@ class _SeekState extends State<_Seek> {
     // Listen to BOTH: position ticks while playing, duration changes the instant
     // a new song loads — so skipping a track resets the bar and the times.
     _posSub = audioHandler.player.positionStream.listen((p) {
+      // In video mode (a video-only song, in Theater or minimized) the audio
+      // engine is cued at 0 — the VIDEO carries the clock — so ignore the engine
+      // here and take the position from the media state below, which the video
+      // ticker keeps current. Without this the bar sat frozen at 0:00.
       // Idle = no source; stop() leaves the previous song's position on the
       // stream, which would overwrite the reset on a failed/rate-limited switch.
-      if (mounted && !audioHandler.engineIdle) setState(() => _pos = p);
+      if (mounted && !audioHandler.videoMode && !audioHandler.engineIdle) {
+        setState(() => _pos = p);
+      }
     });
     _durSub = audioHandler.player.durationStream.listen((d) {
-      if (mounted) setState(() => _dur = d);
+      // The video's own length is pushed via the media item (below); don't let
+      // the idle audio track's duration overwrite it in video mode.
+      if (mounted && !audioHandler.videoMode) setState(() => _dur = d);
+    });
+    // Video mode: the media state's updatePosition IS the video's clock (pushed
+    // by the Theater / mini-bar ticker), and its duration follows the song.
+    _stateSub = audioHandler.playbackState.listen((s) {
+      if (!mounted || !audioHandler.videoMode) return;
+      setState(() {
+        _pos = s.updatePosition;
+        final d = audioHandler.mediaItem.value?.duration;
+        if (d != null) _dur = d;
+      });
     });
   }
 
@@ -489,6 +508,7 @@ class _SeekState extends State<_Seek> {
     _posSub?.cancel();
     _durSub?.cancel();
     _itemSub?.cancel();
+    _stateSub?.cancel();
     super.dispose();
   }
 
