@@ -429,7 +429,7 @@ class Resolver {
       // (a cover, a studio cut of a live performance) that plays over the real
       // song ("wrong audio"). Both run in parallel so the fallback stays quick.
       final metaF = _oembed(videoId);
-      final lenF = _watchPageLength(videoId);
+      final lenF = videoLength(videoId);
       final meta = await metaF;
       final seconds = await lenF;
       return _ytTrack(
@@ -446,8 +446,10 @@ class Resolver {
   /// gate that rejects a different-length JioSaavn recording is OFF when the
   /// length is unknown, and youtube_explode's metadata (which carries it) is
   /// exactly what is blocked on the devices that fall back to here. Null on any
-  /// failure, so the gate simply stays off as it did before.
-  Future<int?> _watchPageLength(String videoId) async {
+  /// failure, so the gate simply stays off as it did before. Public so the play
+  /// path can back-fill the length of a SAVED track that was stored without one
+  /// (before this existed), so replaying it from Liked/Mixes/History heals.
+  Future<int?> videoLength(String videoId) async {
     try {
       final res = await http
           .get(Uri.parse('https://www.youtube.com/watch?v=$videoId'))

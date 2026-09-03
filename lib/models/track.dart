@@ -60,7 +60,11 @@ class Track {
   /// or the import's metadata. The only signal that can tell the song from a
   /// COVER of it, since a cover shares the title; used to check that the audio
   /// resolved for a track is the same recording as the video.
-  final int? seconds;
+  ///
+  /// Mutable (like [videoId]) so the play path can back-fill it for a track that
+  /// was saved before its length was fetched — set once, never overwritten — so
+  /// replaying such a song resolves against the length gate instead of missing it.
+  int? seconds;
 
   /// True when [artist] is the YouTube UPLOADER'S CHANNEL rather than a credit.
   ///

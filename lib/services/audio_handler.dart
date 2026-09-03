@@ -1138,6 +1138,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         strictLength: track.videoId != null,
       );
 
+  /// Fetch and store a track's length when it has a videoId but none recorded —
+  /// a song saved before the length was ever fetched. Without it the length gate
+  /// is off and a different-length JioSaavn recording plays over the real song,
+  /// so healing the replay of an old saved song depends on this. Set once (never
+  /// over an existing value), best-effort, and skipped entirely for the common
+  /// case (length already known, or a JioSaavn-search track with no videoId).
+  Future<void> _ensureLength(Track track) async {
+    final vid = track.videoId;
+    if (vid == null || (track.seconds != null && track.seconds! > 0)) return;
+    final s = await _resolver.videoLength(vid);
+    if (s != null && s > 0) track.seconds = s;
+  }
+
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
   /// no match, so the caller falls back to YouTube.
   Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {
@@ -1160,6 +1173,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
     }
     try {
+      // Back-fill the length of a song saved BEFORE it was fetched (Liked /
+      // Mixes / History from an older build), so replaying it now resolves
+      // against the length gate instead of missing it and playing the wrong
+      // recording — the fix has to reach the replay path, not just fresh opens.
+      await _ensureLength(track);
       // NOT track.artist when that is the uploader's channel: JioSaavn is
       // searched for "<title> <artist>", so "Kesariya T-Series" finds nothing,
       // and scoring a hit against a channel name reads every real result as a
