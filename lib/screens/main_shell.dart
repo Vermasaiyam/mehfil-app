@@ -289,7 +289,15 @@ class _MainShellState extends State<MainShell> {
     // title) slid down by a whole extra inset — the "app bar slides down".
     final bannerShowing =
         context.watch<NetworkQualityService>().quality != NetworkQuality.good;
-    return Scaffold(
+    // Device back from a non-Home tab goes HOME, not out of the app — the
+    // expected Android behaviour (leaving Search shouldn't exit). Only Home
+    // itself lets the back fall through to the system (which then leaves).
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selectTab(0);
+      },
+      child: Scaffold(
       // NO TOP INSET HERE ANY MORE.
       //
       // `SafeArea` reserved the status bar for the whole shell, so that strip
@@ -372,6 +380,7 @@ class _MainShellState extends State<MainShell> {
             ],
           ),
         ],
+      ),
       ),
     );
   }
