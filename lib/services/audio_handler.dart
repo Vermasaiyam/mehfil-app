@@ -1555,6 +1555,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   Future<void> pause() async {
     _interrupted = false;
     _intendPlaying = false; // an explicit pause overrides the loading optimism
+    // Freeze any in-progress crossfade so a pause inside the fade-out tail
+    // doesn't keep ramping to silence while stopped — clearing _fadingOut lets
+    // _tickCrossfade re-arm the fade from the current level on resume.
+    if (crossfadeSeconds > 0) {
+      _fadeTimer?.cancel();
+      _fadingOut = false;
+    }
     if (videoMode) {
       onInterruption?.call(false);
       refreshMediaState();
