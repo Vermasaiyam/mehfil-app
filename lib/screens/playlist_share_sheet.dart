@@ -32,6 +32,11 @@ Future<void> showPlaylistShareSheet(BuildContext context, SavedList list) {
           .firstWhere((e) => e.id == list.id, orElse: () => list);
       return _ShareCard(list: live);
     },
+    storyCard: (_) => _StoryCard(
+        cover: list.tracks.isNotEmpty ? list.tracks.first.thumbnail : null,
+        title: list.title,
+        subtitle: 'Playlist',
+        footerRight: 'Playlist'),
     images: [for (final t in list.tracks.take(4)) t.thumbnail],
     copyLink: (c) async => c.linkForList(list),
     onShare: (c, path) => c.shareList(list, imagePath: path),
@@ -53,6 +58,11 @@ Future<void> showLikedShareSheet(BuildContext context, List<Track> tracks) {
     context,
     fileName: 'mehfil-liked',
     card: (_) => _ShareCard(list: list),
+    storyCard: (_) => _StoryCard(
+        cover: tracks.isNotEmpty ? tracks.first.thumbnail : null,
+        title: 'Liked Songs',
+        subtitle: '${tracks.length} ${tracks.length == 1 ? 'song' : 'songs'}',
+        footerRight: 'Liked'),
     images: [for (final t in tracks.take(4)) t.thumbnail],
     copyLink: (c) async => (await c.likedShareUrl()) ?? c.linkForApp(),
     onShare: (c, path) => c.shareLikedSongs(imagePath: path),
@@ -65,18 +75,11 @@ Future<void> showSongShareSheet(BuildContext context, Track track) {
     context,
     fileName: 'mehfil-song',
     card: (_) => _SongShareCard(track: track),
-    images: [track.thumbnail],
-    copyLink: (c) async => c.linkForTrack(track),
-    onShare: (c, path) => c.shareTrack(track, imagePath: path),
-  );
-}
-
-/// A song as a 9:16 story image — for Instagram / WhatsApp status.
-Future<void> showSongStoryShareSheet(BuildContext context, Track track) {
-  return _openShareSheet(
-    context,
-    fileName: 'mehfil-story',
-    card: (_) => _SongStoryCard(track: track),
+    storyCard: (_) => _StoryCard(
+        cover: track.thumbnail,
+        title: track.title,
+        subtitle: track.artist,
+        footerRight: 'Now playing'),
     images: [track.thumbnail],
     copyLink: (c) async => c.linkForTrack(track),
     onShare: (c, path) => c.shareTrack(track, imagePath: path),
@@ -89,6 +92,10 @@ Future<void> showAppShareSheet(BuildContext context) {
     context,
     fileName: 'mehfil',
     card: (_) => const _AppShareCard(),
+    storyCard: (_) => const _StoryCard(
+        title: 'Mehfil',
+        subtitle: 'A quieter way to listen.',
+        footerRight: 'mehfil.app'),
     copyLink: (c) async => c.linkForApp(),
     onShare: (c, path) => c.shareApp(imagePath: path),
   );
@@ -102,6 +109,8 @@ Future<void> showArtistShareSheet(BuildContext context, String name,
     context,
     fileName: 'mehfil-artist',
     card: (_) => _ArtistShareCard(name: name, art: art, songs: songs),
+    storyCard: (_) => _StoryCard(
+        cover: art, title: name, subtitle: 'Artist', footerRight: 'Artist'),
     images: [if (art != null && art.isNotEmpty) art, for (final t in songs.take(4)) t.thumbnail],
     copyLink: (c) async => c.linkForArtist(name),
     onShare: (c, path) => c.shareArtist(name, imagePath: path),
@@ -114,6 +123,10 @@ Future<void> showJamShareSheet(BuildContext context, String code) {
     context,
     fileName: 'mehfil-jam',
     card: (_) => _JamShareCard(code: code),
+    storyCard: (_) => _StoryCard(
+        title: code,
+        subtitle: 'Listen together — join my jam',
+        footerRight: 'Jam'),
     copyLink: (c) async => c.linkForJam(code),
     onShare: (c, path) => c.shareJam(code, imagePath: path),
   );
@@ -126,6 +139,17 @@ Future<void> showAllPlaylistsShareSheet(BuildContext context) {
     fileName: 'mehfil-playlists',
     card: (ctx) => _AllPlaylistsShareCard(
         lists: ctx.watch<PlayerController>().savedLists),
+    storyCard: (ctx) {
+      final lists = ctx.watch<PlayerController>().savedLists;
+      return _StoryCard(
+        cover: lists.isNotEmpty && lists.first.tracks.isNotEmpty
+            ? lists.first.tracks.first.thumbnail
+            : null,
+        title: 'My playlists',
+        subtitle: '${lists.length} ${lists.length == 1 ? 'playlist' : 'playlists'}',
+        footerRight: 'Playlists',
+      );
+    },
     copyLink: (c) async => c.buildShareAllUrl(),
     onShare: (c, path) => c.shareAllPlaylists(imagePath: path),
   );
@@ -141,6 +165,9 @@ Future<void> _openShareSheet(
   required Future<void> Function(PlayerController, String? imagePath) onShare,
   Future<String> Function(PlayerController)? copyLink,
   List<String> images = const [],
+  // The 9:16 story version of this card. Present on every share, so the sheet
+  // shows a Card / Story toggle — Spotify-style — for all share kinds.
+  Widget Function(BuildContext)? storyCard,
 }) {
   final c = context.read<PlayerController>();
   return showModalBottomSheet<void>(
@@ -152,6 +179,7 @@ Future<void> _openShareSheet(
       child: _ShareSheet(
           fileName: fileName,
           card: card,
+          storyCard: storyCard,
           onShare: onShare,
           copyLink: copyLink,
           images: images),
@@ -164,10 +192,14 @@ class _ShareSheet extends StatefulWidget {
       {required this.fileName,
       required this.card,
       required this.onShare,
+      this.storyCard,
       this.copyLink,
       this.images = const []});
   final String fileName;
   final Widget Function(BuildContext) card;
+
+  /// The 9:16 story variant of [card]; when present the sheet offers a toggle.
+  final Widget Function(BuildContext)? storyCard;
   final Future<void> Function(PlayerController, String? imagePath) onShare;
 
   /// Builds the plain web link to copy, when this kind supports one.
@@ -185,6 +217,7 @@ class _ShareSheet extends StatefulWidget {
 class _ShareSheetState extends State<_ShareSheet> {
   final GlobalKey _cardKey = GlobalKey();
   bool _sharing = false;
+  bool _story = false; // Card (false) or Story (true) format
 
   @override
   void initState() {
@@ -262,11 +295,21 @@ class _ShareSheetState extends State<_ShareSheet> {
               decoration: BoxDecoration(
                   color: Colors.white24, borderRadius: BorderRadius.circular(2)),
             ),
-            const SizedBox(height: 18),
-            // The card that becomes the shared image.
+            const SizedBox(height: 14),
+            // Card / Story format toggle — offered on every share, Spotify-style.
+            if (widget.storyCard != null) ...[
+              _FormatToggle(
+                story: _story,
+                onChanged: (v) => setState(() => _story = v),
+              ),
+              const SizedBox(height: 14),
+            ],
+            // The card that becomes the shared image (the selected format).
             RepaintBoundary(
               key: _cardKey,
-              child: widget.card(context),
+              child: _story && widget.storyCard != null
+                  ? widget.storyCard!(context)
+                  : widget.card(context),
             ),
             const SizedBox(height: 20),
             SizedBox(
@@ -607,15 +650,25 @@ class _SongShareCard extends StatelessWidget {
   }
 }
 
-/// A 9:16 story card for Instagram / WhatsApp status — full-bleed, big art,
-/// title/artist and the wordmark. Captured at 3× → a 1080×1920 PNG. Same MEHFIL
-/// styling as the square card, just sized for a story.
-class _SongStoryCard extends StatelessWidget {
-  const _SongStoryCard({required this.track});
-  final Track track;
+/// A generic 9:16 story card for Instagram / WhatsApp status — full-bleed, a big
+/// cover (or a branded gradient when there's none), a title, an optional
+/// subtitle and the wordmark. Captured at 3× → a 1080×1920 PNG. One card for
+/// every share kind (song, playlist, artist, app, jam, all-playlists).
+class _StoryCard extends StatelessWidget {
+  const _StoryCard({
+    this.cover,
+    required this.title,
+    this.subtitle,
+    this.footerRight = 'Now playing',
+  });
+  final String? cover;
+  final String title;
+  final String? subtitle;
+  final String footerRight;
 
   @override
   Widget build(BuildContext context) {
+    final hasCover = cover != null && cover!.isNotEmpty;
     return Container(
       width: 300,
       height: 533, // 9:16
@@ -634,17 +687,19 @@ class _SongStoryCard extends StatelessWidget {
           const Spacer(),
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
-            child: CachedNetworkImage(
-              imageUrl: track.thumbnail,
-              width: 230,
-              height: 230,
-              fit: BoxFit.cover,
-              placeholder: (_, __) => _coverFallback(230),
-              errorWidget: (_, __, ___) => _coverFallback(230),
-            ),
+            child: hasCover
+                ? CachedNetworkImage(
+                    imageUrl: cover!,
+                    width: 230,
+                    height: 230,
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) => _coverFallback(230),
+                    errorWidget: (_, __, ___) => _coverFallback(230),
+                  )
+                : _coverFallback(230),
           ),
           const SizedBox(height: 26),
-          Text(track.title,
+          Text(title,
               maxLines: 3,
               textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
@@ -654,16 +709,58 @@ class _SongStoryCard extends StatelessWidget {
                   fontFamily: 'Montserrat',
                   fontWeight: FontWeight.w800,
                   height: 1.15)),
-          if ((track.artist ?? '').isNotEmpty) ...[
+          if ((subtitle ?? '').isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(track.artist!,
-                maxLines: 1,
+            Text(subtitle!,
+                maxLines: 2,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 14)),
           ],
           const Spacer(),
-          const _Wordmark(right: 'Now playing'),
+          _Wordmark(right: footerRight),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Card / Story segmented toggle at the top of the share sheet.
+class _FormatToggle extends StatelessWidget {
+  const _FormatToggle({required this.story, required this.onChanged});
+  final bool story;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget chip(String label, bool selected, VoidCallback onTap) => Expanded(
+          child: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: selected ? Gold.c400 : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              alignment: Alignment.center,
+              child: Text(label,
+                  style: TextStyle(
+                      color: selected ? AppInk.c900 : Cream.c200,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700)),
+            ),
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppInk.c700,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          chip('Card', !story, () => onChanged(false)),
+          chip('Story', story, () => onChanged(true)),
         ],
       ),
     );
