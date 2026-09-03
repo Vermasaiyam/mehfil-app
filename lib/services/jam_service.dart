@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../models/track.dart';
 import '../state/player_controller.dart';
 import 'auth_service.dart';
 import 'firebase_service.dart';
@@ -416,6 +417,8 @@ class JamService extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch;
     final plan = jamFollow(
       localVideoId: player.current?.videoId,
+      localTitle: player.current?.title,
+      localArtist: player.current?.artist,
       localPosition: player.handler.player.position.inMilliseconds / 1000,
       localPlaying: player.playing,
       localRate: player.handler.player.speed,
@@ -431,8 +434,18 @@ class JamService extends ChangeNotifier {
       _followedAt = now;
       _correctedAt = now;
       // A guest plays the room's song and nothing else — a jam broadcasts what
-      // is playing, not a queue.
-      await player.open(plan.load!);
+      // is playing, not a queue. Rebuild the track from the WHOLE timeline
+      // (title/artist as well as the id) so this device resolves the SAME source
+      // the host did — JioSaavn-first — instead of re-resolving a bare videoId
+      // as YouTube (which could fail to audio and drop to video-only). This is
+      // what keeps the exact same song, in the same audio/video form, on every
+      // device.
+      await player.playJamTrack(Track(
+        videoId: remote.videoId,
+        title: remote.title ?? '',
+        artist: remote.artist,
+        artUrl: remote.art,
+      ));
       await player.seek(Duration(milliseconds: ((plan.seekTo ?? 0) * 1000).round()));
       if (plan.setPlaying == false) await player.toggle();
       return;

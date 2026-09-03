@@ -534,6 +534,17 @@ class PlayerController extends ChangeNotifier {
   Future<void> indexSongs(List<Track> tracks, {String? listTitle}) =>
       songIndex.record(tracks, listTitle: listTitle);
 
+  /// Play the jam room's song as a one-song queue. Unlike [playSearchResult] it
+  /// does NOT open the player UI or re-apply a manual queue — a guest simply
+  /// follows what the room plays. The track carries the room's title+artist so
+  /// it resolves the SAME source (JioSaavn-first) on every device.
+  Future<void> playJamTrack(Track track) async {
+    _sourceInput = track.videoId;
+    _listTitle = track.title;
+    await handler.setQueue([track]);
+    notifyListeners();
+  }
+
   /// Play a single chosen search result as a one-song queue.
   Future<void> playSearchResult(Track track) async {
     mlog('open', 'playSearchResult "${track.title}" videoId=${track.videoId}');
@@ -1732,6 +1743,7 @@ class PlayerController extends ChangeNotifier {
   Track? _lastPrewarmTrack; // dedup prewarm by the CURRENT track, not its index —
   // a new queue starting at the same index must still prewarm its 2nd song.
   Track? _resolvingId; // the null-videoId track we're resolving an id for
+  Track? _pendingLike; // a like tapped before its videoId resolved — applied on resolve
 
   Future<void> _loadLikedCache() async {
     final liked = await songs.liked();
@@ -1849,13 +1861,27 @@ class PlayerController extends ChangeNotifier {
   /// recommendation / JioSaavn hit) — likes are keyed by videoId, so without one
   /// the like has nothing to stick to. Used by the recommendation rows' hearts.
   Future<void> likeResolving(Track t) async {
-    if (t.videoId == null && online) {
+    if (t.videoId != null) {
+      await toggleLike(t);
+      return;
+    }
+    // No videoId yet — a JioSaavn/imported song still resolving one, or one whose
+    // resolve failed while YouTube was rate-limited/offline. Likes are keyed by
+    // videoId, so the tap can't land until an id exists. Remember the intent and
+    // resolve one now; the like is applied the moment an id arrives — here, or via
+    // the background _resolveVideoId once the rate limit clears — so a tap made
+    // before the id resolves is honoured instead of silently dropped (the
+    // intermittent "notification like works sometimes" bug).
+    _pendingLike = t;
+    if (online) {
       try {
         await _resolver.ensureVideoId(t);
       } catch (_) {}
     }
-    if (t.videoId == null) return; // couldn't resolve — nothing to key the like on
-    await toggleLike(t);
+    if (t.videoId != null && identical(_pendingLike, t)) {
+      _pendingLike = null;
+      await toggleLike(t);
+    }
   }
 
   /// Resolve a playing track's videoId in the background so history + likes (both
@@ -1864,6 +1890,12 @@ class PlayerController extends ChangeNotifier {
     try {
       await _resolver.ensureVideoId(t);
       if (t.videoId != null) {
+        // A like tapped before this id resolved (see likeResolving) lands now, so
+        // it isn't lost — toggleLike repaints the notification's heart itself.
+        if (identical(_pendingLike, t)) {
+          _pendingLike = null;
+          await toggleLike(t);
+        }
         notifyListeners();
         handler.refreshMediaState();
       }

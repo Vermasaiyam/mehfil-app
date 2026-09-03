@@ -5,6 +5,8 @@ import 'package:mehfil_app/services/jam.dart';
 
 JamTimeline line({
   String? videoId = 'abc',
+  String? title,
+  String? artist,
   double position = 30,
   int since = 1000000,
   bool playing = true,
@@ -12,6 +14,8 @@ JamTimeline line({
 }) =>
     JamTimeline(
       videoId: videoId,
+      title: title,
+      artist: artist,
       position: position,
       since: since,
       playing: playing,
@@ -72,9 +76,38 @@ void main() {
       remote: line(),
       serverNowMs: 1005000,
     );
-    expect(f.load, 'abc');
+    expect(f.load, 'v:abc'); // the song's identity key, not a bare id
     expect(f.seekTo, 35);
     expect(f.setPlaying, isTrue);
+  });
+
+  test('an audio-only song (no videoId) still syncs, keyed by title+artist', () {
+    // The host is on a JioSaavn song with no videoId; a guest on another song
+    // must still be told to load it — keying on videoId alone would drop it.
+    final f = jamFollow(
+      localVideoId: 'old',
+      localTitle: 'Old Song',
+      localPosition: 12,
+      localPlaying: true,
+      localRate: 1,
+      remote: line(videoId: null, title: 'Kesariya', artist: 'Arijit Singh'),
+      serverNowMs: 1005000,
+    );
+    expect(f.load, 's:kesariya|arijit singh');
+    expect(f.setPlaying, isTrue);
+
+    // Same song by identity (guest resolved it, has no id yet) → left alone.
+    final settled = jamFollow(
+      localVideoId: null,
+      localTitle: 'Kesariya',
+      localArtist: 'Arijit Singh',
+      localPosition: 35,
+      localPlaying: true,
+      localRate: 1,
+      remote: line(videoId: null, title: 'Kesariya', artist: 'Arijit Singh'),
+      serverNowMs: 1005000,
+    );
+    expect(settled.load, isNull);
   });
 
   test('a device already in step is left completely alone', () {
