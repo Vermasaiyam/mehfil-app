@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track.dart';
 import '../state/player_controller.dart';
@@ -115,6 +117,27 @@ class JamService extends ChangeNotifier {
   int _correctedAt = 0;
   bool _nudging = false;
 
+  /// A stable per-INSTALL id, distinct from the account uid, so two devices
+  /// signed into the SAME account are still two participants: each ignores only
+  /// its OWN writes (not the other device's) and measures its own clock offset.
+  /// Without this the shared uid made device B treat device A's update as its
+  /// own and never follow it — the "same account, no sync" bug.
+  String? _deviceId;
+
+  Future<String> _ensureDeviceId() async {
+    if (_deviceId != null) return _deviceId!;
+    final prefs = await SharedPreferences.getInstance();
+    var id = prefs.getString('mehfil.jam.deviceId.v1');
+    if (id == null || id.isEmpty) {
+      final r = Random();
+      id = '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-'
+          '${List.generate(8, (_) => r.nextInt(36).toRadixString(36)).join()}';
+      await prefs.setString('mehfil.jam.deviceId.v1', id);
+    }
+    _deviceId = id;
+    return id;
+  }
+
   // ── the shared clock ───────────────────────────────────────────────────────
 
   int _offset = 0;
@@ -150,7 +173,13 @@ class JamService extends ChangeNotifier {
       // be several times the other. Every device a hundred milliseconds out in
       // a different direction is what a flanging room is. The shortest trip has
       // the least room in it to be lopsided.
-      final ref = FirebaseFirestore.instance.collection(_rooms).doc('_clock').collection('pings').doc(uid);
+      // Keyed by device, not uid, so two devices on one account don't overwrite
+      // each other's clock ping mid-measurement.
+      final ref = FirebaseFirestore.instance
+          .collection(_rooms)
+          .doc('_clock')
+          .collection('pings')
+          .doc(_deviceId ?? uid);
       var best = 1 << 30;
       for (var i = 0; i < 3; i++) {
         final before = DateTime.now().millisecondsSinceEpoch;
@@ -179,6 +208,7 @@ class JamService extends ChangeNotifier {
   Future<String?> create({required bool open}) async {
     final user = auth.user;
     if (!FirebaseService.enabled || user == null) return null;
+    await _ensureDeviceId(); // ready before the room watch's echo guard runs
     unawaited(_measureClock());
     try {
       // Three attempts at a free code. Six characters from a 29-letter alphabet
@@ -197,7 +227,7 @@ class JamService extends ChangeNotifier {
           'since': serverNow,
           'playing': false,
           'rate': 1,
-          'updatedBy': user.uid,
+          'updatedBy': _deviceId ?? user.uid,
           'createdAt': FieldValue.serverTimestamp(),
         });
         _enter(JamRoom(code: code, host: user.uid, hostName: user.name, open: open));
@@ -212,6 +242,7 @@ class JamService extends ChangeNotifier {
   /// Is there a room with this code? Joins it if so.
   Future<JamRoom?> join(String code) async {
     if (!FirebaseService.enabled || auth.user == null) return null;
+    await _ensureDeviceId(); // ready before the room watch's echo guard runs
     unawaited(_measureClock());
     try {
       final snap = await FirebaseFirestore.instance.collection(_rooms).doc(code).get();
@@ -381,8 +412,9 @@ class JamService extends ChangeNotifier {
       );
       // Our own write coming back: following it would mean seeking to a
       // position we published a round trip ago — a stutter for nothing, on the
-      // one device that was already right.
-      if (data['updatedBy'] == uid) return;
+      // one device that was already right. Matched by DEVICE, not account, so a
+      // second device on the same account is NOT mistaken for us and does follow.
+      if (data['updatedBy'] == (_deviceId ?? uid)) return;
       unawaited(_follow());
     }, onError: (_) {
       /* a dropped listener is not an ended jam — Firestore reconnects itself */
@@ -524,7 +556,9 @@ class JamService extends ChangeNotifier {
         'since': since,
         'playing': line.playing,
         'rate': line.rate,
-        'updatedBy': uid,
+        // Stamp the DEVICE, not the account — so the echo guard skips only this
+        // device, and another device on the same account still follows.
+        'updatedBy': _deviceId ?? uid,
       });
     } catch (_) {
       /* refused (a guest in a closed room) or offline — the room keeps its state */
