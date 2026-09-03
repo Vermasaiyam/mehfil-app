@@ -20,6 +20,7 @@ class SettingsService extends ChangeNotifier {
   static const _eqEnabledKey = 'mehfil.eqEnabled.v1';
   static const _eqGainsKey = 'mehfil.eqGains.v1'; // JSON list of band gains
   static const _bassKey = 'mehfil.bassBoost.v1';
+  static const _canvasKey = 'mehfil.canvas.v1';
 
   /// Whether the one-time first-run "sign in to sync" nudge has been shown.
   bool _loginPromptSeen = true; // assume seen until load says otherwise
@@ -100,6 +101,17 @@ class SettingsService extends ChangeNotifier {
     await prefs.setDouble(_bassKey, _bassBoost);
   }
 
+  /// "Canvas" — a slow living-cover animation on the now-playing artwork. Off by
+  /// default; purely visual, it never affects playback.
+  bool _canvasEnabled = false;
+  bool get canvasEnabled => _canvasEnabled;
+  Future<void> setCanvasEnabled(bool on) async {
+    _canvasEnabled = on;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_canvasKey, on);
+  }
+
   /// The hard ceiling on the OS text-scale we honour. Past this, buttons and
   /// rows stop fitting; the app grows text up to here and no further.
   static const double maxDeviceTextScale = 1.3;
@@ -140,6 +152,7 @@ class SettingsService extends ChangeNotifier {
     _crossfadeSeconds = prefs.getInt(_crossfadeKey) ?? 0;
     _eqEnabled = prefs.getBool(_eqEnabledKey) ?? false;
     _bassBoost = prefs.getDouble(_bassKey) ?? 0;
+    _canvasEnabled = prefs.getBool(_canvasKey) ?? false;
     final rawGains = prefs.getString(_eqGainsKey);
     if (rawGains != null && rawGains.isNotEmpty) {
       try {

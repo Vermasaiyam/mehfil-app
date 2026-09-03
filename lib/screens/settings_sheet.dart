@@ -128,6 +128,17 @@ class SettingsSheet extends StatelessWidget {
               ),
             ),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: set.canvasEnabled,
+            onChanged: (v) => set.setCanvasEnabled(v),
+            activeColor: Gold.c400,
+            title: Text('Canvas (animated cover)',
+                style: TextStyle(color: Cream.c50, fontSize: 14)),
+            subtitle: Text(
+                'A slow, living motion on the now-playing artwork while a song plays.',
+                style: TextStyle(color: Cream.c400, fontSize: 12, height: 1.3)),
+          ),
           const SizedBox(height: 24),
           Text('Offline music',
               style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),

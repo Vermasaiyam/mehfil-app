@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../nav.dart';
 import '../services/audio_handler.dart';
+import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
@@ -99,9 +100,14 @@ class PlayerScreen extends StatelessWidget {
                               // spinner over it: the picture is still the
                               // right one, and hiding it to say "loading"
                               // loses more than it explains.
-                              child: c.buffering
-                                  ? Shimmer.over(child: Artwork(track: track, size: side))
-                                  : Artwork(track: track, size: side),
+                              child: _LivingCover(
+                                enabled: context.select<SettingsService, bool>(
+                                    (s) => s.canvasEnabled),
+                                animate: c.playing,
+                                child: c.buffering
+                                    ? Shimmer.over(child: Artwork(track: track, size: side))
+                                    : Artwork(track: track, size: side),
+                              ),
                             ),
                           );
                         },
@@ -262,6 +268,71 @@ class _OverflowMenu extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// "Canvas" — a slow living-cover animation on the now-playing artwork: a gentle
+/// Ken Burns zoom + drift that loops while the song plays. Purely visual and
+/// opt-in ([enabled]); when off it returns the artwork untouched. This is an
+/// animated cover, not a per-song video (Mehfil has no canvas video source).
+class _LivingCover extends StatefulWidget {
+  const _LivingCover({required this.enabled, required this.animate, required this.child});
+  final bool enabled;
+  final bool animate; // pause the motion when playback is paused
+  final Widget child;
+
+  @override
+  State<_LivingCover> createState() => _LivingCoverState();
+}
+
+class _LivingCoverState extends State<_LivingCover> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 14),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_LivingCover old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.enabled && widget.animate) {
+      if (!_c.isAnimating) _c.repeat(reverse: true);
+    } else {
+      _c.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, child) {
+        final t = Curves.easeInOut.transform(_c.value);
+        final scale = 1.0 + 0.08 * t; // slow breathing zoom
+        final dx = (t - 0.5) * 10; // gentle horizontal drift
+        return Transform.translate(
+          offset: Offset(dx, 0),
+          child: Transform.scale(scale: scale, child: child),
+        );
+      },
+      child: widget.child,
+    );
+  }
 }
 
 class _TitleBlock extends StatelessWidget {
