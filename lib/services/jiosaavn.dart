@@ -675,14 +675,16 @@ class JioSaavnService {
   /// and nothing else was tried — and "KK | Zara Sa …" refused to cut at all,
   /// because a two-letter first segment tripped a guard meant to protect short
   /// titles. So every segment is tried and the first with something left in it
-  /// wins. Four characters is the bar: it clears an artist's initials without
-  /// touching a real short title.
+  /// wins. Three characters is the bar: it clears a two-letter initialism ("KK
+  /// | Zara Sa …") while keeping a real three-letter title — "WOH", "Woh" and
+  /// their like are common song names, and a 4-char floor dropped them, leaving
+  /// only the welded-on artist string to search, which found a different song.
   @visibleForTesting
   String cleanTitle(String title) {
     final segments = <String>[];
     for (final segment in title.split(RegExp(r'[|(\[]'))) {
       final s = _strip(segment);
-      if (s.length >= 4) segments.add(s);
+      if (s.length >= 3) segments.add(s);
     }
     // Some uploads LEAD with a descriptor — "90s Romantic Song | Madhosh Dil Ki
     // Dhadkan | …". The first segment then names no song, and searching it
