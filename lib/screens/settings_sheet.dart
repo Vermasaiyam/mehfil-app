@@ -162,7 +162,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const _InfoButton(
                   message:
-                      'Gives the cover art on the now-playing screen a slow, gentle zoom so it feels alive while music plays — like Spotify\'s Canvas. It\'s purely visual and does not change the sound or use extra data.',
+                      'Gives the cover art on the now-playing screen a slow, gentle zoom so it feels alive while music plays. It\'s purely visual and does not change the sound or use extra data.',
                 ),
               ],
             ),
