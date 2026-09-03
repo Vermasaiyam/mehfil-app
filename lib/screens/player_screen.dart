@@ -87,14 +87,28 @@ class PlayerScreen extends StatelessWidget {
                 children: [
                   _TopRow(controller: c),
                   Expanded(
-                    child: Center(
-                      child: LayoutBuilder(
-                        builder: (context, box) {
-                          final side = box.maxWidth.clamp(0, 360).toDouble();
-                          // Double-tap the artwork to seek, YouTube-style: left
-                          // rewinds, right fast-forwards (10s), clamped to the
-                          // track. A single tap does nothing here.
-                          return ClipRRect(
+                    // Swipe across the cover to change songs, like Spotify:
+                    // right-to-left plays the next, left-to-right the previous.
+                    // Horizontal, so it never fights the double-tap-seek (taps)
+                    // or the swipe-down-to-close (vertical) on the same artwork.
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragEnd: (d) {
+                        final v = d.primaryVelocity ?? 0;
+                        if (v < -300) {
+                          c.next();
+                        } else if (v > 300) {
+                          c.prev();
+                        }
+                      },
+                      child: Center(
+                        child: LayoutBuilder(
+                          builder: (context, box) {
+                            final side = box.maxWidth.clamp(0, 360).toDouble();
+                            // Double-tap the artwork to seek, YouTube-style: left
+                            // rewinds, right fast-forwards (10s), clamped to the
+                            // track. A single tap does nothing here.
+                            return ClipRRect(
                             borderRadius: BorderRadius.circular(20),
                             child: DoubleTapSeek(
                               onSeek: (delta) => _seekBy(c, delta),
@@ -114,6 +128,7 @@ class PlayerScreen extends StatelessWidget {
                           );
                         },
                       ),
+                    ),
                     ),
                   ),
                   _TitleBlock(controller: c),
