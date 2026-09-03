@@ -30,13 +30,23 @@ class _EqualizerSheetState extends State<EqualizerSheet> {
   Future<void> _load() async {
     try {
       // Parameters are only readable while the effect is active — turn it on to
-      // read the band layout, then honour the saved on/off state.
+      // read the band layout, then (in the finally) honour the saved on/off state.
       await audioHandler.equalizer.setEnabled(true);
-      final p = await audioHandler.equalizer.parameters;
-      if (!settings.eqEnabled) await audioHandler.equalizer.setEnabled(false);
+      // Some devices never resolve `parameters` until audio has loaded — cap the
+      // wait so the sheet shows a clear message instead of spinning forever.
+      final p = await audioHandler.equalizer.parameters
+          .timeout(const Duration(seconds: 3));
       if (mounted) setState(() => _params = p);
     } catch (e) {
       if (mounted) setState(() => _error = 'Equalizer not available on this device.');
+    } finally {
+      // Always restore the persisted state — even on a timeout or if the sheet
+      // was closed mid-read — so reading the layout never leaves the EQ on.
+      if (!settings.eqEnabled) {
+        try {
+          await audioHandler.equalizer.setEnabled(false);
+        } catch (_) {/* effect gone — nothing to restore */}
+      }
     }
   }
 
@@ -93,19 +103,24 @@ class _EqualizerSheetState extends State<EqualizerSheet> {
                   ignoring: !set.eqEnabled,
                   child: SizedBox(
                     height: 220,
+                    // Each band takes an equal share of the width, so any number
+                    // of bands (5 on most phones, up to 10+) always fits — a plain
+                    // Row of intrinsic-width faders would overflow on a narrow one.
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        for (final band in _params!.bands) _BandFader(
-                          band: band,
-                          min: _params!.minDecibels,
-                          max: _params!.maxDecibels,
-                          onChanged: (v) {
-                            band.setGain(v);
-                            setState(() {});
-                          },
-                          onDone: _saveGains,
-                        ),
+                        for (final band in _params!.bands)
+                          Expanded(
+                            child: _BandFader(
+                              band: band,
+                              min: _params!.minDecibels,
+                              max: _params!.maxDecibels,
+                              onChanged: (v) {
+                                band.setGain(v);
+                                setState(() {});
+                              },
+                              onDone: _saveGains,
+                            ),
+                          ),
                       ],
                     ),
                   ),
