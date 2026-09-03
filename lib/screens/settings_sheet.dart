@@ -5,6 +5,7 @@ import '../main.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'equalizer_sheet.dart';
 import 'onboarding_screen.dart';
 
 /// The listener's own controls — currently text size, matching the website's
@@ -105,6 +106,27 @@ class SettingsSheet extends StatelessWidget {
             activeColor: Gold.c400,
             label: set.crossfadeSeconds == 0 ? 'Off' : '${set.crossfadeSeconds}s',
             onChanged: (v) => set.setCrossfadeSeconds(v.round()),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                backgroundColor: Colors.transparent,
+                isScrollControlled: true,
+                builder: (_) => ChangeNotifierProvider.value(
+                    value: set, child: const EqualizerSheet()),
+              ),
+              icon: const Icon(Icons.equalizer_rounded, color: Gold.c400, size: 18),
+              label: Text('Equalizer',
+                  style: TextStyle(color: Cream.c50, fontSize: 14)),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
           ),
           const SizedBox(height: 24),
           Text('Offline music',

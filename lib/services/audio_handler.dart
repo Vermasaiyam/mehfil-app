@@ -124,7 +124,31 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   // its own player only, which is not enough here: the Theater's video runs on
   // video_player, and the two must never disagree about whether the sound has
   // been taken away. One owner, one policy (see interruptions.dart).
-  final AudioPlayer _player = AudioPlayer(handleInterruptions: false);
+  // Equalizer + bass boost (Android only — no-ops on other platforms). Declared
+  // before _player so they exist when its lazy initializer builds the pipeline.
+  final AndroidEqualizer _equalizer = AndroidEqualizer();
+  final AndroidLoudnessEnhancer _loudness = AndroidLoudnessEnhancer();
+  AndroidEqualizer get equalizer => _equalizer;
+
+  // `late final` so the initializer may reference the effects above; it still
+  // builds once, on first access in the constructor body.
+  late final AudioPlayer _player = AudioPlayer(
+    handleInterruptions: false,
+    audioPipeline: AudioPipeline(
+      androidAudioEffects: [_loudness, _equalizer],
+    ),
+  );
+
+  /// Turn the equalizer on/off. Off (the default) leaves the audio untouched.
+  Future<void> setEqualizerEnabled(bool on) => _equalizer.setEnabled(on);
+
+  /// Bass boost via the loudness enhancer, 0..1 → 0..10 dB. 0 (default) is a
+  /// flat, disabled effect.
+  Future<void> setBassBoost(double amount) async {
+    final a = amount.clamp(0.0, 1.0);
+    await _loudness.setEnabled(a > 0);
+    await _loudness.setTargetGain(a * 10); // target gain is in decibels
+  }
   final Resolver _resolver = Resolver();
   final JioSaavnService _jiosaavn = JioSaavnService();
   final AudioCache audioCache = AudioCache();

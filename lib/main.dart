@@ -53,6 +53,23 @@ void Function()? replayTour;
 
 /// A gentle, throttled note when an offline track isn't cached yet.
 DateTime _lastOfflineNote = DateTime.fromMillisecondsSinceEpoch(0);
+/// Re-apply the saved equalizer on launch (Android only; a no-op on platforms
+/// with no audio effects). Band gains need the parameters to have loaded, which
+/// is async, so this runs fire-and-forget after the handler exists.
+Future<void> _applySavedEq() async {
+  try {
+    await audioHandler.setEqualizerEnabled(settings.eqEnabled);
+    await audioHandler.setBassBoost(settings.bassBoost);
+    if (settings.eqGains.isNotEmpty) {
+      final params = await audioHandler.equalizer.parameters;
+      final bands = params.bands;
+      for (var i = 0; i < bands.length && i < settings.eqGains.length; i++) {
+        await bands[i].setGain(settings.eqGains[i]);
+      }
+    }
+  } catch (_) {/* effects unavailable on this device/platform */}
+}
+
 void _offlineMissNote() {
   final now = DateTime.now();
   if (now.difference(_lastOfflineNote).inSeconds < 4) return;
@@ -299,6 +316,7 @@ Future<void> bootstrap() async {
     settings.addListener(() => audioHandler.autoBackup = settings.autoBackupEnabled);
     audioHandler.setCrossfade(settings.crossfadeSeconds);
     settings.onCrossfadeChanged = audioHandler.setCrossfade;
+    unawaited(_applySavedEq()); // restore the equalizer (Android; no-op elsewhere)
 
     // Keep the home-screen widget in step with what's playing (de-duped inside).
     final homeWidget = HomeWidgetService();

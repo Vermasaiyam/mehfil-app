@@ -17,6 +17,9 @@ class SettingsService extends ChangeNotifier {
   static const _tasteSeenKey = 'mehfil.tasteSeen.v1';
   static const _loginPromptKey = 'mehfil.loginPrompt.v1';
   static const _crossfadeKey = 'mehfil.crossfade.v1';
+  static const _eqEnabledKey = 'mehfil.eqEnabled.v1';
+  static const _eqGainsKey = 'mehfil.eqGains.v1'; // JSON list of band gains
+  static const _bassKey = 'mehfil.bassBoost.v1';
 
   /// Whether the one-time first-run "sign in to sync" nudge has been shown.
   bool _loginPromptSeen = true; // assume seen until load says otherwise
@@ -67,6 +70,36 @@ class SettingsService extends ChangeNotifier {
     await prefs.setInt(_crossfadeKey, v);
   }
 
+  // ── Equalizer (Android). Enabled + per-band gains + bass boost, all persisted
+  // so the sound survives a restart. Values are applied to the engine by the
+  // equalizer sheet and re-applied on launch (see main). ──
+  bool _eqEnabled = false;
+  bool get eqEnabled => _eqEnabled;
+  List<double> _eqGains = const [];
+  List<double> get eqGains => _eqGains;
+  double _bassBoost = 0;
+  double get bassBoost => _bassBoost;
+
+  Future<void> setEqEnabled(bool on) async {
+    _eqEnabled = on;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_eqEnabledKey, on);
+  }
+
+  Future<void> setEqGains(List<double> gains) async {
+    _eqGains = List.unmodifiable(gains);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_eqGainsKey, jsonEncode(gains));
+  }
+
+  Future<void> setBassBoost(double v) async {
+    _bassBoost = v.clamp(0.0, 1.0);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_bassKey, _bassBoost);
+  }
+
   /// The hard ceiling on the OS text-scale we honour. Past this, buttons and
   /// rows stop fitting; the app grows text up to here and no further.
   static const double maxDeviceTextScale = 1.3;
@@ -105,6 +138,14 @@ class SettingsService extends ChangeNotifier {
     _readTaste(prefs.getString(_tasteKey));
     _autoBackupEnabled = prefs.getBool(_autoBackupKey) ?? true;
     _crossfadeSeconds = prefs.getInt(_crossfadeKey) ?? 0;
+    _eqEnabled = prefs.getBool(_eqEnabledKey) ?? false;
+    _bassBoost = prefs.getDouble(_bassKey) ?? 0;
+    final rawGains = prefs.getString(_eqGainsKey);
+    if (rawGains != null && rawGains.isNotEmpty) {
+      try {
+        _eqGains = (jsonDecode(rawGains) as List).map((e) => (e as num).toDouble()).toList();
+      } catch (_) {/* corrupt → flat */}
+    }
     notifyListeners();
   }
 
