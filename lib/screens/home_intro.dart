@@ -70,6 +70,9 @@ class HomeIntro extends StatelessWidget {
           // "On Repeat" — your most-played, as a one-tap mix. Hides itself when
           // there is too little listening to build one.
           const _OnRepeat(),
+          // Daily Mixes — one per artist you play a lot, Spotify-style. Rotates
+          // its order daily; hides until there are at least two.
+          const _DailyMixes(),
           const SongCarousel(title: 'Jump back in', liked: false),
           const SongCarousel(title: 'Songs you love', liked: true),
           if (hasLists) const _SavedPlaylists(),
@@ -572,6 +575,138 @@ class _OnRepeatState extends State<_OnRepeat> {
             ),
           ),
         );
+  }
+}
+
+/// Daily Mixes — a horizontal row of per-artist mixes built from the listener's
+/// own history (the controller's [PlayerController.dailyMixes]). Each tile plays
+/// that artist's catalogue, day-shuffled. Hides until there are two mixes.
+class _DailyMixes extends StatefulWidget {
+  const _DailyMixes();
+  @override
+  State<_DailyMixes> createState() => _DailyMixesState();
+}
+
+class _DailyMixesState extends State<_DailyMixes> {
+  List<({String artist, String? art, int count})> _mixes = const [];
+  int _seenVersion = -1;
+
+  Future<void> _load() async {
+    final m = await context.read<PlayerController>().dailyMixes();
+    if (mounted) setState(() => _mixes = m);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Rebuild the mixes only when the source changes (a cross-device warm), not
+    // on every playback tick — same guard as On Repeat.
+    final version = context.select<PlayerController, int>((c) => c.recVersion);
+    if (_seenVersion != version) {
+      _seenVersion = version;
+      _load();
+    }
+    if (_mixes.length < 2) return const SizedBox.shrink();
+    final c = context.read<PlayerController>();
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 2, bottom: 10),
+            child: Text('Daily Mixes',
+                style: TextStyle(
+                    color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+          ),
+          SizedBox(
+            height: 170,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.zero,
+              itemCount: _mixes.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => _DailyMixTile(
+                mix: _mixes[i],
+                n: i + 1,
+                onTap: () => c.playDailyMix(_mixes[i].artist, i + 1),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyMixTile extends StatelessWidget {
+  const _DailyMixTile({required this.mix, required this.n, required this.onTap});
+  final ({String artist, String? art, int count}) mix;
+  final int n;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final art = mix.art;
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 128,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                children: [
+                  SizedBox(
+                    width: 128,
+                    height: 128,
+                    child: art == null || art.isEmpty
+                        ? Container(
+                            color: AppInk.c700,
+                            child: Center(
+                              child: Text(
+                                mix.artist.isNotEmpty ? mix.artist[0].toUpperCase() : '?',
+                                style: const TextStyle(
+                                    color: Cream.c400, fontSize: 34, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          )
+                        : CachedNetworkImage(
+                            imageUrl: art,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 256,
+                            placeholder: (_, __) => Container(color: AppInk.c700),
+                            errorWidget: (_, __, ___) => Container(color: AppInk.c700),
+                          ),
+                  ),
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text('Daily Mix $n',
+                          style: const TextStyle(
+                              color: Cream.c50, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(mix.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Cream.c200, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
   }
 }
 

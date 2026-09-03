@@ -1395,6 +1395,39 @@ class PlayerController extends ChangeNotifier {
     return picks.take(limit).toList();
   }
 
+  /// Spotify-style Daily Mixes from the listener's own history: one mix per
+  /// artist they play a lot, with a cover taken from a song they played. The
+  /// artist set is stable; [playDailyMix] rotates the order daily. The home hides
+  /// the row when there are fewer than two.
+  Future<List<({String artist, String? art, int count})>> dailyMixes(
+      {int limit = 6}) async {
+    final entries = await songs.history();
+    final titles = <String, Set<String>>{};
+    final art = <String, String?>{};
+    for (final e in entries) {
+      final a = e.artist?.trim();
+      if (a == null || a.isEmpty) continue;
+      (titles[a] ??= <String>{}).add(songTitleKey(e.title));
+      art[a] ??= e.toTrack().thumbnail;
+    }
+    final picks = titles.keys.where((a) => titles[a]!.length >= 3).toList()
+      ..sort((x, y) => titles[y]!.length.compareTo(titles[x]!.length));
+    return [
+      for (final a in picks.take(limit))
+        (artist: a, art: art[a], count: titles[a]!.length),
+    ];
+  }
+
+  /// Play one Daily Mix: the artist's catalogue, shuffled with a day-stable seed
+  /// so the order is the same all day and fresh tomorrow.
+  Future<void> playDailyMix(String artist, int n) async {
+    final found = await searchArtistSongs(artist);
+    if (found.isEmpty) return;
+    final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
+    final tracks = List.of(found)..shuffle(Random(day ^ artist.hashCode));
+    await playTracks(tracks, title: 'Daily Mix $n · $artist', fromUser: true);
+  }
+
   /// The circular "artists" seed for the home + search screens, Spotify-style.
   /// Waterfall — the listener's habits, then taste, then a fallback:
   ///   1. Artists this device actually plays, recency-first, each with a cover
