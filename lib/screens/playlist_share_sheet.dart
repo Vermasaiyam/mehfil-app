@@ -479,7 +479,7 @@ class _ShareCard extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              Icon(Icons.graphic_eq_rounded, color: Gold.c400, size: 18),
+              _logoMark(18),
               const SizedBox(width: 6),
               const Text('MEHFIL',
                   style: TextStyle(
@@ -835,6 +835,14 @@ class _AppShareCard extends StatelessWidget {
   }
 }
 
+/// The Mehfil logo as a small rounded tile — sits before the MEHFIL wordmark on
+/// every share card and story, so the brand mark is always present.
+Widget _logoMark(double size) => ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.28),
+      child: Image.asset('assets/images/logo.png',
+          width: size, height: size, fit: BoxFit.cover),
+    );
+
 /// The MEHFIL footer row shared by the song card — wordmark left, a note right.
 class _Wordmark extends StatelessWidget {
   const _Wordmark({this.right = ''});
@@ -844,7 +852,7 @@ class _Wordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(Icons.graphic_eq_rounded, color: Gold.c400, size: 18),
+        _logoMark(18),
         const SizedBox(width: 6),
         const Text('MEHFIL',
             style: TextStyle(
@@ -883,13 +891,20 @@ class _JamShareCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('MEHFIL',
-              style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontFamily: 'Montserrat',
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 3)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _logoMark(22),
+              const SizedBox(width: 8),
+              const Text('MEHFIL',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 3)),
+            ],
+          ),
           const SizedBox(height: 12),
           Text('Listen together — join my jam',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13)),
