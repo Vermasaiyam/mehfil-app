@@ -134,6 +134,10 @@ class LibraryBody extends StatelessWidget {
                 color: AppInk.c700,
                 onSelected: (v) {
                   switch (v) {
+                    case 'share':
+                      // The same Spotify-style share card (with the Card/Story
+                      // toggle) the playlist detail screen uses.
+                      showPlaylistShareSheet(context, l);
                     case 'pin':
                       c.togglePin(l.id);
                     case 'rename':
@@ -143,6 +147,8 @@ class LibraryBody extends StatelessWidget {
                   }
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                      value: 'share', child: Text('Share', style: TextStyle(color: Cream.c50))),
                   PopupMenuItem(
                       value: 'pin',
                       child: Text(l.pinned ? 'Unpin' : 'Pin to top',
