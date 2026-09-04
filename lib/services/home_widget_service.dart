@@ -25,14 +25,16 @@ class HomeWidgetService {
     final title = t?.title ?? 'Nothing playing';
     final artist = t?.artist ?? '';
     final playing = handler.player.playing;
+    final liked = handler.isCurrentLiked?.call() ?? false;
     final artUrl = t?.thumbnail ?? '';
-    final key = '$title|$artist|$playing';
+    final key = '$title|$artist|$playing|$liked';
     if (key == _last && artUrl == _lastArtUrl) return;
     _last = key;
     try {
       await HomeWidget.saveWidgetData<String>('title', title);
       await HomeWidget.saveWidgetData<String>('artist', artist);
       await HomeWidget.saveWidgetData<bool>('playing', playing);
+      await HomeWidget.saveWidgetData<bool>('liked', liked);
       // Re-fetch the cover only when it actually changed (not on play/pause).
       if (artUrl != _lastArtUrl) {
         _lastArtUrl = artUrl;

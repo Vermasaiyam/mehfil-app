@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.view.KeyEvent
 import android.view.View
 import android.widget.RemoteViews
@@ -32,12 +33,17 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 val title = widgetData.getString("title", "Nothing playing") ?: "Nothing playing"
                 val artist = widgetData.getString("artist", "") ?: ""
                 val playing = widgetData.getBoolean("playing", false)
+                val liked = widgetData.getBoolean("liked", false)
                 val artPath = widgetData.getString("artPath", null)
 
                 setTextViewText(R.id.widget_title, title)
                 setTextViewText(R.id.widget_artist, artist)
                 setViewVisibility(R.id.widget_artist, if (artist.isEmpty()) View.GONE else View.VISIBLE)
                 setViewVisibility(R.id.widget_dot, if (playing) View.VISIBLE else View.GONE)
+
+                // Filled + gold when liked, outline + cream when not.
+                setImageViewResource(R.id.widget_like, if (liked) R.drawable.ic_liked else R.drawable.ic_like)
+                setInt(R.id.widget_like, "setColorFilter", if (liked) 0xFFE7C46A.toInt() else 0xFFA9A296.toInt())
 
                 // Album art from the file Flutter downloaded, else the app icon.
                 val bmp = if (!artPath.isNullOrEmpty()) decodeArt(artPath) else null
@@ -57,6 +63,18 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_art, open)
                 setOnClickPendingIntent(R.id.widget_title, open)
                 setOnClickPendingIntent(R.id.widget_artist, open)
+
+                // Like toggles the CURRENT song. It routes through the running
+                // player (a widget-launch the app handles), not a background
+                // isolate — background playback rewrites the song store as it
+                // advances, which would clobber an isolate's like. This is the one
+                // path that stays consistent with the app and the notification.
+                setOnClickPendingIntent(
+                    R.id.widget_like,
+                    HomeWidgetLaunchIntent.getActivity(
+                        context, MainActivity::class.java, Uri.parse("mehfil://widget/like")
+                    )
+                )
 
                 // Controls → the media session audio_service already owns.
                 setOnClickPendingIntent(

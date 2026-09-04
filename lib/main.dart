@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
 
 import 'nav.dart';
@@ -381,6 +382,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ?.showSnackBar(SnackBar(content: Text(message)));
     // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
     unawaited(_deepLinks.init(_onDeepLink));
+    // The home-screen widget's like button routes here — toggle the CURRENT
+    // song's like through the running player, so the app, the notification and
+    // the widget all stay in step (a background isolate could not, see the
+    // widget provider). Both the launch that started the app and later taps.
+    HomeWidget.widgetClicked.listen(_onWidgetAction);
+    unawaited(HomeWidget.initiallyLaunchedFromHomeWidget().then(_onWidgetAction));
     // Siri / Bixby / Assistant waking the app with a spoken phrase.
     unawaited(_voiceIntents.init(_controller.voicePlay));
     // The library follows a listener between devices: pull the account down and
@@ -530,6 +537,18 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       return list.isNotEmpty ? list.first.name : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// A tap on the home-screen widget's like button (mehfil://widget/like).
+  /// Toggles the current song's like on the running player — the single source
+  /// of truth, so the notification heart and the widget heart both follow.
+  void _onWidgetAction(Uri? uri) {
+    if (uri == null) return;
+    if (uri.host == 'widget' &&
+        uri.pathSegments.isNotEmpty &&
+        uri.pathSegments.first == 'like') {
+      unawaited(_controller.toggleLikeCurrent());
     }
   }
 
