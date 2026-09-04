@@ -88,6 +88,77 @@ class UpdateService extends ChangeNotifier {
   String? _prefetchedPath;
   bool _prefetching = false;
 
+  // ── auto-update (opt-in) ───────────────────────────────────────────────────
+  // When on, a found update is downloaded in the background and handed straight
+  // to Android's installer — no "Update" tap first. Android still shows its own
+  // one-tap install confirmation (a sideloaded app can never skip that), so this
+  // makes updating as hands-off as the platform allows, not fully silent.
+  static const _autoKey = 'mehfil.update.auto.v1';
+  bool _autoUpdate = false;
+  bool get autoUpdate => _autoUpdate;
+  bool _autoInstalling = false;
+  // The versionCode already handed to the installer this session, so a re-check
+  // on resume doesn't pop the install prompt again and again. In-memory only —
+  // a fresh launch retries if the update is still not applied.
+  int? _autoInstalledCode;
+
+  /// Load the saved auto-update choice (call once at startup so the toggle shows
+  /// the right state). Cheap and fail-soft.
+  Future<void> loadPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _autoUpdate = prefs.getBool(_autoKey) ?? false;
+      notifyListeners();
+    } catch (_) {/* default off */}
+  }
+
+  Future<void> setAutoUpdate(bool on) async {
+    _autoUpdate = on;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_autoKey, on);
+    } catch (_) {/* best-effort */}
+    // Turned on with an update already waiting → act on it now.
+    if (on && _info != null && _info!.status != UpdateStatus.none) {
+      unawaited(_autoInstall());
+    }
+  }
+
+  /// Background download + launch the installer, no user tap to start it. Reuses
+  /// a WiFi prefetch if one is ready; else pulls the APK on any connection. Best
+  /// -effort — a failure just leaves the normal banner/gate to update by hand.
+  Future<void> _autoInstall() async {
+    if (!Platform.isAndroid || _updating || _installing || _autoInstalling) return;
+    if (_autoInstalledCode == _latestCode) return; // already prompted this session
+    _autoInstalling = true;
+    try {
+      if (_prefetchedCode != _latestCode || _prefetchedPath == null) {
+        await _maybePrefetch(_latestCode, _info!.apkUrl, force: true);
+      }
+      if (_prefetchedCode != _latestCode || _prefetchedPath == null) return;
+      final file = File(_prefetchedPath!);
+      if (!file.existsSync() || file.lengthSync() <= 0) return;
+      _installing = true;
+      notifyListeners();
+      final open = await OpenFilex.open(file.path,
+          type: 'application/vnd.android.package-archive');
+      if (open.type == ResultType.done) {
+        _autoInstalledCode = _latestCode;
+        _installLaunched();
+      } else {
+        _installing = false;
+        notifyListeners();
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: auto-update failed (ignored): $e');
+      _installing = false;
+      notifyListeners();
+    } finally {
+      _autoInstalling = false;
+    }
+  }
+
   /// True while the blocking update flow is running — the whole app is gated on
   /// it so nothing else can be done meanwhile.
   bool get updating => _updating;
@@ -224,8 +295,16 @@ class UpdateService extends ChangeNotifier {
         unawaited(ReminderService().notifyUpdateAvailable(
             versionCode: latestCode, versionName: _info!.versionName));
       }
-      // Warm the APK on WiFi so "Update" is instant. Fire-and-forget.
-      if (status != UpdateStatus.none) unawaited(_maybePrefetch(latestCode, _info!.apkUrl));
+      // Auto-update on? Download in the background and launch the installer with
+      // no tap. Else warm the APK on WiFi so a manual "Update" is instant. Both
+      // fire-and-forget.
+      if (status != UpdateStatus.none) {
+        if (_autoUpdate) {
+          unawaited(_autoInstall());
+        } else {
+          unawaited(_maybePrefetch(latestCode, _info!.apkUrl));
+        }
+      }
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: update check failed (ignored): $e');
     }
@@ -234,15 +313,19 @@ class UpdateService extends ChangeNotifier {
   /// Quietly pre-download the APK, WiFi only, so a later "Update" tap installs
   /// with no wait. Never spends mobile data, never surfaces progress, and any
   /// failure is swallowed — the on-tap download in [startUpdate] is the real one.
-  Future<void> _maybePrefetch(int code, String url) async {
+  Future<void> _maybePrefetch(int code, String url, {bool force = false}) async {
     if (!Platform.isAndroid || _prefetching || _prefetchedCode == code) return;
-    try {
-      final conn = await Connectivity().checkConnectivity();
-      final onWifi = conn.contains(ConnectivityResult.wifi) ||
-          conn.contains(ConnectivityResult.ethernet);
-      if (!onWifi) return; // mobile data or none — let the user pull it on tap
-    } catch (_) {
-      return;
+    // `force` (auto-update) pulls on any connection; the plain prefetch is WiFi
+    // only so it never spends mobile data behind the listener's back.
+    if (!force) {
+      try {
+        final conn = await Connectivity().checkConnectivity();
+        final onWifi = conn.contains(ConnectivityResult.wifi) ||
+            conn.contains(ConnectivityResult.ethernet);
+        if (!onWifi) return; // mobile data or none — let the user pull it on tap
+      } catch (_) {
+        return;
+      }
     }
     _prefetching = true;
     final client = http.Client();

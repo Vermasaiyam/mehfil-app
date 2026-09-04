@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../main.dart';
 import '../services/settings_service.dart';
+import '../services/update_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'equalizer_sheet.dart';
@@ -22,6 +23,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final set = context.watch<SettingsService>();
+    final upd = context.watch<UpdateService>();
 
     return Scaffold(
       backgroundColor: AppInk.c800,
@@ -190,6 +192,24 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const _CacheRow(),
+          const SizedBox(height: 24),
+          Text('App updates',
+              style: TextStyle(color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text('Mehfil updates itself outside the Play Store. Keep it current automatically.',
+              style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.4)),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: upd.autoUpdate,
+            onChanged: (v) => upd.setAutoUpdate(v),
+            activeColor: Gold.c400,
+            title: Text('Auto-update',
+                style: TextStyle(color: Cream.c50, fontSize: 14)),
+            subtitle: Text(
+                'Downloads a new version in the background and opens the installer for you. Android still asks you to confirm the install once.',
+                style: TextStyle(color: Cream.c400, fontSize: 12, height: 1.3)),
+          ),
             ],
           ),
         ),
