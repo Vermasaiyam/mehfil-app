@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PICKER PREVIEW ONLY. The widget list (long-press home → Widgets → Mehfil) shows
+  this, so it looks alive and says what the widget is for: the now-playing cover +
+  transport, and the "up next" strip of upcoming covers. It is STATIC — the placed
+  widget uses mehfil_widget.xml, driven by MehfilWidgetProvider; nothing here runs.
+  Only the app-brand placeholder is used as art, so no real cover is needed.
+
+  Same RemoteViews-safe classes as the real layout (LinearLayout / ImageView /
+  TextView / ImageButton).
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/mehfil_widget_bg"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+            android:layout_width="88dp"
+            android:layout_height="88dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_art_placeholder"
+            android:layout_marginEnd="14dp"
+            android:contentDescription="Album art" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center_vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Now playing on Mehfil"
+                        android:textColor="#F7F3EA"
+                        android:textSize="15sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Controls · likes · what's up next"
+                        android:textColor="#A9A296"
+                        android:textSize="12sp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:layout_marginTop="1dp" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_like"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="8dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="Like" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="8dp">
+
+                <ImageButton
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:src="@drawable/widget_ic_prev"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="7dp"
+                    android:contentDescription="Previous" />
+
+                <ImageButton
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:src="@drawable/widget_ic_play"
+                    android:background="@drawable/widget_play_bg"
+                    android:scaleType="fitCenter"
+                    android:padding="10dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:contentDescription="Play or pause" />
+
+                <ImageButton
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:src="@drawable/widget_ic_next"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="7dp"
+                    android:contentDescription="Next" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- The "up next" strip, shown filled so the preview says what it does. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="12dp">
+
+        <ImageView android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:src="@drawable/widget_art_placeholder" android:contentDescription="Up next" />
+        <ImageView android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:src="@drawable/widget_art_placeholder" android:contentDescription="Up next" />
+        <ImageView android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:src="@drawable/widget_art_placeholder" android:contentDescription="Up next" />
+        <ImageView android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:src="@drawable/widget_art_placeholder" android:contentDescription="Up next" />
+        <ImageView android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:src="@drawable/widget_art_placeholder" android:contentDescription="Up next" />
+        <ImageView android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:src="@drawable/widget_art_placeholder" android:contentDescription="Up next" />
+    </LinearLayout>
+</LinearLayout>

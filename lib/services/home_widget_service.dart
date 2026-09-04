@@ -22,6 +22,7 @@ class HomeWidgetService {
 
   String? _last;
   String? _lastArtUrl;
+  String? _lastQueueSig;
 
   Future<void> updateFrom(MehfilAudioHandler handler) async {
     final t = handler.current;
@@ -34,7 +35,10 @@ class HomeWidgetService {
     final playing = handler.playbackState.value.playing;
     final liked = handler.isCurrentLiked?.call() ?? false;
     final artUrl = t?.thumbnail ?? '';
-    final key = '$title|$artist|$playing|$liked';
+    // The upcoming songs' covers for the "up next" strip.
+    final upcoming = _upcomingArtUrls(handler);
+    final queueSig = upcoming.join(',');
+    final key = '$title|$artist|$playing|$liked|$queueSig';
     if (key == _last && artUrl == _lastArtUrl) return;
     _last = key;
     try {
@@ -56,7 +60,33 @@ class HomeWidgetService {
         await HomeWidget.saveWidgetData<String>('artPath', await _downloadArt(artUrl) ?? '');
         await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       }
+      // The "up next" strip — only when the upcoming songs changed (covers are
+      // cached per-URL, so this rarely downloads).
+      if (queueSig != _lastQueueSig) {
+        _lastQueueSig = queueSig;
+        final paths = <String>[];
+        for (final u in upcoming) {
+          final p = await _cachedArt(u);
+          if (p != null) paths.add(p);
+        }
+        await HomeWidget.saveWidgetData<String>('queueArt', jsonEncode(paths));
+        await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
+      }
     } catch (_) {/* the widget is a bonus — never let it affect playback */}
+  }
+
+  /// The upcoming songs' cover URLs (up to six) — what the widget's "up next"
+  /// strip draws. Empty when the current song is last (or nothing is queued).
+  List<String> _upcomingArtUrls(MehfilAudioHandler handler) {
+    final all = handler.tracks;
+    final i = handler.currentIndex;
+    if (i < 0 || i + 1 >= all.length) return const [];
+    return all
+        .sublist(i + 1)
+        .take(6)
+        .map((t) => t.thumbnail)
+        .where((u) => u.isNotEmpty)
+        .toList();
   }
 
   /// When nothing is playing, offer the top "On Repeat" recommendation on the
@@ -82,6 +112,9 @@ class HomeWidgetService {
       // suggest=true tells the provider to make the play button START this
       // recommendation (a widget-launch the app handles), not send a media key.
       await HomeWidget.saveWidgetData<bool>('suggest', true);
+      // Nothing is queued in the idle state — clear any leftover "up next" strip.
+      _lastQueueSig = '';
+      await HomeWidget.saveWidgetData<String>('queueArt', '[]');
       await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       if (artUrl != _lastArtUrl) {
         _lastArtUrl = artUrl;

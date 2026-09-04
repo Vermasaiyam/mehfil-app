@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The home-screen "now playing" widget — Spotify-style: a big cover that FILLS
-  the left edge to edge, and a packed column on the right (title/artist + like,
-  then the transport). The cover's match_parent height is what fills a taller
-  cell (a resized widget, or a tablet's bigger grid) instead of leaving an empty
-  band above/below a small centred block.
+  The home-screen "now playing" widget. Top: a SQUARE cover + a packed column
+  (title/artist + like, then the transport). Below: an "up next" strip of square
+  thumbnails — as many of the upcoming songs as fit the widget's width (the
+  provider fills them from the queue and hides the rest; on a short widget the
+  strip is simply clipped).
 
   Every view here is one of the classes a launcher may inflate in RemoteViews
   (LinearLayout / ImageView / TextView / ImageButton) — a bare <View> or an
@@ -14,134 +14,159 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:background="@drawable/mehfil_widget_bg"
-    android:padding="12dp"
-    android:gravity="center_vertical">
+    android:padding="12dp">
 
-    <!-- The cover fills the full widget height (match_parent), so it always looks
-         proportioned — no small floating thumbnail with dead space around it. -->
-    <ImageView
-        android:id="@+id/widget_art"
-        android:layout_width="96dp"
-        android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:src="@drawable/widget_art_placeholder"
-        android:layout_marginEnd="14dp"
-        android:contentDescription="Album art" />
-
-    <!-- Packed column, vertically centred beside the full-height cover — no
-         weighted spacer, so nothing is flung to the corners. -->
+    <!-- Now playing: square cover on the left, packed column on the right. -->
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical"
+        android:orientation="horizontal"
         android:gravity="center_vertical">
 
-        <!-- Title/artist on the left, the like heart on the right (Spotify's
-             layout), so the row uses the whole width instead of bunching left. -->
+        <!-- The cover is SQUARE (equal width/height, centerCrop) — never stretched
+             to the widget's height. -->
+        <ImageView
+            android:id="@+id/widget_art"
+            android:layout_width="88dp"
+            android:layout_height="88dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_art_placeholder"
+            android:layout_marginEnd="14dp"
+            android:contentDescription="Album art" />
+
+        <!-- Packed column, vertically centred beside the square cover. -->
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
+            android:layout_weight="1"
+            android:orientation="vertical"
             android:gravity="center_vertical">
 
+            <!-- Title/artist on the left, the like heart on the right (Spotify's
+                 layout), so the row uses the whole width instead of bunching left. -->
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-                    <ImageView
-                        android:id="@+id/widget_dot"
-                        android:layout_width="7dp"
-                        android:layout_height="7dp"
-                        android:src="@drawable/mehfil_widget_dot"
-                        android:layout_marginEnd="6dp"
-                        android:visibility="gone" />
-                    <TextView
-                        android:id="@+id/widget_title"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Nothing playing"
-                        android:textColor="#F7F3EA"
-                        android:textSize="15sp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+                        <ImageView
+                            android:id="@+id/widget_dot"
+                            android:layout_width="7dp"
+                            android:layout_height="7dp"
+                            android:src="@drawable/mehfil_widget_dot"
+                            android:layout_marginEnd="6dp"
+                            android:visibility="gone" />
+                        <TextView
+                            android:id="@+id/widget_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Nothing playing"
+                            android:textColor="#F7F3EA"
+                            android:textSize="15sp"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/widget_artist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text=""
+                        android:textColor="#A9A296"
+                        android:textSize="12sp"
                         android:maxLines="1"
-                        android:ellipsize="end" />
+                        android:ellipsize="end"
+                        android:layout_marginTop="1dp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/widget_artist"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textColor="#A9A296"
-                    android:textSize="12sp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:layout_marginTop="1dp" />
+                <ImageButton
+                    android:id="@+id/widget_like"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_like"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="8dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="Like" />
             </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/widget_like"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@drawable/ic_like"
-                android:background="@android:color/transparent"
-                android:scaleType="fitCenter"
-                android:padding="8dp"
-                android:layout_marginStart="8dp"
-                android:contentDescription="Like" />
+            <!-- prev · play/pause · next, spread across the full width: prev and next
+                 are weighted (one on each side), the play button fixed and centred. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="8dp">
+
+                <ImageButton
+                    android:id="@+id/widget_prev"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:src="@drawable/widget_ic_prev"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="7dp"
+                    android:contentDescription="Previous" />
+
+                <ImageButton
+                    android:id="@+id/widget_playpause"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:src="@drawable/widget_ic_play"
+                    android:background="@drawable/widget_play_bg"
+                    android:scaleType="fitCenter"
+                    android:padding="10dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:contentDescription="Play or pause" />
+
+                <ImageButton
+                    android:id="@+id/widget_next"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:src="@drawable/widget_ic_next"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="7dp"
+                    android:contentDescription="Next" />
+            </LinearLayout>
         </LinearLayout>
+    </LinearLayout>
 
-        <!-- prev · play/pause · next, spread across the full width: prev and next
-             are weighted (one on each side), the play button fixed and centred. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginTop="10dp">
+    <!-- Up next: square thumbnails of the upcoming queue. The provider shows one
+         per upcoming song (up to six) and hides the rest; whatever the widget's
+         width can hold is what's seen. Hidden entirely when nothing is queued. -->
+    <LinearLayout
+        android:id="@+id/widget_strip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="12dp"
+        android:visibility="gone">
 
-            <ImageButton
-                android:id="@+id/widget_prev"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:src="@drawable/widget_ic_prev"
-                android:background="@android:color/transparent"
-                android:scaleType="fitCenter"
-                android:padding="7dp"
-                android:contentDescription="Previous" />
-
-            <ImageButton
-                android:id="@+id/widget_playpause"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
-                android:src="@drawable/widget_ic_play"
-                android:background="@drawable/widget_play_bg"
-                android:scaleType="fitCenter"
-                android:padding="10dp"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp"
-                android:contentDescription="Play or pause" />
-
-            <ImageButton
-                android:id="@+id/widget_next"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:src="@drawable/widget_ic_next"
-                android:background="@android:color/transparent"
-                android:scaleType="fitCenter"
-                android:padding="7dp"
-                android:contentDescription="Next" />
-        </LinearLayout>
+        <ImageView android:id="@+id/widget_next0" android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="Up next" />
+        <ImageView android:id="@+id/widget_next1" android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="Up next" />
+        <ImageView android:id="@+id/widget_next2" android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="Up next" />
+        <ImageView android:id="@+id/widget_next3" android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="Up next" />
+        <ImageView android:id="@+id/widget_next4" android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="Up next" />
+        <ImageView android:id="@+id/widget_next5" android:layout_width="52dp" android:layout_height="52dp" android:scaleType="centerCrop" android:layout_marginEnd="8dp" android:visibility="gone" android:contentDescription="Up next" />
     </LinearLayout>
 </LinearLayout>

@@ -99,6 +99,35 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 setOnClickPendingIntent(
                     R.id.widget_next, mediaButton(context, KeyEvent.KEYCODE_MEDIA_NEXT)
                 )
+
+                // "Up next" strip: one square thumbnail per upcoming song (Flutter
+                // saved their file paths under "queueArt"). Show the ones we have,
+                // hide the rest — so whatever the widget's width holds is shown.
+                val slots = intArrayOf(
+                    R.id.widget_next0, R.id.widget_next1, R.id.widget_next2,
+                    R.id.widget_next3, R.id.widget_next4, R.id.widget_next5
+                )
+                val queue = try {
+                    org.json.JSONArray(widgetData.getString("queueArt", "[]") ?: "[]")
+                } catch (e: Exception) {
+                    org.json.JSONArray()
+                }
+                var anyNext = false
+                for (i in slots.indices) {
+                    val p = queue.optString(i, "")
+                    // 96px: six thumbnails plus the cover must fit one RemoteViews
+                    // binder transaction, so keep each small.
+                    val b = if (p.isNotEmpty()) decodeArt(p, 96) else null
+                    if (b != null) {
+                        setImageViewBitmap(slots[i], b)
+                        setViewVisibility(slots[i], View.VISIBLE)
+                        setOnClickPendingIntent(slots[i], open)
+                        anyNext = true
+                    } else {
+                        setViewVisibility(slots[i], View.GONE)
+                    }
+                }
+                setViewVisibility(R.id.widget_strip, if (anyNext) View.VISIBLE else View.GONE)
             }
             appWidgetManager.updateAppWidget(widgetId, views)
         }
@@ -106,13 +135,13 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
 
     /** Decode the cover downsampled to ~240px — a RemoteViews bitmap is capped by
      *  the binder transaction size, so a full-res cover would silently fail. */
-    private fun decodeArt(path: String): android.graphics.Bitmap? {
+    private fun decodeArt(path: String, max: Int = 240): android.graphics.Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)
             if (bounds.outWidth <= 0) return null
             var sample = 1
-            while (bounds.outWidth / sample > 240 || bounds.outHeight / sample > 240) sample *= 2
+            while (bounds.outWidth / sample > max || bounds.outHeight / sample > max) sample *= 2
             BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (e: Exception) {
             null
