@@ -326,6 +326,25 @@ Future<void> bootstrap() async {
     audioHandler.mediaItem.listen((_) => homeWidget.updateFrom(audioHandler));
     audioHandler.playbackState.listen((_) => homeWidget.updateFrom(audioHandler));
 
+    // Analytics: count a LISTENER as an active user, even in the background.
+    // Firebase auto-logs engagement only while the app is in the FOREGROUND, so a
+    // long listen with the screen off (the normal way music is used) would drop
+    // out of the "active users in the last 30 minutes" view — even though the
+    // person is very much using the app. Listening IS activity, so log a light
+    // heartbeat: once when playback starts, then every few minutes while it's
+    // still playing. Fire-and-forget; a no-op when Firebase isn't configured.
+    var wasPlaying = false;
+    void beat() {
+      if (audioHandler.playbackState.value.playing) FirebaseService.track('listening');
+    }
+    audioHandler.playbackState.listen((s) {
+      if (s.playing && !wasPlaying) beat(); // the moment playback starts
+      wasPlaying = s.playing;
+    });
+    // 5 min keeps a continuous listen inside the 30-minute realtime window with
+    // margin to spare, without chattering an event every song/tick.
+    Timer.periodic(const Duration(minutes: 5), (_) => beat());
+
     // Watch real frame times for the first couple of seconds and take the blur
     // off if this phone cannot keep up. Fire-and-forget: it must never hold up
     // the first frame, and doing nothing simply leaves the full look on.
