@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,12 +28,24 @@ class Perf {
 
   /// True when expensive effects should be skipped. Widgets listen to this.
   ///
-  /// Sticky FOR THE SESSION once it turns on: flipping the blur back mid-scroll
-  /// because two good frames arrived would be a visible pop, and the flat
-  /// version is not a downgrade anyone notices.
+  /// Two independent reasons feed it, and they behave differently on purpose:
+  ///
+  ///  * [_slow] — this device cannot keep up, or the system asked for reduced
+  ///    motion. STICKY for the session: flipping the blur back mid-scroll
+  ///    because two good frames arrived would be a visible pop, and the flat
+  ///    version is not a downgrade anyone notices.
+  ///  * [_saver] — Android's battery saver is on. Follows the OS in BOTH
+  ///    directions, because that one is a switch the person actually chose;
+  ///    coming back out of it should give them their app back.
   static final ValueNotifier<bool> lite = ValueNotifier<bool>(false);
 
   static const _key = 'perf_lite';
+  static const _power = MethodChannel('ai.mehfil/power');
+
+  static bool _slow = false;
+  static bool _saver = false;
+
+  static void _recompute() => lite.value = _slow || _saver;
 
   static bool _watching = false;
   static int _seen = 0;
@@ -64,14 +77,20 @@ class Perf {
     // Someone who asked the system to reduce motion has already answered this
     // question; skip the measurement and honour it. Matches widgets/shimmer.dart
     // and the website's reduce-motion rule.
+    await refreshBatterySaver();
+
     if (PlatformDispatcher.instance.accessibilityFeatures.disableAnimations) {
-      lite.value = true;
+      _slow = true;
+      _recompute();
       return;
     }
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_key) ?? false) lite.value = true;
+      if (prefs.getBool(_key) ?? false) {
+        _slow = true;
+        _recompute();
+      }
     } catch (_) {
       // No preferences is not a reason to fail to start; measurement still runs.
     }
@@ -88,7 +107,10 @@ class Perf {
 
       SchedulerBinding.instance.removeTimingsCallback(_onFrames);
       final struggling = tooSlow(_janky, _sampleFrames);
-      if (struggling) lite.value = true; // sticky: never turned back off here
+      if (struggling) {
+        _slow = true; // sticky: never turned back off here
+        _recompute();
+      }
       unawaited(_remember(struggling));
       return;
     }
@@ -127,12 +149,46 @@ class Perf {
   static bool tooSlow(int janky, int sampled) =>
       sampled > 0 && janky / sampled > _jankyShare;
 
+  /// Re-read Android's battery saver. Called at launch and whenever the app
+  /// returns to the front, which is the only moment it can have changed without
+  /// us hearing about it — cheaper than keeping a broadcast receiver alive for a
+  /// setting almost nobody toggles twice in a session.
+  ///
+  /// A platform that does not answer (iOS, a test, an old device) leaves this
+  /// alone rather than guessing, so the effects stay on.
+  static Future<void> refreshBatterySaver() async {
+    try {
+      final on = await _power.invokeMethod<bool>('saveMode');
+      if (on == null || on == _saver) return;
+      _saver = on;
+      _recompute();
+    } catch (_) {
+      // No channel on this platform. Not evidence of anything.
+    }
+  }
+
+  /// Test seams for the two inputs, so the combining rule can be checked
+  /// without a GPU or a device in battery saver.
+  @visibleForTesting
+  static void debugSetSlow(bool value) {
+    _slow = value;
+    _recompute();
+  }
+
+  @visibleForTesting
+  static void debugSetBatterySaver(bool value) {
+    _saver = value;
+    _recompute();
+  }
+
   /// Test seam — resets the decision and the counters.
   @visibleForTesting
   static void resetForTest() {
     _watching = false;
     _seen = 0;
     _janky = 0;
+    _slow = false;
+    _saver = false;
     lite.value = false;
   }
 }

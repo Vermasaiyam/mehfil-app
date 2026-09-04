@@ -55,4 +55,32 @@ void main() {
       expect(Perf.tooSlow(5, 0), isFalse);
     });
   });
+
+  // ── The two reasons behave differently, and that is the point ─────────────
+  // A measured-slow verdict must not flap; battery saver must, because it is a
+  // switch the person chose and turning it off should give them the app back.
+
+  group('lite mode inputs', () {
+    setUp(Perf.resetForTest);
+    tearDown(Perf.resetForTest);
+
+    test('nothing wrong means the full look', () {
+      expect(Perf.lite.value, isFalse);
+    });
+
+    test('battery saver turns effects off, and turning it off brings them back', () {
+      Perf.debugSetBatterySaver(true);
+      expect(Perf.lite.value, isTrue);
+      Perf.debugSetBatterySaver(false);
+      expect(Perf.lite.value, isFalse, reason: 'the OS switch works both ways');
+    });
+
+    test('a measured-slow phone stays lite even after battery saver goes off', () {
+      Perf.debugSetSlow(true);
+      Perf.debugSetBatterySaver(true);
+      Perf.debugSetBatterySaver(false);
+      expect(Perf.lite.value, isTrue, reason: 'the device is still slow');
+    });
+  });
+
 }

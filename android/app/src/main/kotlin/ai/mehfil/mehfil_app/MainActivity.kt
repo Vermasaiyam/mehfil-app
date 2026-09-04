@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -20,6 +21,7 @@ import java.io.File
 class MainActivity : AudioServiceActivity() {
     private val channel = "ai.mehfil/security"
     private val voiceChannel = "ai.mehfil/voice"
+    private val powerChannel = "ai.mehfil/power"
 
     // A phrase the OS launched us with, held until Dart asks for it. The engine
     // is not running yet when onCreate reads the intent, so it cannot be pushed.
@@ -128,6 +130,18 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
             }
+        // Is the phone in battery saver? Dart drops the decorative effects when
+        // it is — see services/perf.dart. Queried rather than pushed: it is read
+        // at launch and again whenever the app comes back to the front, and
+        // nobody toggles battery saver often enough to need a broadcast
+        // receiver running for it.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, powerChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "saveMode" -> result.success(isPowerSaveMode())
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -156,6 +170,15 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    // Android's own battery saver. No permission needed, and it already means
+    // "the user has asked everything to do less", so the app does not need a
+    // setting of its own to duplicate it.
+    private fun isPowerSaveMode(): Boolean = try {
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+    } catch (_: Exception) {
+        false
     }
 
     // Developer Options toggle, read from the global settings — no permission

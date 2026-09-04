@@ -518,6 +518,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // Stop rotating the backdrop painting while nobody is looking — see
     // SceneRotation.setForeground.
     SceneRotation.setForeground(state == AppLifecycleState.resumed);
+    // Battery saver can have been switched on while we were away, which is the
+    // one moment it changes without the app hearing about it.
+    if (state == AppLifecycleState.resumed) unawaited(Perf.refreshBatterySaver());
     // Back on screen: ask the room where it is now, rather than waiting up to
     // three seconds for the tick — a device that has just woken is the one
     // furthest out of step.
