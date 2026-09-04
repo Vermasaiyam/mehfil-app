@@ -526,8 +526,17 @@ class _OnRepeatState extends State<_OnRepeat> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // Play it in a random order — one shuffled pass of the same
+                    // mix, like the artist screen's Shuffle.
                     IconButton(
                       visualDensity: VisualDensity.compact,
+                      tooltip: 'Shuffle',
+                      icon: const Icon(Icons.shuffle_rounded, color: Colors.white, size: 22),
+                      onPressed: () => c.playRecommendedList([...recTracks]..shuffle()),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Play',
                       icon: const Icon(Icons.play_circle_fill_rounded,
                           color: Colors.white, size: 30),
                       onPressed: () => c.playRecommendedList(recTracks),
