@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../main.dart';
+import '../nav.dart';
 import '../services/settings_service.dart';
 import '../services/update_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'about_screen.dart';
 import 'equalizer_sheet.dart';
 import 'onboarding_screen.dart';
+import 'playlist_share_sheet.dart' show showAppShareSheet;
 
 /// The listener's own controls — text size, playback (crossfade, equalizer,
 /// canvas) and offline. A full screen (not a bottom sheet) wrapped in SafeArea,
@@ -210,8 +213,125 @@ class SettingsScreen extends StatelessWidget {
                 'Downloads a new version in the background and opens the installer for you. Android still asks you to confirm the install once.',
                 style: TextStyle(color: Cream.c400, fontSize: 12, height: 1.3)),
           ),
+          const SizedBox(height: 10),
+          _LinkCard(children: [
+            _LinkRow(
+              icon: Icons.system_update_rounded,
+              title: 'Check for updates',
+              subtitle: 'See if a newer version is out',
+              onTap: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                messenger.showSnackBar(
+                    const SnackBar(content: Text('Checking for updates…')));
+                final msg = await upd.checkNow();
+                messenger.hideCurrentSnackBar();
+                messenger.showSnackBar(SnackBar(content: Text(msg)));
+              },
+            ),
+            _LinkRow(
+              icon: Icons.ios_share_rounded,
+              title: 'Share Mehfil',
+              subtitle: 'Send a friend the app',
+              onTap: () => showAppShareSheet(context),
+            ),
+            _LinkRow(
+              icon: Icons.info_outline_rounded,
+              title: 'About Mehfil',
+              subtitle: 'Version, what it is, and links',
+              onTap: () => pushOnce(context, AboutScreen.route()),
+            ),
+          ]),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A rounded card that stacks tappable rows with hairline dividers between them
+/// — the "beautifully aligned" list for Share / Check for updates / About.
+class _LinkCard extends StatelessWidget {
+  const _LinkCard({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        rows.add(Divider(
+            color: Colors.white.withValues(alpha: 0.06),
+            height: 1,
+            indent: 56));
+      }
+      rows.add(children[i]);
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: AppInk.c700,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+    );
+  }
+}
+
+/// One row of [_LinkCard]: a gold icon, a title and one-line subtitle, a chevron.
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Future<void> Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => onTap(),
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Gold.c400.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, color: Gold.c400, size: 18),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Cream.c50, fontSize: 14.5)),
+                  const SizedBox(height: 2),
+                  Text(subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Cream.c400, fontSize: 12)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.chevron_right_rounded,
+                color: Cream.c600, size: 22),
+          ],
         ),
       ),
     );

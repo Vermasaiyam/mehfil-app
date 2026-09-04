@@ -318,6 +318,27 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
+  /// A MANUAL "check for updates" (the Settings row): runs [check] and returns a
+  /// short line to show the listener. Unlike the silent startup check, this one
+  /// always says something back — up to date, an update found, or it couldn't
+  /// reach the server.
+  Future<String> checkNow() async {
+    if (!Platform.isAndroid) return 'Updates are only available on Android.';
+    if (kDebugMode) return 'This is a development build — updates are off here.';
+    try {
+      final pkg = await PackageInfo.fromPlatform();
+      final installed = int.tryParse(pkg.buildNumber) ?? 0;
+      if (installed <= 1) return "This build doesn't receive updates.";
+    } catch (_) {/* fall through and try the real check */}
+    await check();
+    final i = _info;
+    if (i == null) {
+      return "Couldn't check right now — check your connection and try again.";
+    }
+    if (i.status != UpdateStatus.none) return 'Version ${i.versionName} is available.';
+    return "You're on the latest version.";
+  }
+
   /// Quietly pre-download the APK, WiFi only, so a later "Update" tap installs
   /// with no wait. Never spends mobile data, never surfaces progress, and any
   /// failure is swallowed — the on-tap download in [startUpdate] is the real one.
