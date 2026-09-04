@@ -81,11 +81,16 @@ class Track {
 
   /// Per-song art first (its own cover, else the resolved video's thumbnail);
   /// the playlist cover is only a placeholder while the track is unresolved.
-  String get thumbnail =>
-      artUrl ??
-      (videoId != null
-          ? 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg'
-          : (listArt ?? ''));
+  ///
+  /// Treats an EMPTY artUrl/listArt as absent, not present: `??` only catches
+  /// null, so an artUrl of "" (a blank image field from JSON / a JioSaavn hit /
+  /// the API) used to short-circuit to "" and the song showed no cover even
+  /// though its videoId thumbnail was right there. isNotEmpty falls through.
+  String get thumbnail {
+    if (artUrl != null && artUrl!.isNotEmpty) return artUrl!;
+    if (videoId != null) return 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg';
+    return (listArt != null && listArt!.isNotEmpty) ? listArt! : '';
+  }
 
   Map<String, dynamic> toJson() => {
         'videoId': videoId,

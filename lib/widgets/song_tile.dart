@@ -71,7 +71,14 @@ class SongTile extends StatelessWidget {
                   size: 22),
               const SizedBox(width: 12),
             ],
-            _Art(url: song.artUrl ?? _thumb(song.videoId), active: active, playing: c.playing),
+            // isNotEmpty, not `??`: a blank artUrl ("") isn't null, so it would
+            // stick and show no cover — fall through to the videoId thumbnail.
+            _Art(
+                url: (song.artUrl != null && song.artUrl!.isNotEmpty)
+                    ? song.artUrl!
+                    : _thumb(song.videoId),
+                active: active,
+                playing: c.playing),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
