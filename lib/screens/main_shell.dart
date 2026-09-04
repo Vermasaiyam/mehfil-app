@@ -653,6 +653,30 @@ class _SearchTabState extends State<_SearchTab> {
   // Bumped when a term is added to the history, so the recent-searches chips
   // (keyed on it) reload the next time the browse page shows.
   int _historyVersion = 0;
+  // Clears a stale "Nothing was found" once the box has been empty a moment —
+  // that message is about a search, so it shouldn't linger over an empty box.
+  Timer? _clearErrorTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // A left-over error from an earlier search shouldn't greet an empty box on
+    // open — clear it shortly after we settle, if the box is still empty.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleErrorClearIfEmpty());
+  }
+
+  /// If the box is empty, clear any search error after a short grace period (so
+  /// a just-shown "Nothing was found" fades rather than vanishing instantly, and
+  /// a stale one never sits over an empty box). No-op while the box has text.
+  void _scheduleErrorClearIfEmpty() {
+    _clearErrorTimer?.cancel();
+    if (_input.text.trim().isNotEmpty) return;
+    _clearErrorTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _input.text.trim().isEmpty) {
+        context.read<PlayerController>().clearError();
+      }
+    });
+  }
 
   /// Focus the search bar — called by the shell when the Home launcher or the
   /// Search tab is opened.
@@ -673,6 +697,8 @@ class _SearchTabState extends State<_SearchTab> {
     _debounce?.cancel();
     _input.clear();
     if (_query.isNotEmpty && mounted) setState(() => _query = '');
+    // The box is now empty (tab switched away) — let a stale error clear itself.
+    _scheduleErrorClearIfEmpty();
   }
 
   /// Tap a recent-search chip: put it back in the box, run it, and focus.
@@ -693,11 +719,14 @@ class _SearchTabState extends State<_SearchTab> {
       final q = _input.text.trim();
       if (q != _query) setState(() => _query = q);
     });
+    // Emptying the box arms the error's grace-period clear; typing cancels it.
+    _scheduleErrorClearIfEmpty();
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _clearErrorTimer?.cancel();
     _input.dispose();
     _focus.dispose();
     super.dispose();
