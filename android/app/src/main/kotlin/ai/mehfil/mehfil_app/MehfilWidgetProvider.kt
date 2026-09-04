@@ -41,8 +41,11 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
 
                 // Album art from the file Flutter downloaded, else the app icon.
                 val bmp = if (!artPath.isNullOrEmpty()) decodeArt(artPath) else null
+                // NOT R.mipmap.launcher_icon: it is an adaptive icon on API 26+,
+                // which a RemoteViews ImageView cannot render — use the plain
+                // placeholder drawable (see widget_art_placeholder.xml).
                 if (bmp != null) setImageViewBitmap(R.id.widget_art, bmp)
-                else setImageViewResource(R.id.widget_art, R.mipmap.launcher_icon)
+                else setImageViewResource(R.id.widget_art, R.drawable.widget_art_placeholder)
 
                 setImageViewResource(
                     R.id.widget_playpause,

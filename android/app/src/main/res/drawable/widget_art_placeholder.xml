@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The widget's default cover, shown until a song's art is pushed in.
+
+  NOT @mipmap/launcher_icon: on API 26+ that resolves to an <adaptive-icon>,
+  which a launcher cannot inflate as a RemoteViews ImageView src — the preview
+  and the placed widget both failed with "Couldn't add widget". This is a plain
+  layer-list (a shape + a raster foreground), which every launcher can inflate.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#07070A" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item
+        android:drawable="@drawable/ic_launcher_foreground"
+        android:gravity="center" />
+</layer-list>
