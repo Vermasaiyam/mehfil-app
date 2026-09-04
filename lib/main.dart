@@ -394,9 +394,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // Refresh the playlists widget whenever the library or likes change (the
     // controller notifies on both). Cheap: it returns early unless the list of
     // playlists actually changed. Once now, so the widget fills on first run.
-    _controller.addListener(
-        () => unawaited(_playlistsWidget.updatePlaylists(_controller)));
+    _controller.addListener(() {
+      unawaited(_playlistsWidget.updatePlaylists(_controller));
+      // When nothing is playing, put a suggested song on the now-playing widget
+      // instead of "Nothing playing" (de-duped; a no-op once a song is cued).
+      unawaited(_playlistsWidget.updateIdleSuggestion(_controller));
+    });
     unawaited(_playlistsWidget.updatePlaylists(_controller));
+    unawaited(_playlistsWidget.updateIdleSuggestion(_controller));
     // Siri / Bixby / Assistant waking the app with a spoken phrase.
     unawaited(_voiceIntents.init(_controller.voicePlay));
     // The library follows a listener between devices: pull the account down and
@@ -558,6 +563,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     switch (uri.pathSegments.first) {
       case 'like':
         unawaited(_controller.toggleLikeCurrent());
+      case 'play-recommended':
+        // The now-playing widget's idle suggestion: start On Repeat and show the
+        // player. A media key can't do this with no queue, so it launches here.
+        unawaited(_controller.playRecommended().then((ok) {
+          if (!mounted || !ok) return;
+          final nav = navigatorKey.currentState;
+          if (nav != null) pushOnceNav(nav, PlayerScreen.route());
+        }));
       case 'play':
         // The playlists widget: play the tapped list by its id (Liked, Mixes or
         // any saved playlist). Show the player once it starts.

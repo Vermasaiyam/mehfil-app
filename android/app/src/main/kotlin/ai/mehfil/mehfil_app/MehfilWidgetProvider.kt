@@ -34,6 +34,7 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 val artist = widgetData.getString("artist", "") ?: ""
                 val playing = widgetData.getBoolean("playing", false)
                 val liked = widgetData.getBoolean("liked", false)
+                val suggest = widgetData.getBoolean("suggest", false)
                 val artPath = widgetData.getString("artPath", null)
 
                 setTextViewText(R.id.widget_title, title)
@@ -80,9 +81,21 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 setOnClickPendingIntent(
                     R.id.widget_prev, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 )
-                setOnClickPendingIntent(
-                    R.id.widget_playpause, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                )
+                // Idle suggestion: a media key does nothing with no queue, so the
+                // play button instead launches the app to START the suggestion.
+                // When a song is loaded it's the normal play/pause media key.
+                if (suggest) {
+                    setOnClickPendingIntent(
+                        R.id.widget_playpause,
+                        HomeWidgetLaunchIntent.getActivity(
+                            context, MainActivity::class.java, Uri.parse("mehfil://widget/play-recommended")
+                        )
+                    )
+                } else {
+                    setOnClickPendingIntent(
+                        R.id.widget_playpause, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                    )
+                }
                 setOnClickPendingIntent(
                     R.id.widget_next, mediaButton(context, KeyEvent.KEYCODE_MEDIA_NEXT)
                 )

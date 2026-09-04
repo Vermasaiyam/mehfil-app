@@ -42,6 +42,9 @@ class HomeWidgetService {
       await HomeWidget.saveWidgetData<String>('artist', artist);
       await HomeWidget.saveWidgetData<bool>('playing', playing);
       await HomeWidget.saveWidgetData<bool>('liked', liked);
+      // A real track owns the widget now — clear the idle "suggestion" mode so
+      // its play button controls playback again (not "play a suggestion").
+      await HomeWidget.saveWidgetData<bool>('suggest', false);
       // Push the play/pause + text NOW so the button flips instantly — on a slow
       // link the cover download below can take seconds, and the widget must not
       // wait on it to show the right state.
@@ -54,6 +57,38 @@ class HomeWidgetService {
         await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       }
     } catch (_) {/* the widget is a bonus — never let it affect playback */}
+  }
+
+  /// When nothing is playing, offer the top "On Repeat" recommendation on the
+  /// now-playing widget — its play button starts it — instead of a dead-end
+  /// "Nothing playing". De-duped by the suggested song, and skipped the moment a
+  /// real track is cued (updateFrom then owns the widget). Fail-silent.
+  Future<void> updateIdleSuggestion(PlayerController c) async {
+    if (c.handler.current != null) return; // something is cued — updateFrom owns it
+    try {
+      final recs = await c.recommended();
+      if (recs.isEmpty) return; // nothing to suggest — leave the plain idle state
+      final r = recs.first;
+      final title = r.title ?? 'Tap to play';
+      final artist = r.artist ?? 'Suggested for you';
+      final artUrl = r.art ?? '';
+      final key = 'suggest|$title|$artist';
+      if (key == _last) return;
+      _last = key;
+      await HomeWidget.saveWidgetData<String>('title', title);
+      await HomeWidget.saveWidgetData<String>('artist', artist);
+      await HomeWidget.saveWidgetData<bool>('playing', false);
+      await HomeWidget.saveWidgetData<bool>('liked', false);
+      // suggest=true tells the provider to make the play button START this
+      // recommendation (a widget-launch the app handles), not send a media key.
+      await HomeWidget.saveWidgetData<bool>('suggest', true);
+      await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
+      if (artUrl != _lastArtUrl) {
+        _lastArtUrl = artUrl;
+        await HomeWidget.saveWidgetData<String>('artPath', await _downloadArt(artUrl) ?? '');
+        await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
+      }
+    } catch (_) {/* the widget is a bonus — never let it affect the app */}
   }
 
   /// Download the cover to a file the widget's Android provider can decode.
