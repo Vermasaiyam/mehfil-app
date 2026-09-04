@@ -381,20 +381,27 @@ class JioSaavnService {
         final results = (body is Map ? body['results'] : null) as List?;
         outer:
         for (final r in results ?? const []) {
-          final primary = r is Map
-              ? ((r['more_info'] is Map ? r['more_info']['artistMap'] : null) is Map
-                  ? r['more_info']['artistMap']['primary_artists']
-                  : null)
+          final map = r is Map && r['more_info'] is Map
+              ? r['more_info']['artistMap']
               : null;
-          if (primary is! List) continue;
-          for (final a in primary) {
-            if (a is! Map) continue;
-            if ((a['name'] ?? '').toString().toLowerCase().trim() == key) {
-              final url = (a['perma_url'] ?? '').toString();
-              final seg = url.split('/').where((s) => s.isNotEmpty).toList();
-              if (seg.isNotEmpty) {
-                token = seg.last;
-                break outer;
+          if (map is! Map) continue;
+          // An artist can be credited as PRIMARY, FEATURED, or in the flat
+          // `artists` list — check all three, not just primary. A singer who only
+          // features on the songs that top their name search would otherwise miss
+          // their own page, and lose its popularity-sorted order to the plain
+          // relevance fallback (the "famous songs not at the top" report).
+          for (final role in const ['primary_artists', 'featured_artists', 'artists']) {
+            final list = map[role];
+            if (list is! List) continue;
+            for (final a in list) {
+              if (a is! Map) continue;
+              if ((a['name'] ?? '').toString().toLowerCase().trim() == key) {
+                final url = (a['perma_url'] ?? '').toString();
+                final seg = url.split('/').where((s) => s.isNotEmpty).toList();
+                if (seg.isNotEmpty) {
+                  token = seg.last;
+                  break outer;
+                }
               }
             }
           }
