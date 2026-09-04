@@ -16,19 +16,22 @@
 
     <ImageView
         android:id="@+id/widget_art"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
+        android:layout_width="78dp"
+        android:layout_height="78dp"
         android:scaleType="centerCrop"
         android:src="@drawable/widget_art_placeholder"
         android:layout_marginEnd="14dp"
         android:contentDescription="Album art" />
 
+    <!-- Fills the FULL height (match_parent) and spreads its two rows apart with
+         a weighted spacer below — title/artist ride near the top, the controls
+         near the bottom — so a tall widget cell no longer leaves a big empty gap
+         above and below a centred block. -->
     <LinearLayout
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:gravity="center_vertical">
+        android:orientation="vertical">
 
         <!-- Title/artist on the left, the like heart on the right (Spotify's
              layout), so the row uses the whole width instead of bunching left. -->
@@ -91,14 +94,22 @@
                 android:contentDescription="Like" />
         </LinearLayout>
 
+        <!-- Weighted spacer: pushes the controls to the bottom of the cell so the
+             content spans the full height instead of bunching in the middle. An
+             empty TextView (an allowed RemoteViews class — a bare <View> is not). -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="8dp" />
+
         <!-- prev · play/pause · next, spread across the full width: prev and next
              are weighted (one on each side), the play button fixed and centred. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginTop="8dp">
+            android:gravity="center_vertical">
 
             <ImageButton
                 android:id="@+id/widget_prev"
