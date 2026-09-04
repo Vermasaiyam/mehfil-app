@@ -34,6 +34,7 @@ import 'services/home_widget_service.dart';
 import 'services/library_service.dart';
 import 'services/security_service.dart';
 import 'services/settings_service.dart';
+import 'services/perf.dart';
 import 'services/play_log.dart';
 import 'services/reminder_service.dart';
 import 'services/songs_service.dart';
@@ -323,6 +324,11 @@ Future<void> bootstrap() async {
     final homeWidget = HomeWidgetService();
     audioHandler.mediaItem.listen((_) => homeWidget.updateFrom(audioHandler));
     audioHandler.playbackState.listen((_) => homeWidget.updateFrom(audioHandler));
+
+    // Watch real frame times for the first couple of seconds and take the blur
+    // off if this phone cannot keep up. Fire-and-forget: it must never hold up
+    // the first frame, and doing nothing simply leaves the full look on.
+    unawaited(Perf.start());
 
     runApp(const MehfilApp());
 }

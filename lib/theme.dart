@@ -47,6 +47,17 @@ class Glass {
   /// `.glass-strong` — an opaque-ish ink panel for sheets, 32px blur.
   static const strongFill = Color(0xB80B0C10); // rgba(11,12,16,0.72)
   static const strongBlur = 32.0;
+
+  /// THE SAME PANELS WITH THE BLUR OFF — see services/perf.dart.
+  ///
+  /// A blurred panel separates itself from its background by smearing it. With
+  /// the blur gone only the fill is left to do that, and 4.5% white over a
+  /// photograph is not a panel, it is a smudge with text on it. These lean on
+  /// ink instead of white — they darken what is behind rather than lightening
+  /// it — which keeps type legible over any album cover and still reads as the
+  /// same surface rather than a different design.
+  static const fillLite = Color(0x8C0B0C10); // ink 55%
+  static const strongFillLite = Color(0xE60B0C10); // ink 90%
 }
 
 /// The website's shadows (`shadow-lift` / `shadow-art` / `shadow-halo`).

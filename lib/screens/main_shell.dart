@@ -17,6 +17,7 @@ import '../services/auth_service.dart';
 import '../services/security_service.dart';
 import '../services/jam_service.dart';
 import '../state/player_controller.dart';
+import '../services/perf.dart';
 import '../theme.dart';
 import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
@@ -575,26 +576,38 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
     // content below), so there is no hard seam but nothing bleeds through
     // either. Over the already-dark artwork backdrop this reads as a gentle
     // frost, not a block.
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+    // TWO of these are pinned on the home screen at once, and a blur behind a
+    // pinned bar is the worst case there is: it re-samples what is scrolling
+    // past on EVERY frame of every scroll, which is exactly when a dropped
+    // frame gets noticed. Lite mode drops the filter and leans on the scrim,
+    // which was already doing the real work of hiding the content below and is
+    // simply darkened to finish the job on its own.
+    return ValueListenableBuilder<bool>(
+      valueListenable: Perf.lite,
+      builder: (context, lite, _) {
         // The blur re-samples what scrolls behind it every frame; a
         // RepaintBoundary caches the bar's own text/icons so they aren't
         // re-rastered along with it.
-        child: DecoratedBox(
+        final bar = DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                AppInk.c900.withValues(alpha: 0.45),
-                AppInk.c900.withValues(alpha: 0.72),
-              ],
+              colors: lite
+                  ? [AppInk.c900.withValues(alpha: 0.86), AppInk.c900.withValues(alpha: 0.96)]
+                  : [AppInk.c900.withValues(alpha: 0.45), AppInk.c900.withValues(alpha: 0.72)],
             ),
           ),
           child: RepaintBoundary(child: SizedBox(height: height, child: child)),
-        ),
-      ),
+        );
+        if (lite) return ClipRect(child: bar);
+        return ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+            child: bar,
+          ),
+        );
+      },
     );
   }
 

@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../services/perf.dart';
 import '../services/scenes.dart';
 import '../theme.dart';
 
@@ -31,23 +32,35 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
-    return ClipRRect(
-      borderRadius: r,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: blur ?? (strong ? Glass.strongBlur : Glass.blur),
-          sigmaY: blur ?? (strong ? Glass.strongBlur : Glass.blur),
-        ),
-        child: Container(
+    // Each panel is its own saveLayer and its own per-frame blur, so on a phone
+    // that is already missing frames this is where the cost is. Lite mode keeps
+    // the shape, the edge and the padding, and drops only the filter.
+    return ValueListenableBuilder<bool>(
+      valueListenable: Perf.lite,
+      builder: (context, lite, _) {
+        final panel = Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: strong ? Glass.strongFill : Glass.fill,
+            color: lite
+                ? (strong ? Glass.strongFillLite : Glass.fillLite)
+                : (strong ? Glass.strongFill : Glass.fill),
             borderRadius: r,
             border: border ? Border.all(color: Glass.edge) : null,
           ),
           child: child,
-        ),
-      ),
+        );
+        if (lite) return ClipRRect(borderRadius: r, child: panel);
+        return ClipRRect(
+          borderRadius: r,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: blur ?? (strong ? Glass.strongBlur : Glass.blur),
+              sigmaY: blur ?? (strong ? Glass.strongBlur : Glass.blur),
+            ),
+            child: panel,
+          ),
+        );
+      },
     );
   }
 }
