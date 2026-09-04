@@ -74,11 +74,11 @@ class Perf {
     if (_watching) return;
     _watching = true;
 
+    await refreshBatterySaver();
+
     // Someone who asked the system to reduce motion has already answered this
     // question; skip the measurement and honour it. Matches widgets/shimmer.dart
     // and the website's reduce-motion rule.
-    await refreshBatterySaver();
-
     if (PlatformDispatcher.instance.accessibilityFeatures.disableAnimations) {
       _slow = true;
       _recompute();
