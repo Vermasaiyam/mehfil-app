@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
+import '../services/own_lists.dart' show sameSong;
 import '../state/player_controller.dart';
 import 'playlist_share_sheet.dart' show showArtistShareSheet;
 import 'queue_sheet.dart';
@@ -454,14 +455,20 @@ class _SongRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
     final liked = c.isSongLiked(track.videoId);
+    // The song playing right now — highlighted, with a play/pause badge on its
+    // art and a gold title, the same "now playing" cue the other song lists use.
+    // sameSong (not videoId ==): an artist row may not carry a videoId until it
+    // resolves, so match on title+artist too.
+    final active = c.current != null && sameSong(c.current!, track);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        color: active ? Colors.white.withValues(alpha: 0.06) : Colors.transparent,
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
         child: Row(
           children: [
-            Artwork(track: track, size: 50, radius: 8),
+            _RowArt(track: track, active: active, playing: c.playing),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -471,8 +478,10 @@ class _SongRow extends StatelessWidget {
                   Text(track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: Cream.c50, fontSize: 14, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          color: active ? Gold.c400 : Cream.c50,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
                   if (track.artist != null && track.artist!.isNotEmpty)
                     Text(track.artist!,
                         maxLines: 1,
@@ -493,6 +502,39 @@ class _SongRow extends StatelessWidget {
             SongMenu(track: track),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The artwork with a "now playing" badge (a pause when playing, a play when
+/// paused) over it for the active song — the same cue the shared SongTile uses.
+class _RowArt extends StatelessWidget {
+  const _RowArt({required this.track, required this.active, required this.playing});
+  final Track track;
+  final bool active;
+  final bool playing;
+
+  @override
+  Widget build(BuildContext context) {
+    final art = Artwork(track: track, size: 50, radius: 8);
+    if (!active) return art;
+    return SizedBox(
+      width: 50,
+      height: 50,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          art,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.45),
+              child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Gold.c400, size: 24),
+            ),
+          ),
+        ],
       ),
     );
   }
