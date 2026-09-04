@@ -29,11 +29,14 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical">
-            <View
+            <!-- An ImageView, NOT a bare <View>: a plain View is not a
+                 RemoteViews-supported class, so it made the whole widget fail to
+                 inflate ("Can't load widget"). ImageView is supported. -->
+            <ImageView
                 android:id="@+id/widget_dot"
                 android:layout_width="7dp"
                 android:layout_height="7dp"
-                android:background="@drawable/mehfil_widget_dot"
+                android:src="@drawable/mehfil_widget_dot"
                 android:layout_marginEnd="6dp"
                 android:visibility="gone" />
             <TextView
