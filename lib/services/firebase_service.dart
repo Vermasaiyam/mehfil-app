@@ -2,6 +2,7 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_performance/firebase_performance.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Firebase, and whether it is even here.
 ///
@@ -38,6 +39,21 @@ class FirebaseService {
     try {
       _analytics?.logEvent(name: name, parameters: params);
     } catch (_) {/* analytics must never break playback */}
+  }
+
+  /// Mark this app launch (`app_opened`), and — the very first launch ever —
+  /// a one-time `app_first_run` (a marker we control, alongside Firebase's
+  /// automatic `first_open`, for clean install→use funnels). Fire-and-forget.
+  static const _firstRunKey = 'mehfil.analytics.firstRun.v1';
+  static Future<void> markOpen() async {
+    if (!_enabled) return;
+    track('app_opened');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_firstRunKey) ?? false) return;
+      await prefs.setBool(_firstRunKey, true);
+      track('app_first_run');
+    } catch (_) {/* the first-run marker is a bonus, never a blocker */}
   }
 
   /// Tag every event this device sends with whether it has an account, so

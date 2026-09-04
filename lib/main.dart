@@ -334,6 +334,9 @@ Future<void> bootstrap() async {
     // person is very much using the app. Listening IS activity, so log a light
     // heartbeat: once when playback starts, then every few minutes while it's
     // still playing. Fire-and-forget; a no-op when Firebase isn't configured.
+    // A clean per-launch "app opened" marker (plus a one-time first-run), so
+    // install→use funnels don't have to lean on the automatic first_open alone.
+    unawaited(FirebaseService.markOpen());
     var wasPlaying = false;
     void beat() {
       if (audioHandler.playbackState.value.playing) FirebaseService.track('listening');
