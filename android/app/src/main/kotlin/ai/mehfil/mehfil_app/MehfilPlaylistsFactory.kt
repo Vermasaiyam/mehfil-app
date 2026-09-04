@@ -41,6 +41,16 @@ class MehfilPlaylistsFactory(private val context: Context) :
 
         views.setTextViewText(R.id.row_title, row.optString("title", ""))
 
+        // The list playing right now gets a gold "playing" glyph in place of the
+        // play triangle — kept in step with the now-playing widget.
+        if (row.optString("state", "") == "playing") {
+            views.setImageViewResource(R.id.row_play, R.drawable.widget_ic_pause)
+            views.setInt(R.id.row_play, "setColorFilter", 0xFFE7C46A.toInt())
+        } else {
+            views.setImageViewResource(R.id.row_play, R.drawable.widget_row_play)
+            views.setInt(R.id.row_play, "setColorFilter", 0xFFA9A296.toInt())
+        }
+
         // The cover if we have one on disk, else an icon for the kind of list.
         val artPath = row.optString("artPath", "")
         val bmp = if (artPath.isNotEmpty()) decode(artPath) else null

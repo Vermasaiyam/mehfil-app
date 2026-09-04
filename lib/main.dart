@@ -472,7 +472,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // Check for a newer APK on the releases repo. Fails open — a hiccup never
       // blocks the app — and only surfaces a prompt (or the forced gate) if there
       // genuinely is a newer/too-old build. See UpdateService.
-      unawaited(updateService.check());
+      // Load the auto-update choice first so the check can act on it, then check.
+      unawaited(updateService.loadPrefs().then((_) => updateService.check()));
       // On-device "come back" reminder: schedule a nudge a day out, then act on a
       // reminder that just launched the app (its "Play On Repeat" action). Local
       // only — no server, no Firebase. See ReminderService.

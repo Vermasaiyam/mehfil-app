@@ -27,7 +27,11 @@ class HomeWidgetService {
     final t = handler.current;
     final title = t?.title ?? 'Nothing playing';
     final artist = t?.artist ?? '';
-    final playing = handler.player.playing;
+    // The TRUE play state — the same one the notification/lock screen show. Not
+    // handler.player.playing: in Theater (video-only songs) the audio engine is
+    // paused while the video carries the sound, and while a tap is still
+    // resolving; both would leave the widget stuck on the PLAY icon mid-song.
+    final playing = handler.playbackState.value.playing;
     final liked = handler.isCurrentLiked?.call() ?? false;
     final artUrl = t?.thumbnail ?? '';
     final key = '$title|$artist|$playing|$liked';
@@ -38,12 +42,17 @@ class HomeWidgetService {
       await HomeWidget.saveWidgetData<String>('artist', artist);
       await HomeWidget.saveWidgetData<bool>('playing', playing);
       await HomeWidget.saveWidgetData<bool>('liked', liked);
-      // Re-fetch the cover only when it actually changed (not on play/pause).
+      // Push the play/pause + text NOW so the button flips instantly — on a slow
+      // link the cover download below can take seconds, and the widget must not
+      // wait on it to show the right state.
+      await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
+      // Re-fetch the cover only when it actually changed (not on play/pause),
+      // then repaint with it.
       if (artUrl != _lastArtUrl) {
         _lastArtUrl = artUrl;
         await HomeWidget.saveWidgetData<String>('artPath', await _downloadArt(artUrl) ?? '');
+        await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       }
-      await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
     } catch (_) {/* the widget is a bonus — never let it affect playback */}
   }
 
@@ -67,6 +76,11 @@ class HomeWidgetService {
   static const _playlistsAndroidName = 'MehfilPlaylistsProvider';
   static const _playlistsIOSName = 'MehfilPlaylists';
   String? _lastPlaylistsSig;
+  // The library part of the signature (titles/covers) alone, so a play/pause —
+  // which changes only a row's state — doesn't trigger cover re-resolution.
+  String? _lastLibrarySig;
+  // The resolved cover path per row target, reused across play/pause pushes.
+  final Map<String, String> _artPathByTarget = {};
   // Cover file per URL, so an unchanged library doesn't re-download every cover.
   final Map<String, String> _artFiles = {};
 
@@ -83,6 +97,12 @@ class HomeWidgetService {
         ..addAll(mixes)
         ..addAll(rest);
 
+      // Which list is playing right now, and whether it's actually sounding — so
+      // its row shows a "playing" glyph instead of the play triangle, in step
+      // with the now-playing widget. Uses the true (video-aware) play state.
+      final nowId = c.currentListId;
+      final nowPlaying = c.handler.playbackState.value.playing;
+
       final rows = <Map<String, String>>[];
       // Liked Songs on top, only when there are any (else the row plays nothing).
       if (c.likedCount > 0) {
@@ -93,16 +113,31 @@ class HomeWidgetService {
           'title': l.label,
           'target': l.id,
           'kind': l.id == PlayerController.mixesId ? 'mixes' : 'list',
-          'art': l.artUrl ?? '',
+          // A list's own cover, else its first song's thumbnail — so Mixes and
+          // playlists show art instead of a bare kind icon.
+          'art': (l.artUrl != null && l.artUrl!.isNotEmpty) ? l.artUrl! : _firstCover(l),
         });
       }
+      for (final r in rows) {
+        r['state'] = (r['target'] == nowId && nowPlaying) ? 'playing' : '';
+      }
 
-      final sig = rows.map((r) => '${r['target']}|${r['title']}|${r['art']}').join(';');
-      if (sig == _lastPlaylistsSig) return;
-      _lastPlaylistsSig = sig;
+      // Two signatures: the library one gates the (heavier) cover work, the full
+      // one — which also carries each row's play state — gates the push. So a
+      // play/pause re-marks the active row without re-resolving every cover.
+      final librarySig = rows.map((r) => '${r['target']}|${r['title']}|${r['art']}').join(';');
+      final fullSig = '$librarySig#${rows.map((r) => r['state']).join(',')}';
+      if (fullSig == _lastPlaylistsSig) return;
+      final libraryChanged = librarySig != _lastLibrarySig;
+      _lastPlaylistsSig = fullSig;
+      _lastLibrarySig = librarySig;
 
       for (final r in rows) {
-        r['artPath'] = await _cachedArt(r['art'] ?? '') ?? '';
+        // Reuse the resolved cover path when only the play state changed.
+        r['artPath'] = libraryChanged
+            ? (await _cachedArt(r['art'] ?? '') ?? '')
+            : (_artPathByTarget[r['target']] ?? '');
+        _artPathByTarget[r['target'] ?? ''] = r['artPath'] ?? '';
         r.remove('art'); // the widget reads artPath, not the URL
       }
       await HomeWidget.saveWidgetData<String>('playlists', jsonEncode(rows));
@@ -110,6 +145,10 @@ class HomeWidgetService {
           androidName: _playlistsAndroidName, iOSName: _playlistsIOSName);
     } catch (_) {/* the widget is a bonus — never let it affect the app */}
   }
+
+  /// The first song's thumbnail — the fallback cover for a list with no art of
+  /// its own (Mixes, freshly built playlists). Empty when the list has no songs.
+  String _firstCover(SavedList l) => l.tracks.isNotEmpty ? l.tracks.first.thumbnail : '';
 
   /// A cover downloaded to a file the widget's list factory can decode, cached
   /// by URL so an unchanged library costs no downloads. Null when there's no
