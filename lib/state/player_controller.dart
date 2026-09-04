@@ -1496,6 +1496,23 @@ class PlayerController extends ChangeNotifier {
     _openPlayer();
   }
 
+  /// Play a collection by its id — for the home-screen playlists widget, whose
+  /// tap fires the id. Handles Liked (build its tracks from the like store) and
+  /// any saved list including Mixes (openSaved re-imports a link list or plays an
+  /// own list). A single by-id entry point so the widget never needs the source
+  /// shape, and unknown ids are simply ignored.
+  Future<void> playSavedById(String id) async {
+    if (id == likedId) {
+      final liked = await songs.liked();
+      if (liked.isNotEmpty) {
+        await playLiked([for (final s in liked) s.toTrack()]);
+      }
+      return;
+    }
+    final entry = _savedById(id);
+    if (entry != null) await openSaved(entry);
+  }
+
   /// The synthetic "Downloads" collection: every song available with no network
   /// — pinned downloads AND auto-cached plays — gathered from across the saved
   /// lists, deduped, newest lists first. It's not a saved list you can edit; it's

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One playlist row: cover, title, and a play glyph. row_root carries the tap
+     (a fill-in intent set per row by the factory). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp"
+    android:paddingStart="4dp"
+    android:paddingEnd="4dp">
+
+    <ImageView
+        android:id="@+id/row_art"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:scaleType="centerCrop"
+        android:background="@drawable/widget_row_art_bg"
+        android:src="@drawable/widget_pl_list"
+        android:padding="2dp"
+        android:layout_marginEnd="12dp"
+        android:contentDescription="Cover" />
+
+    <TextView
+        android:id="@+id/row_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text=""
+        android:textColor="#E4DCCB"
+        android:textSize="14sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <ImageView
+        android:id="@+id/row_play"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:src="@drawable/widget_row_play"
+        android:layout_marginStart="8dp"
+        android:contentDescription="Play" />
+</LinearLayout>

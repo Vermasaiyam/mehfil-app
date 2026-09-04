@@ -339,6 +339,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   late final JamService _jam;
   final DeepLinkService _deepLinks = DeepLinkService();
   final VoiceIntentService _voiceIntents = VoiceIntentService();
+  // Keeps the home-screen PLAYLISTS widget in step with the library (its own
+  // instance; the now-playing widget is driven from main()). De-duped inside.
+  final HomeWidgetService _playlistsWidget = HomeWidgetService();
   // When the app last went to background — to tell a short switch-away from a
   // long one (a long one likely expired the paused stream URL). See freshenAfterBackground.
   DateTime? _pausedAt;
@@ -388,6 +391,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // widget provider). Both the launch that started the app and later taps.
     HomeWidget.widgetClicked.listen(_onWidgetAction);
     unawaited(HomeWidget.initiallyLaunchedFromHomeWidget().then(_onWidgetAction));
+    // Refresh the playlists widget whenever the library or likes change (the
+    // controller notifies on both). Cheap: it returns early unless the list of
+    // playlists actually changed. Once now, so the widget fills on first run.
+    _controller.addListener(
+        () => unawaited(_playlistsWidget.updatePlaylists(_controller)));
+    unawaited(_playlistsWidget.updatePlaylists(_controller));
     // Siri / Bixby / Assistant waking the app with a spoken phrase.
     unawaited(_voiceIntents.init(_controller.voicePlay));
     // The library follows a listener between devices: pull the account down and
@@ -544,11 +553,23 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   /// Toggles the current song's like on the running player — the single source
   /// of truth, so the notification heart and the widget heart both follow.
   void _onWidgetAction(Uri? uri) {
-    if (uri == null) return;
-    if (uri.host == 'widget' &&
-        uri.pathSegments.isNotEmpty &&
-        uri.pathSegments.first == 'like') {
-      unawaited(_controller.toggleLikeCurrent());
+    if (uri == null || uri.host != 'widget' || uri.pathSegments.isEmpty) return;
+    switch (uri.pathSegments.first) {
+      case 'like':
+        unawaited(_controller.toggleLikeCurrent());
+      case 'play':
+        // The playlists widget: play the tapped list by its id (Liked, Mixes or
+        // any saved playlist). Show the player once it starts.
+        final id = uri.queryParameters['t'];
+        if (id != null && id.isNotEmpty) {
+          unawaited(_controller.playSavedById(id).then((_) {
+            if (!mounted) return;
+            if (_controller.tracks.isNotEmpty && _controller.error == null) {
+              final nav = navigatorKey.currentState;
+              if (nav != null) pushOnceNav(nav, PlayerScreen.route());
+            }
+          }));
+        }
     }
   }
 

@@ -120,6 +120,23 @@
                 android:resource="@xml/mehfil_widget_info"/>
         </receiver>
 
+        <!-- Home-screen "playlists" widget: a scrollable list of the library. -->
+        <receiver
+            android:name=".MehfilPlaylistsProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mehfil_playlists_widget_info"/>
+        </receiver>
+        <!-- The list's row supplier. BIND_REMOTEVIEWS so only the system can bind. -->
+        <service
+            android:name=".MehfilPlaylistsService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false"/>
+
         <!-- ota_update: hands the downloaded APK to Android's installer through a
              content:// URI (required on Android N+). Not exported — access is
              granted per-URI only for the install. Paths point at the plugin's
