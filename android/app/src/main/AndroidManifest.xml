@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <!-- Android 13+ shows the media notification only with this granted. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- So the come-back reminders (scheduled local notifications) are
+         re-registered after a reboot — otherwise the OS drops every pending
+         alarm on restart and the nudges never fire once the phone has been off.
+         flutter_local_notifications' boot receiver fires on this. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- In-app self-update (ota_update): install the downloaded APK over the app.
          Android always shows its own install confirmation — this only lets the
          app hand it the file. The download itself goes through DownloadManager,
