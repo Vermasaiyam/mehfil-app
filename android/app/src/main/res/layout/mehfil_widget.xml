@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The home-screen "now playing" widget. Every view here is one of the classes a
-  launcher is allowed to inflate in RemoteViews (LinearLayout / ImageView /
-  TextView / ImageButton) — a bare <View> or an adaptive-icon src makes the
-  whole widget fail to load, so keep it to these.
+  The home-screen "now playing" widget — Spotify-style: a big cover that FILLS
+  the left edge to edge, and a packed column on the right (title/artist + like,
+  then the transport). The cover's match_parent height is what fills a taller
+  cell (a resized widget, or a tablet's bigger grid) instead of leaving an empty
+  band above/below a small centred block.
+
+  Every view here is one of the classes a launcher may inflate in RemoteViews
+  (LinearLayout / ImageView / TextView / ImageButton) — a bare <View> or an
+  adaptive-icon src makes the whole widget fail to load, so keep it to these.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
@@ -11,27 +16,28 @@
     android:layout_height="match_parent"
     android:orientation="horizontal"
     android:background="@drawable/mehfil_widget_bg"
-    android:padding="14dp"
+    android:padding="12dp"
     android:gravity="center_vertical">
 
+    <!-- The cover fills the full widget height (match_parent), so it always looks
+         proportioned — no small floating thumbnail with dead space around it. -->
     <ImageView
         android:id="@+id/widget_art"
-        android:layout_width="78dp"
-        android:layout_height="78dp"
+        android:layout_width="96dp"
+        android:layout_height="match_parent"
         android:scaleType="centerCrop"
         android:src="@drawable/widget_art_placeholder"
         android:layout_marginEnd="14dp"
         android:contentDescription="Album art" />
 
-    <!-- Fills the FULL height (match_parent) and spreads its two rows apart with
-         a weighted spacer below — title/artist ride near the top, the controls
-         near the bottom — so a tall widget cell no longer leaves a big empty gap
-         above and below a centred block. -->
+    <!-- Packed column, vertically centred beside the full-height cover — no
+         weighted spacer, so nothing is flung to the corners. -->
     <LinearLayout
         android:layout_width="0dp"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:gravity="center_vertical">
 
         <!-- Title/artist on the left, the like heart on the right (Spotify's
              layout), so the row uses the whole width instead of bunching left. -->
@@ -94,22 +100,14 @@
                 android:contentDescription="Like" />
         </LinearLayout>
 
-        <!-- Weighted spacer: pushes the controls to the bottom of the cell so the
-             content spans the full height instead of bunching in the middle. An
-             empty TextView (an allowed RemoteViews class — a bare <View> is not). -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:minHeight="8dp" />
-
         <!-- prev · play/pause · next, spread across the full width: prev and next
              are weighted (one on each side), the play button fixed and centred. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:gravity="center_vertical"
+            android:layout_marginTop="10dp">
 
             <ImageButton
                 android:id="@+id/widget_prev"
