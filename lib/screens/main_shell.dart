@@ -998,12 +998,15 @@ class _RecentSearchesState extends State<_RecentSearches> {
           ],
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final q in _items)
-              Container(
+        // One line, scrolled sideways — the chips no longer wrap down the page.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final q in _items)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(20),
@@ -1038,7 +1041,9 @@ class _RecentSearchesState extends State<_RecentSearches> {
                   ],
                 ),
               ),
-          ],
+                ),
+            ],
+          ),
         ),
       ],
     );
