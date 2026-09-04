@@ -388,10 +388,14 @@ class _ArtistChips extends StatelessWidget {
     final seen = <String>{};
     final out = <({String name, String? art})>[];
     for (final t in results) {
-      final a = t.artist?.trim();
-      if (a == null || a.isEmpty) continue;
-      if (seen.add(a.toLowerCase())) out.add((name: a, art: t.thumbnail));
-      if (out.length >= 6) break;
+      // Split a joined credit ("Sachin-Jigar, Arijit Singh") into its individual
+      // artists, so each shows as its own chip — tapping "Arijit Singh" opens
+      // HIS feed (which already includes his collabs and features), not the
+      // combined act. A plain single name comes back as one entry unchanged.
+      for (final name in artistNames(t.artist)) {
+        if (seen.add(name.toLowerCase())) out.add((name: name, art: t.thumbnail));
+        if (out.length >= 8) return out;
+      }
     }
     return out;
   }
