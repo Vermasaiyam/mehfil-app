@@ -242,11 +242,29 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  /// Focus the search box (and pop the keyboard) once the Search tab exists.
+  /// From a launcher shortcut the app may be COLD — the PageView hasn't built
+  /// tab 1 yet, so its state is momentarily null; retry a few times until it is.
+  void _focusSearchSoon([int tries = 0]) {
+    if (!mounted) return;
+    final st = _searchKey.currentState;
+    if (st != null) {
+      st.focusInput();
+      return;
+    }
+    if (tries < 12) {
+      Future.delayed(const Duration(milliseconds: 100),
+          () => _focusSearchSoon(tries + 1));
+    }
+  }
+
   void _onShortcut(String type) {
     if (!mounted) return;
     switch (type) {
       case _shortcutSearch:
         _goToTab(1);
+        // Land IN the box with the keyboard up — the point of a Search shortcut.
+        _focusSearchSoon();
       case _shortcutLibrary:
         _goToTab(2);
       case _shortcutPlay:
