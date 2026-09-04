@@ -79,6 +79,10 @@ class ReminderService {
   static const _festivalChannelId = 'ai.mehfil.festivals';
   static const _festivalNotifBase = 4400;
   static const _festivalCount = 12;
+  // Someone asking to join the host's jam — a heads-up with a "Let them in"
+  // button so the host can approve from the notification itself.
+  static const _jamChannelId = 'ai.mehfil.jam';
+  static const _jamRequestNotifId = 4500;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -94,6 +98,21 @@ class ReminderService {
   /// Read once by main via [openPendingDownload] after startup.
   String? pendingOpenPayload;
 
+  /// A jam approval waiting to be applied ("code\nuid"), set when the host taps
+  /// the "Let them in" button on a join-request notification. Read once by main
+  /// (at startup and on resume) → JamService.approveJoin.
+  String? pendingJamApprove;
+
+  /// Read and clear the pending jam approval (fires once).
+  ({String code, String uid})? consumePendingJamApprove() {
+    final p = pendingJamApprove;
+    pendingJamApprove = null;
+    if (p == null) return null;
+    final nl = p.indexOf('\n');
+    if (nl < 0) return null;
+    return (code: p.substring(0, nl), uid: p.substring(nl + 1));
+  }
+
   /// A saved-download notification carries `<mime>\n<target>`, where target is
   /// the MediaStore content:// URI of the saved file (or, as a fallback, a file
   /// path). Reminders and the update nudge carry no payload, so the newline
@@ -103,8 +122,14 @@ class ReminderService {
   /// Handle a notification tap. A saved-download tap opens the file straight away
   /// (the app is running to receive this); a reminder tap sets [pendingAction].
   void _onTap(NotificationResponse r) {
-    if (_isOpenPayload(r.payload)) {
-      unawaited(_openFromPayload(r.payload!));
+    final p = r.payload;
+    if (p != null && p.startsWith('jam\n')) {
+      // A join-request notification. The "Let them in" button approves; a plain
+      // tap just opens the app (the host sees the request in the sheet).
+      if (r.actionId == 'jam_letin') pendingJamApprove = p.substring(4);
+      pendingAction ??= 'open';
+    } else if (_isOpenPayload(p)) {
+      unawaited(_openFromPayload(p!));
     } else {
       pendingAction = r.actionId ?? 'open';
     }
@@ -158,8 +183,12 @@ class ReminderService {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
         final resp = launch!.notificationResponse;
-        if (_isOpenPayload(resp?.payload)) {
-          pendingOpenPayload = resp!.payload; // a saved-download tap — main opens it
+        final p = resp?.payload;
+        if (p != null && p.startsWith('jam\n')) {
+          if (resp?.actionId == 'jam_letin') pendingJamApprove = p.substring(4);
+          pendingAction ??= 'open';
+        } else if (_isOpenPayload(p)) {
+          pendingOpenPayload = p; // a saved-download tap — main opens it
         } else {
           pendingAction = resp?.actionId ?? 'open';
         }
@@ -423,6 +452,43 @@ class ReminderService {
       await prefs.setInt(_updateNotifiedKey, versionCode);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: update notification failed: $e');
+    }
+  }
+
+  /// Post a "someone wants to join your jam" notification with a "Let them in"
+  /// action. Tapping the action approves the asker (main → JamService.approveJoin
+  /// via [pendingJamApprove]); a plain tap just opens the app. The payload
+  /// `jam\n<code>\n<uid>` names who to let in — distinct from a download payload
+  /// by its `jam\n` prefix. Best-effort; a blocked-notifications device gets none
+  /// (the request still shows in the sheet).
+  Future<void> notifyJamRequest(
+      {required String code, required String uid, required String name}) async {
+    if (!_ready) await init();
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        _jamRequestNotifId,
+        '$name wants to join your jam',
+        'Tap "Let them in" to approve.',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _jamChannelId,
+            'Jam',
+            channelDescription: 'When someone asks to join your jam',
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: 'ic_stat_mehfil',
+            actions: <AndroidNotificationAction>[
+              AndroidNotificationAction('jam_letin', 'Let them in',
+                  showsUserInterface: true, cancelNotification: true),
+            ],
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        payload: 'jam\n$code\n$uid',
+      );
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: jam request notification failed: $e');
     }
   }
 

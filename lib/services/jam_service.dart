@@ -348,6 +348,9 @@ class JamService extends ChangeNotifier {
           _nudge();
           final who = list.firstWhere((m) => !m.approved, orElse: () => const JamMember(uid: '', name: 'Someone', approved: false));
           onSay?.call('${who.name} wants to join your jam.');
+          // Also a real notification with a "Let them in" button, so the host
+          // can approve without the sheet open — even from the lock screen.
+          if (who.uid.isNotEmpty) onJoinRequest?.call(room.code, who.uid, who.name);
         }
         _waiting = asking;
       }
@@ -582,6 +585,24 @@ class JamService extends ChangeNotifier {
   /// sheet closed never knew anyone was waiting, and a guest watched a spinner
   /// with no idea it was going anywhere.
   void Function(String message)? onSay;
+
+  /// Told (host only) when a NEW person is asking to join, so a notification with
+  /// a "Let them in" action can be posted — the host may be on the lock screen,
+  /// not in the sheet. Carries the room code + the asker's uid/name.
+  void Function(String code, String uid, String name)? onJoinRequest;
+
+  /// Approve a join FROM THE NOTIFICATION's "Let them in" button. Usually the
+  /// host is still in the room (backgrounded) → approve straight away. If the app
+  /// was killed and the tap cold-launched it, re-enter our own room first, then
+  /// approve. No-op if we're not the host of that room.
+  Future<void> approveJoin(String code, String uid) async {
+    if (_room?.code == code) {
+      await decide(uid, true);
+      return;
+    }
+    final room = await join(code);
+    if (room != null && room.host == auth.user?.uid) await decide(uid, true);
+  }
 
   /// A short sound with it, for the same reason.
   ///

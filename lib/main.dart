@@ -380,6 +380,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   // Keeps the home-screen PLAYLISTS widget in step with the library (its own
   // instance; the now-playing widget is driven from main()). De-duped inside.
   final HomeWidgetService _playlistsWidget = HomeWidgetService();
+  // A jam code from a link/QR opened while signed out — joined once they sign in.
+  String? _pendingJamJoin;
   // When the app last went to background — to tell a short switch-away from a
   // long one (a long one likely expired the paused stream URL). See freshenAfterBackground.
   DateTime? _pausedAt;
@@ -421,6 +423,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         const SnackBar(content: Text('The host did not let you into that jam.')));
     _jam.onSay = (message) => scaffoldMessengerKey.currentState
         ?.showSnackBar(SnackBar(content: Text(message)));
+    // Someone new is asking to join THIS host's jam → a notification with a
+    // "Let them in" button, so the host can approve without the sheet open.
+    _jam.onJoinRequest = (code, uid, name) =>
+        unawaited(reminderService.notifyJamRequest(code: code, uid: uid, name: name));
     // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
     unawaited(_deepLinks.init(_onDeepLink));
     // The home-screen widget's like button routes here — toggle the CURRENT
@@ -496,6 +502,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       }
       // They have an account now — drop the "create an account" nudge.
       unawaited(reminderService.cancelGuestNudge());
+      // Signed in specifically to join a jam they opened a link/QR for → do it now.
+      final pendingJam = _pendingJamJoin;
+      if (pendingJam != null) {
+        _pendingJamJoin = null;
+        unawaited(_jam.join(pendingJam));
+      }
     };
     authService.onBeforeSignOut = () async {
       await syncService.pushEverything(force: true);
@@ -541,6 +553,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         // If a "download saved" notification cold-launched the app, open that
         // file now (a tap while running opens it straight away in ReminderService).
         unawaited(reminderService.openPendingDownload());
+        // The host tapped "Let them in" on a join-request notification (maybe
+        // cold-launching the app) → approve that person now.
+        final approve = reminderService.consumePendingJamApprove();
+        if (approve != null) unawaited(_jam.approveJoin(approve.code, approve.uid));
       }));
     }
     WidgetsBinding.instance.addObserver(this);
@@ -589,6 +605,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       unawaited(_favArtist().then((a) => reminderService.bumpActivity(favArtist: a)));
       final action = reminderService.consumePendingAction();
       if (action == 'play') unawaited(_controller.playRecommended());
+      // The host tapped "Let them in" on a join-request notification → approve.
+      final approve = reminderService.consumePendingJamApprove();
+      if (approve != null) unawaited(_jam.approveJoin(approve.code, approve.uid));
       // Reopening from the background is a natural moment to re-check for a new
       // build — a fresh one then surfaces the banner automatically (the build in
       // MyApp watches UpdateService). Not under test (its dialog is not tested).
@@ -666,12 +685,20 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     }
     /// A JAM LINK IS NOT A REQUEST TO PLAY SOMETHING — it is a request to join a
     /// room that is already playing. Whatever this phone was listening to is
-    /// left where it was; the room's timeline arrives in a moment and takes
-    /// over. The sheet is opened rather than the room joined outright: joining
-    /// is audible on every other device in it.
+    /// left where it was; the room's timeline arrives in a moment and takes over.
+    ///
+    /// Signed in → send the join request now (the host still approves, and this
+    /// device hears nothing until they do — so auto-join is safe). Not signed in
+    /// → remember the code and open the sheet's sign-in prompt; the join fires
+    /// the moment they're in (see [authService.onSignedIn] + [_pendingJamJoin]).
     final jam = jamFromUrl(url);
     if (jam != null) {
       _jam.invite = jam;
+      if (authService.user != null) {
+        unawaited(_jam.join(jam));
+      } else {
+        _pendingJamJoin = jam;
+      }
       final ctx = navigatorKey.currentContext;
       if (ctx != null) unawaited(showJamSheet(ctx));
       return;
