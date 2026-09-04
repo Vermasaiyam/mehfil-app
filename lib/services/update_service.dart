@@ -243,6 +243,14 @@ class UpdateService extends ChangeNotifier {
       final pkg = await PackageInfo.fromPlatform();
       final installed = int.tryParse(pkg.buildNumber) ?? 0;
 
+      // A build that never went through CI carries the placeholder versionCode
+      // (<= 1) from pubspec, not the CI run number a real release has. Left to
+      // run, it reads as "far too old" and sits on the FORCED update screen on
+      // every launch — the "app keeps opening itself on this screen" a locally
+      // built (debug OR release) APK shows. Only CI releases (run-number
+      // versionCode) ever take the update flow; real users are unaffected.
+      if (installed <= 1) return;
+
       // How urgent the update is comes from the version-NAME (semver) jump:
       //   • major (1.x.x → 2.x.x)  → mandatory at once (0 waits)
       //   • minor (x.1.x → x.2.x)  → allow 4 launches before it is forced
