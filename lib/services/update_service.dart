@@ -323,6 +323,7 @@ class UpdateService extends ChangeNotifier {
   /// the installed CI build, and return the newer {code, name} or null. Mirrors
   /// [check]'s guards — Android only, and never a non-CI (versionCode ≤ 1) build.
   static Future<({int code, String name})?> backgroundCheck() async {
+    if (kDebugMode) return null; // never nag from a dev build, same as check()
     if (!Platform.isAndroid) return null;
     try {
       final res =
