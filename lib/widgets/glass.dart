@@ -72,29 +72,37 @@ class ArtworkBackdrop extends StatelessWidget {
             child: CachedNetworkImage(
               imageUrl: imageUrl!,
               fit: BoxFit.cover,
-              // Blurred at sigma 60 below, so a small decode is invisible and
-              // saves ~10× the memory of a full-res cover. Disk-cached too, so
-              // the backdrop doesn't re-download on every open.
-              memCacheWidth: 400,
+              // THE DECODE IS THE BLUR. This was a 400px decode with a
+              // full-screen BackdropFilter(sigma: 60) painted over it — a
+              // gaussian blur of the whole screen, recomputed EVERY FRAME, on
+              // all three screens that use this backdrop, to soften a picture
+              // that never moves. It was the largest single cost in the app,
+              // and the reason every screen except the library (the one with
+              // no blur anywhere) dropped frames.
+              //
+              // Decoding to 32px and letting the GPU stretch it back is the
+              // same picture: bilinear upscaling across ~34x IS a blur, and it
+              // sits under an 82-94% ink gradient where the difference cannot
+              // be seen. Costs nothing per frame, and the decode drops from
+              // ~640KB to ~4KB.
+              memCacheWidth: 32,
+              filterQuality: FilterQuality.low, // bilinear — the smoothing
               fadeInDuration: Duration.zero,
               errorWidget: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),
-        // Blur + darken so text stays readable over any album cover.
+        // Darken so text stays readable over any album cover.
         Positioned.fill(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    AppInk.c900.withValues(alpha: 0.82),
-                    AppInk.c900.withValues(alpha: 0.94),
-                    AppInk.c900,
-                  ],
-                ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppInk.c900.withValues(alpha: 0.82),
+                  AppInk.c900.withValues(alpha: 0.94),
+                  AppInk.c900,
+                ],
               ),
             ),
           ),
@@ -102,9 +110,11 @@ class ArtworkBackdrop extends StatelessWidget {
         // THE ROOM: a mehfil, the same set of paintings the website carries
         // behind its page, fading between them so the two read as one product.
         //
-        // ABOVE the BackdropFilter deliberately. Everything below that filter
-        // is blurred at sigma 60 — correct for an album cover standing in as a
-        // wash, ruinous for a painting, which would arrive as mush.
+        // ABOVE THE DARKENING GRADIENT deliberately, and above the artwork.
+        // The layers below are a wash — a cover softened to nothing and then
+        // dimmed — which is right for a colour bed and ruinous for a painting,
+        // whose subject has to stay readable. This is painted sharp on top and
+        // carries its own opacity.
         //
         // Bottom-anchored and cover-cropped: the players sit in the lower
         // two-thirds of each painting and the sides are the emptiest part, so a
@@ -186,30 +196,40 @@ class _RoomState extends State<_Room> {
             fit: StackFit.expand,
             children: [...previous, if (current != null) current],
           ),
-          child: Opacity(
+          child: Builder(
             key: ValueKey(scene.id),
-            opacity: scene.opacity * kSceneDim,
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (rect) => LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: const [Colors.black, Colors.black, Colors.transparent],
-                stops: [0, scene.solid, 1],
-              ).createShader(rect),
-              child: Image.asset(
-                scene.asset,
-                fit: BoxFit.cover,
-                alignment: Alignment.bottomCenter,
-                // Sources are ~1900px wide. Decoding one whole costs ~6MB for
-                // something sitting under 45% opacity behind the whole UI; a
-                // little softness there is invisible and this halves it.
-                cacheWidth: 1400,
-                filterQuality: FilterQuality.medium,
-                // A missing asset must never take the screen with it.
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
-            ),
+            builder: (context) {
+              // The room's opacity is FOLDED INTO THE MASK rather than wrapped
+              // around it. An Opacity here forced a second saveLayer over a
+              // full-width slice of the screen on every frame of every fade, on
+              // top of the one ShaderMask already needs. `dstIn` keeps the
+              // destination's colour and takes the source's alpha, so dimming
+              // the gradient's own black does exactly what the wrapper did —
+              // for free.
+              final a = (scene.opacity * kSceneDim).clamp(0.0, 1.0);
+              final dim = Colors.black.withValues(alpha: a);
+              return ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [dim, dim, Colors.transparent],
+                  stops: [0, scene.solid, 1],
+                ).createShader(rect),
+                child: Image.asset(
+                  scene.asset,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.bottomCenter,
+                  // Sources are ~1900px wide. Decoding one whole costs ~6MB for
+                  // something sitting under 45% opacity behind the whole UI; a
+                  // little softness there is invisible and this halves it.
+                  cacheWidth: 1400,
+                  filterQuality: FilterQuality.medium,
+                  // A missing asset must never take the screen with it.
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              );
+            },
           ),
         );
       },
