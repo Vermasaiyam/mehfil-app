@@ -344,6 +344,17 @@ Future<void> bootstrap() async {
     // 5 min keeps a continuous listen inside the 30-minute realtime window with
     // margin to spare, without chattering an event every song/tick.
     Timer.periodic(const Duration(minutes: 5), (_) => beat());
+    // The core music-analytics event: one `play` per song. Deduped by the media
+    // id so a same-song mediaItem update (e.g. a duration back-fill) doesn't
+    // re-log it. Fire-and-forget, like every other event here.
+    String? lastPlayed;
+    audioHandler.mediaItem.listen((item) {
+      final id = item?.id;
+      if (id != null && id != lastPlayed) {
+        lastPlayed = id;
+        FirebaseService.track('play');
+      }
+    });
 
     // Watch real frame times for the first couple of seconds and take the blur
     // off if this phone cannot keep up. Fire-and-forget: it must never hold up
