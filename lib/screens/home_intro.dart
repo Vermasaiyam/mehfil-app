@@ -919,6 +919,10 @@ class PlaylistOfflineButton extends StatelessWidget {
     final mgr = c.downloads;
     final saving = mgr != null && mgr.forOffline && mgr.listId == list.id && mgr.active;
 
+    // Saving offline pulls the files down — offer nothing to tap with no
+    // connection (an in-flight download still shows its progress below).
+    if (c.offlineRestricted && !saving) return const SizedBox.shrink();
+
     if (saving) {
       // A determinate ring showing how much of the playlist is backed up, with
       // the song count under it — not just an endless spinner. Tap to open the

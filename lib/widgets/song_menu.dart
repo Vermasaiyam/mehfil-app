@@ -165,25 +165,26 @@ class SongMenu extends StatelessWidget {
                       if (c.isSongCached(track.videoId))
                         // Saved offline (auto-backed-up or downloaded): tapping
                         // removes it from offline — the manual counterpart to the
-                        // automatic backup.
+                        // automatic backup. Works with no connection, so it stays.
                         _menuRow(sheetCtx, Icons.delete_outline_rounded,
                             'Remove from offline', () {
                           c.removeSongOffline(track);
                           messenger.showSnackBar(
                               const SnackBar(content: Text('Removed from offline')));
                         })
-                      else
+                      // Saving offline pulls the file down — no point offering it
+                      // with no connection, so it's not shown then (it played a
+                      // dead-end "connect once" message before).
+                      else if (!c.offlineRestricted)
                         _menuRow(sheetCtx, Icons.download_for_offline_outlined, 'Save offline', () {
-                          if (!c.online) {
-                            messenger.showSnackBar(const SnackBar(
-                                content: Text('Connect once to save this offline.')));
-                            return;
-                          }
                           final mgr = c.downloadSongOffline(track);
                           showDownloadsList(context, mgr);
                         }),
-                      _menuRow(sheetCtx, Icons.file_download_outlined, 'Download to device',
-                          () => downloadFlow(context, [track])),
+                      // Downloading to the device needs the network too — hidden
+                      // offline rather than failing when tapped.
+                      if (!c.offlineRestricted)
+                        _menuRow(sheetCtx, Icons.file_download_outlined, 'Download to device',
+                            () => downloadFlow(context, [track])),
                       _menuRow(sheetCtx, Icons.ios_share_rounded, 'Share',
                           () => showSongShareSheet(context, track)),
                       // One remove row per own-list the song is in.

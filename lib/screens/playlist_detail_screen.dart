@@ -347,7 +347,8 @@ class _ActionBar extends StatelessWidget {
           icon: const Icon(Icons.ios_share_rounded, color: Cream.c200, size: 22),
           onPressed: () => showPlaylistShareSheet(context, list),
         ),
-        if (list.tracks.isNotEmpty)
+        // Export downloads every track — needs the network, so it's gone offline.
+        if (list.tracks.isNotEmpty && !c.offlineRestricted)
           IconButton(
             tooltip: 'Export',
             icon: const Icon(Icons.save_alt_rounded, color: Cream.c200, size: 22),
