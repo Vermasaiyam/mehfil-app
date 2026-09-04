@@ -77,22 +77,14 @@ class PlayerScreen extends StatelessWidget {
       body: ArtworkBackdrop(
         imageUrl: track?.thumbnail,
         child: SafeArea(
-          child: GestureDetector(
+          child: _SwipeToChange(
             // The WHOLE screen changes songs on a horizontal swipe (right→left
             // next, left→right previous) and closes on a downward swipe. The
             // Slider keeps its own horizontal drag (it wins in its own strip), and
             // the artwork's double-tap-seek is taps, so neither is disturbed.
-            onHorizontalDragEnd: (d) {
-              final v = d.primaryVelocity ?? 0;
-              if (v < -300) {
-                c.next();
-              } else if (v > 300) {
-                c.prev();
-              }
-            },
-            onVerticalDragEnd: (d) {
-              if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).pop();
-            },
+            onNext: c.next,
+            onPrev: c.prev,
+            onDismiss: () => Navigator.of(context).pop(),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Column(
@@ -144,6 +136,53 @@ class PlayerScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The whole-screen swipe on the player: right→left plays next, left→right
+/// plays previous, a downward swipe closes it. Stateful (not a plain
+/// GestureDetector) so it can measure how FAR you dragged — the screen rebuilds
+/// on every position tick, which would reset a distance kept in the parent. A
+/// switch fires on a quick flick (velocity) OR a decisive drag (distance), so it
+/// works whether you flick fast or drag slowly.
+class _SwipeToChange extends StatefulWidget {
+  const _SwipeToChange({
+    required this.child,
+    required this.onNext,
+    required this.onPrev,
+    required this.onDismiss,
+  });
+  final Widget child;
+  final VoidCallback onNext;
+  final VoidCallback onPrev;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_SwipeToChange> createState() => _SwipeToChangeState();
+}
+
+class _SwipeToChangeState extends State<_SwipeToChange> {
+  double _dx = 0; // accumulated horizontal drag for this gesture
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onHorizontalDragStart: (_) => _dx = 0,
+      onHorizontalDragUpdate: (d) => _dx += d.delta.dx,
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (_dx < -60 || v < -300) {
+          widget.onNext();
+        } else if (_dx > 60 || v > 300) {
+          widget.onPrev();
+        }
+        _dx = 0;
+      },
+      onVerticalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0) > 300) widget.onDismiss();
+      },
+      child: widget.child,
     );
   }
 }
