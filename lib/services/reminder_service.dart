@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'greeting.dart';
+
 /// Local notifications: the "come back" reminder AND the "download saved" nudge.
 ///
 /// If the app is opened once and then goes unused for a day, a single
@@ -71,6 +73,12 @@ class ReminderService {
   static const _guestNotifId = 4202;
   static const _guestAfterHours = 20;
   static const _guestNudgeKey = 'mehfil.guestNudge.v1';
+  // Festival hellos scheduled AHEAD of the day, so they land even with the app
+  // closed (AlarmManager fires them; the boot receiver re-registers them after a
+  // reboot). Their own channel + a reserved id range, rescheduled on each open.
+  static const _festivalChannelId = 'ai.mehfil.festivals';
+  static const _festivalNotifBase = 4400;
+  static const _festivalCount = 12;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -231,6 +239,55 @@ class ReminderService {
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
+  }
+
+  /// Schedule the upcoming festival hellos as local notifications, ahead of each
+  /// day, so a "Happy Diwali 🎶" lands on the day even if the app is never
+  /// opened in between (AlarmManager fires a scheduled notification with the app
+  /// closed; the boot receiver survives a reboot). Idempotent — the reserved id
+  /// range is cleared and rescheduled on each call, so a shifted window (as days
+  /// pass) never leaves a stale one or duplicates. Call on every app open.
+  Future<void> scheduleFestivals() async {
+    if (!_ready) await init();
+    if (!_ready) return;
+    try {
+      // Clear the whole range first so ids freed by past festivals don't linger.
+      for (var i = 0; i < _festivalCount; i++) {
+        await _plugin.cancel(_festivalNotifBase + i);
+      }
+      final events = upcomingFestivals(DateTime.now(), limit: _festivalCount);
+      for (var i = 0; i < events.length; i++) {
+        final e = events[i];
+        final when = tz.TZDateTime.from(e.when, tz.local);
+        if (!when.isAfter(tz.TZDateTime.now(tz.local))) continue; // already past today
+        await _plugin.zonedSchedule(
+          _festivalNotifBase + i,
+          e.hello,
+          e.line,
+          when,
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              _festivalChannelId,
+              'Festivals',
+              channelDescription: 'A festive hello on special days',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+              icon: 'ic_stat_mehfil',
+              actions: <AndroidNotificationAction>[
+                AndroidNotificationAction('open', 'Open Mehfil',
+                    showsUserInterface: true, cancelNotification: true),
+              ],
+            ),
+            iOS: DarwinNotificationDetails(),
+          ),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: festival schedule failed: $e');
+    }
   }
 
   /// A one-time nudge for a guest to create a free account. Scheduled ONCE ever

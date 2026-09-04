@@ -29,6 +29,7 @@ import 'services/jam.dart';
 import 'services/jam_service.dart';
 import 'screens/jam_sheet.dart';
 import 'widgets/connectors.dart';
+import 'services/background_tasks.dart';
 import 'services/firebase_service.dart';
 import 'services/home_widget_service.dart';
 import 'services/library_service.dart';
@@ -516,11 +517,19 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // genuinely is a newer/too-old build. See UpdateService.
       // Load the auto-update choice first so the check can act on it, then check.
       unawaited(updateService.loadPrefs().then((_) => updateService.check()));
+      // Also check for an update in the BACKGROUND on a schedule (every ~6h) so a
+      // build shipped while the app is closed still gets its notification — the
+      // on-open check above can't fire when the app isn't open. See
+      // background_tasks.dart. Android only; a no-op elsewhere.
+      unawaited(registerBackgroundUpdateCheck());
       // On-device "come back" reminder: schedule a nudge a day out, then act on a
       // reminder that just launched the app (its "Play On Repeat" action). Local
       // only — no server, no Firebase. See ReminderService.
       unawaited(reminderService.init().then((_) async {
         reminderService.bumpActivity(favArtist: await _favArtist());
+        // Schedule the upcoming festival hellos ahead of time, so "Happy Diwali"
+        // & co. land on the day even if the app is never opened in between.
+        unawaited(reminderService.scheduleFestivals());
         // Still a guest? Queue the one-time "create a free account" nudge. If a
         // saved session restores in a moment, onSignedIn cancels it.
         if (authService.user == null) {

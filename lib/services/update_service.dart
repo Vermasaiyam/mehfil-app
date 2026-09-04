@@ -318,6 +318,31 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
+  /// A context-free update check for the BACKGROUND task (no UI, no instance
+  /// state, safe from a headless isolate): fetch the releases manifest, compare
+  /// the installed CI build, and return the newer {code, name} or null. Mirrors
+  /// [check]'s guards — Android only, and never a non-CI (versionCode ≤ 1) build.
+  static Future<({int code, String name})?> backgroundCheck() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final res =
+          await http.get(Uri.parse(_manifestUrl)).timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final j = jsonDecode(res.body) as Map<String, dynamic>;
+      final latestCode = (j['versionCode'] as num?)?.toInt() ?? 0;
+      if (latestCode <= 0) return null;
+      final pkg = await PackageInfo.fromPlatform();
+      final installed = int.tryParse(pkg.buildNumber) ?? 0;
+      if (installed <= 1) return null; // a local/dev build never gets nagged
+      if (latestCode > installed) {
+        return (code: latestCode, name: (j['versionName'] as String?) ?? '');
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// A MANUAL "check for updates" (the Settings row): runs [check] and returns a
   /// short line to show the listener. Unlike the silent startup check, this one
   /// always says something back — up to date, an update found, or it couldn't

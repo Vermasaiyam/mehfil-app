@@ -98,6 +98,10 @@ dependencies:
   flutter_local_notifications: ^17.2.3
   timezone: ^0.9.4
   android_intent_plus: ^6.1.0
+  # Periodic background work that runs even when the app is closed — used to
+  # check the releases manifest and post the "update available" notification
+  # without the app being open. See services/background_tasks.dart.
+  workmanager: ^0.6.0
 
 dev_dependencies:
   flutter_test:

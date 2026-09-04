@@ -49,6 +49,44 @@ const _festivals = <_Festival>[
   _Festival('2027', '10-29', 'Happy Diwali', 'Lamps lit, house full, playlist on. Mehfil is the word for exactly this.'),
 ];
 
+/// A festival greeting resolved to a concrete date/time — for scheduling a
+/// notification ahead of the day, so it lands even with the app closed.
+class FestivalEvent {
+  const FestivalEvent(this.when, this.hello, this.line);
+  final DateTime when;
+  final String hello;
+  final String line;
+}
+
+/// The upcoming festivals from [from], each at [hour]:00 local on its date, in
+/// chronological order — for scheduling the festive hellos in advance. Resolves
+/// '*' (every year) rows to this year and next, and fixed-year rows to their
+/// year; keeps only dates still in the future, deduped to one per day.
+List<FestivalEvent> upcomingFestivals(DateTime from, {int limit = 12, int hour = 9}) {
+  final out = <FestivalEvent>[];
+  final everyYears = [from.year, from.year + 1];
+  for (final f in _festivals) {
+    final parts = f.date.split('-');
+    if (parts.length != 2) continue;
+    final mm = int.tryParse(parts[0]);
+    final dd = int.tryParse(parts[1]);
+    if (mm == null || dd == null) continue;
+    final years = f.year == '*' ? everyYears : [int.tryParse(f.year)].whereType<int>();
+    for (final y in years) {
+      final when = DateTime(y, mm, dd, hour);
+      if (when.isAfter(from)) out.add(FestivalEvent(when, f.hello, f.line));
+    }
+  }
+  out.sort((a, b) => a.when.compareTo(b.when));
+  // One notification per day — a fixed-year row and a '*' row could coincide.
+  final seen = <String>{};
+  final dedup = <FestivalEvent>[];
+  for (final e in out) {
+    if (seen.add('${e.when.year}-${e.when.month}-${e.when.day}')) dedup.add(e);
+  }
+  return dedup.take(limit).toList();
+}
+
 class _Slot {
   const _Slot(this.until, this.hello, this.lines);
   final int until;
