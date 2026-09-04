@@ -321,7 +321,7 @@ class JioSaavnService {
   /// slow). Playable hits only, in JioSaavn's own order; empty on any failure,
   /// so the caller falls back to YouTube search. Returns display fields only —
   /// no videoId (that resolves on play, like any JioSaavn-first track).
-  Future<List<({String title, String? artist, String? image, int? seconds, String? url})>>
+  Future<List<({String title, String? artist, String? image, int? seconds, String? url, String? album})>>
       search(String query) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
@@ -345,7 +345,7 @@ class JioSaavnService {
   /// falls back to the plain search, so this never returns *fewer* songs.
   /// [page] pages through the catalogue (50 per page) — the artist screen loads
   /// more as you scroll; an empty page means there are no more.
-  Future<List<({String title, String? artist, String? image, int? seconds, String? url})>>
+  Future<List<({String title, String? artist, String? image, int? seconds, String? url, String? album})>>
       artistSongs(String name, {int page = 0}) async {
     final token = await _artistToken(name);
     if (token == null) return const [];
@@ -420,11 +420,11 @@ class JioSaavnService {
   /// artists HTML-decoded, cover art bumped to 500×500. Split out so it can be
   /// tested without a network call.
   @visibleForTesting
-  List<({String title, String? artist, String? image, int? seconds, String? url})>
+  List<({String title, String? artist, String? image, int? seconds, String? url, String? album})>
       parseSearchResults(dynamic body) {
     final results = (body is Map ? body['results'] : null) as List?;
     if (results == null) return const [];
-    final out = <({String title, String? artist, String? image, int? seconds, String? url})>[];
+    final out = <({String title, String? artist, String? image, int? seconds, String? url, String? album})>[];
     for (final r in results) {
       if (r is! Map) continue;
       final info = r['more_info'];
@@ -448,6 +448,9 @@ class JioSaavnService {
         image: _hiRes((r['image'] ?? '').toString()),
         seconds: int.tryParse('${info['duration'] ?? ''}'),
         url: url,
+        // The album/release this entry belongs to, used to prefer an original
+        // over a compilation when the same song appears more than once (dedup).
+        album: _unescape((info['album'] ?? '').toString()),
       ));
     }
     return out;

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
@@ -1115,16 +1116,49 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   // and compilation versions, which otherwise fill the queue with the same
   // song over and over (see songTitleKey). Keep the first (best-ranked) of each.
   List<Track> _dedupHits(
-      List<({String title, String? artist, String? image, int? seconds, String? url})> hits) {
-    final seen = <String>{};
+      List<({String title, String? artist, String? image, int? seconds, String? url, String? album})> hits) {
+    final pos = <String, int>{}; // title key → its index in [out]
+    final keptAlbum = <String, String?>{}; // the album we kept for that title
     final out = <Track>[];
+    Track toTrack(({String title, String? artist, String? image, int? seconds, String? url, String? album}) h) =>
+        Track(title: h.title, artist: h.artist, artUrl: h.image, seconds: h.seconds)
+          ..saavnUrl = h.url;
     for (final h in hits) {
       final key = songTitleKey(h.title);
-      if (key.isEmpty || !seen.add(key)) continue;
-      out.add(Track(title: h.title, artist: h.artist, artUrl: h.image, seconds: h.seconds)
-        ..saavnUrl = h.url);
+      if (key.isEmpty) continue;
+      final at = pos[key];
+      if (at == null) {
+        pos[key] = out.length;
+        keptAlbum[key] = h.album;
+        out.add(toTrack(h));
+      } else if (isCompilationAlbum(keptAlbum[key]) && !isCompilationAlbum(h.album)) {
+        // JioSaavn returns the same song several times — compilation entries
+        // ("World Music Day - Best Of Bollywood", "Best Of <artist>") often rank
+        // ABOVE the original release, and their cover is a generic collage, not
+        // the film/album art. When the original turns up later, swap it in so the
+        // cover (and the recording) come from the real release. See the curl in
+        // the commit: "Tum Hi Ho" surfaced as a compilation before Aashiqui 2.
+        keptAlbum[key] = h.album;
+        out[at] = toTrack(h);
+      }
     }
     return out;
+  }
+
+  /// A compilation / "best of" release rather than an original album — its cover
+  /// is a generic collage, so an original of the same song is preferred for the
+  /// artwork. Matched loosely on the album name.
+  @visibleForTesting
+  static bool isCompilationAlbum(String? album) {
+    if (album == null || album.isEmpty) return false;
+    final a = album.toLowerCase();
+    const hints = [
+      'best of', 'hits', 'collection', 'trending', 'chartbuster', 'top ',
+      'mashup', 'nonstop', 'non stop', 'non-stop', 'greatest', 'compilation',
+      'classics', 'world music day', 'dil se dance', 'love songs', 'jukebox',
+      'party mix', 'bollywood', 'romantic',
+    ];
+    return hints.any(a.contains);
   }
 
   Future<String?> jioSaavnAudioUrl(Track track) => _jiosaavn.audioUrl(
