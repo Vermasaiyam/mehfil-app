@@ -102,6 +102,9 @@ dependencies:
   # check the releases manifest and post the "update available" notification
   # without the app being open. See services/background_tasks.dart.
   workmanager: ^0.6.0
+  # A QR of the jam link, so a friend can join by pointing a camera at it (their
+  # camera / Google Lens opens the ?jam= link → the app). Image only, no camera.
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

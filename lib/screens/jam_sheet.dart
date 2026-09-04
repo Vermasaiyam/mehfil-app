@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../state/player_controller.dart';
 import '../services/auth_service.dart';
 import 'auth_sheet.dart';
 import '../services/jam.dart';
@@ -258,6 +260,31 @@ class _InRoom extends StatelessWidget {
               color: Gold.c400, fontSize: 28, letterSpacing: 8, fontFeatures: []),
         ),
         const SizedBox(height: 14),
+        // A QR of the join link, so a friend just points a camera (or Google
+        // Lens) at it — that opens the ?jam= link → the app, and joins them.
+        // The same link the "Share" button sends. Centred, on white so it scans.
+        Center(
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                    color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                child: QrImageView(
+                  data: context.read<PlayerController>().linkForJam(room.code),
+                  version: QrVersions.auto,
+                  size: 168,
+                  gapless: true,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text('Point a camera here to join',
+                  style: TextStyle(color: Cream.c400, fontSize: 11)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(
             onPressed: () => showJamShareSheet(context, room.code),

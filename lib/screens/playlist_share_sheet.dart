@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../main.dart' show authService;
 import '../models/track.dart';
@@ -916,8 +917,23 @@ class _JamShareCard extends StatelessWidget {
                   fontFamily: 'Montserrat',
                   fontWeight: FontWeight.w800,
                   letterSpacing: 8)),
+          const SizedBox(height: 16),
+          // The join link as a QR, captured INTO the shared image — a friend
+          // scans it with any camera / Google Lens and it opens Mehfil to join.
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+                color: Colors.white, borderRadius: BorderRadius.circular(12)),
+            child: QrImageView(
+              data: context.read<PlayerController>().linkForJam(code),
+              version: QrVersions.auto,
+              size: 150,
+              gapless: true,
+              backgroundColor: Colors.white,
+            ),
+          ),
           const SizedBox(height: 12),
-          Text('Open Mehfil and enter this code',
+          Text('Scan this, or open Mehfil and enter the code',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11.5)),
         ],
       ),
