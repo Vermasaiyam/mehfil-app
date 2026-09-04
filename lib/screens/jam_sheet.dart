@@ -11,6 +11,7 @@ import 'auth_sheet.dart';
 import '../services/jam.dart';
 import '../services/jam_service.dart';
 import '../theme.dart';
+import 'jam_scan_screen.dart';
 import 'playlist_share_sheet.dart';
 
 /// Starting a jam, or joining one.
@@ -219,7 +220,28 @@ class _JamSheetState extends State<_JamSheet> {
           const SizedBox(width: 8),
           FilledButton(onPressed: _busy ? null : () => _join(jam), child: const Text('Join')),
         ]),
+        const SizedBox(height: 10),
+        // Scan a friend's jam QR right here — no leaving the app for the camera.
+        OutlinedButton.icon(
+          onPressed: _busy ? null : () => _scan(jam),
+          icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+          label: const Text('Scan a QR'),
+        ),
       ];
+
+  Future<void> _scan(JamService jam) async {
+    final raw = await JamScanScreen.open(context);
+    if (raw == null || !mounted) return;
+    // A QR holds the ?jam= link (or, if someone made one of the bare code, the
+    // code itself) — accept either, the same as a pasted link or typed code.
+    final code = jamFromUrl(raw) ?? readJamCode(raw);
+    if (code == null) {
+      _say('That QR is not a Mehfil jam code.');
+      return;
+    }
+    _code.text = code;
+    await _join(jam);
+  }
 }
 
 class _InRoom extends StatelessWidget {

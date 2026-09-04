@@ -13,6 +13,9 @@
          alarm on restart and the nudges never fire once the phone has been off.
          flutter_local_notifications' boot receiver fires on this. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Scan a jam QR from inside the app (the jam sheet's "Scan a QR"). Used
+         nowhere else; the camera opens only on that screen. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
     <!-- In-app self-update (ota_update): install the downloaded APK over the app.
          Android always shows its own install confirmation — this only lets the
          app hand it the file. The download itself goes through DownloadManager,
