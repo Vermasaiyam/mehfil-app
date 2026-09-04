@@ -131,7 +131,7 @@ class SettingsService extends ChangeNotifier {
 
   /// Every text runs a touch larger than the device default, everywhere — the
   /// base type was reading small. Normal mode is this; Large/Larger stack on top.
-  static const double baseScale = 1.08;
+  static const double baseScale = 1.07;
 
   double _userScale = 1.0;
   double get userScale => _userScale;
