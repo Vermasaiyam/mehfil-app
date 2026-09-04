@@ -168,6 +168,12 @@ class _SwipeToChangeState extends State<_SwipeToChange> {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      // Opaque, not the default deferToChild: otherwise the swipe only lands
+      // where a child actually paints, and the transparent margins around the
+      // cover / the blank space below it swallow the gesture. Child controls
+      // (the seek slider, the transport buttons) still win their own gestures
+      // through the arena, so only the empty areas start counting as swipes.
+      behavior: HitTestBehavior.opaque,
       onHorizontalDragStart: (_) => _dx = 0,
       onHorizontalDragUpdate: (d) => _dx += d.delta.dx,
       onHorizontalDragEnd: (d) {
