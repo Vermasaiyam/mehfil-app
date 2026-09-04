@@ -78,6 +78,18 @@ class PlayerScreen extends StatelessWidget {
         imageUrl: track?.thumbnail,
         child: SafeArea(
           child: GestureDetector(
+            // The WHOLE screen changes songs on a horizontal swipe (right→left
+            // next, left→right previous) and closes on a downward swipe. The
+            // Slider keeps its own horizontal drag (it wins in its own strip), and
+            // the artwork's double-tap-seek is taps, so neither is disturbed.
+            onHorizontalDragEnd: (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v < -300) {
+                c.next();
+              } else if (v > 300) {
+                c.prev();
+              }
+            },
             onVerticalDragEnd: (d) {
               if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).pop();
             },
@@ -87,28 +99,14 @@ class PlayerScreen extends StatelessWidget {
                 children: [
                   _TopRow(controller: c),
                   Expanded(
-                    // Swipe across the cover to change songs, like Spotify:
-                    // right-to-left plays the next, left-to-right the previous.
-                    // Horizontal, so it never fights the double-tap-seek (taps)
-                    // or the swipe-down-to-close (vertical) on the same artwork.
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onHorizontalDragEnd: (d) {
-                        final v = d.primaryVelocity ?? 0;
-                        if (v < -300) {
-                          c.next();
-                        } else if (v > 300) {
-                          c.prev();
-                        }
-                      },
-                      child: Center(
-                        child: LayoutBuilder(
-                          builder: (context, box) {
-                            final side = box.maxWidth.clamp(0, 360).toDouble();
-                            // Double-tap the artwork to seek, YouTube-style: left
-                            // rewinds, right fast-forwards (10s), clamped to the
-                            // track. A single tap does nothing here.
-                            return ClipRRect(
+                    child: Center(
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final side = box.maxWidth.clamp(0, 360).toDouble();
+                          // Double-tap the artwork to seek, YouTube-style: left
+                          // rewinds, right fast-forwards (10s), clamped to the
+                          // track. A single tap does nothing here.
+                          return ClipRRect(
                             borderRadius: BorderRadius.circular(20),
                             child: DoubleTapSeek(
                               onSeek: (delta) => _seekBy(c, delta),
@@ -128,7 +126,6 @@ class PlayerScreen extends StatelessWidget {
                           );
                         },
                       ),
-                    ),
                     ),
                   ),
                   _TitleBlock(controller: c),
