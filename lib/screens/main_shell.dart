@@ -225,15 +225,31 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  /// Move to a tab from a launcher shortcut. The tabs live in a PageView, so it
+  /// is the PAGE that must move — setting `_index` alone only lit the bottom bar
+  /// while the screen stayed on Home (the "wrong screen under the right tab"
+  /// bug). On a cold launch the PageView may not be attached yet, so defer the
+  /// jump a frame; `_onPageChanged` then syncs `_index`.
+  void _goToTab(int i) {
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(i);
+    } else {
+      setState(() => _index = i);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) _pageController.jumpToPage(i);
+      });
+    }
+  }
+
   void _onShortcut(String type) {
     if (!mounted) return;
     switch (type) {
       case _shortcutSearch:
-        setState(() => _index = 1);
+        _goToTab(1);
       case _shortcutLibrary:
-        setState(() => _index = 2);
+        _goToTab(2);
       case _shortcutPlay:
-        setState(() => _index = 0);
+        _goToTab(0);
         final c = context.read<PlayerController>();
         if (c.tracks.isNotEmpty) {
           if (!c.playing) c.toggle();
