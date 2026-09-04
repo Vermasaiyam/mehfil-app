@@ -145,6 +145,13 @@
             android:permission="android.permission.BIND_REMOTEVIEWS"
             android:exported="false"/>
 
+        <!-- Runs now-playing widget buttons (like, "play this upcoming song") on
+             the live MediaSession without opening the app. Not exported — only our
+             own widget's PendingIntents reach it. -->
+        <receiver
+            android:name=".WidgetActionReceiver"
+            android:exported="false"/>
+
         <!-- ota_update: hands the downloaded APK to Android's installer through a
              content:// URI (required on Android N+). Not exported — access is
              granted per-URI only for the install. Paths point at the plugin's

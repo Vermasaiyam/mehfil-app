@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PICKER PREVIEW ONLY for the playlists widget. A collection (ListView) widget
+  shows nothing in the widget picker, so this static stand-in shows what it is:
+  the header, then Liked Songs, Mixes and a few playlists. The placed widget uses
+  mehfil_playlists_widget.xml with the real library (MehfilPlaylistsFactory);
+  nothing here runs. Demo covers are gradient tiles (widget_demo*), no real art.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/widget_pl_bg"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="8dp">
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/ic_stat_mehfil"
+            android:tint="#E7C46A"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="Mehfil" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Mehfil · Your playlists"
+            android:textColor="#F7F3EA"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <!-- Liked Songs -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView android:layout_width="46dp" android:layout_height="46dp" android:scaleType="centerCrop" android:background="@drawable/widget_row_art_bg" android:src="@drawable/widget_pl_liked" android:padding="2dp" android:layout_marginEnd="12dp" android:contentDescription="Cover" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Liked Songs" android:textColor="#E4DCCB" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/widget_row_play" android:layout_marginStart="8dp" android:contentDescription="Play" />
+    </LinearLayout>
+
+    <!-- Mixes -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView android:layout_width="46dp" android:layout_height="46dp" android:scaleType="centerCrop" android:background="@drawable/widget_row_art_bg" android:src="@drawable/widget_pl_mixes" android:padding="2dp" android:layout_marginEnd="12dp" android:contentDescription="Cover" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Mixes" android:textColor="#E4DCCB" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/widget_row_play" android:layout_marginStart="8dp" android:contentDescription="Play" />
+    </LinearLayout>
+
+    <!-- Demo playlists -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView android:layout_width="46dp" android:layout_height="46dp" android:scaleType="fitXY" android:background="@drawable/widget_row_art_bg" android:src="@drawable/widget_demo2" android:layout_marginEnd="12dp" android:contentDescription="Cover" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Punjabi Hits" android:textColor="#E4DCCB" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/widget_row_play" android:layout_marginStart="8dp" android:contentDescription="Play" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView android:layout_width="46dp" android:layout_height="46dp" android:scaleType="fitXY" android:background="@drawable/widget_row_art_bg" android:src="@drawable/widget_demo3" android:layout_marginEnd="12dp" android:contentDescription="Cover" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Party Mix" android:textColor="#E4DCCB" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/widget_row_play" android:layout_marginStart="8dp" android:contentDescription="Play" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView android:layout_width="46dp" android:layout_height="46dp" android:scaleType="fitXY" android:background="@drawable/widget_row_art_bg" android:src="@drawable/widget_demo4" android:layout_marginEnd="12dp" android:contentDescription="Cover" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Chill Evenings" android:textColor="#E4DCCB" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/widget_row_play" android:layout_marginStart="8dp" android:contentDescription="Play" />
+    </LinearLayout>
+</LinearLayout>

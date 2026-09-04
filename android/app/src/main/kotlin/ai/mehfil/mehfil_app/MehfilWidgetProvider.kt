@@ -65,16 +65,11 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_title, open)
                 setOnClickPendingIntent(R.id.widget_artist, open)
 
-                // Like toggles the CURRENT song. It routes through the running
-                // player (a widget-launch the app handles), not a background
-                // isolate — background playback rewrites the song store as it
-                // advances, which would clobber an isolate's like. This is the one
-                // path that stays consistent with the app and the notification.
+                // Like toggles the CURRENT song on the running MediaSession — the
+                // same "like" custom action the notification's heart uses — so it
+                // does NOT open the app, and stays consistent with the notification.
                 setOnClickPendingIntent(
-                    R.id.widget_like,
-                    HomeWidgetLaunchIntent.getActivity(
-                        context, MainActivity::class.java, Uri.parse("mehfil://widget/like")
-                    )
+                    R.id.widget_like, widgetAction(context, 100, "like", -1)
                 )
 
                 // Controls → the media session audio_service already owns.
@@ -107,6 +102,8 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                     R.id.widget_next0, R.id.widget_next1, R.id.widget_next2,
                     R.id.widget_next3, R.id.widget_next4, R.id.widget_next5
                 )
+                // Each item is {art, i}: the cover file and the song's ABSOLUTE
+                // queue index, so a tap plays exactly that upcoming song.
                 val queue = try {
                     org.json.JSONArray(widgetData.getString("queueArt", "[]") ?: "[]")
                 } catch (e: Exception) {
@@ -114,14 +111,21 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 }
                 var anyNext = false
                 for (i in slots.indices) {
-                    val p = queue.optString(i, "")
+                    val o = queue.optJSONObject(i)
+                    val p = o?.optString("art", "") ?: ""
+                    val idx = o?.optInt("i", -1) ?: -1
                     // 96px: six thumbnails plus the cover must fit one RemoteViews
                     // binder transaction, so keep each small.
                     val b = if (p.isNotEmpty()) decodeArt(p, 96) else null
                     if (b != null) {
                         setImageViewBitmap(slots[i], b)
                         setViewVisibility(slots[i], View.VISIBLE)
-                        setOnClickPendingIntent(slots[i], open)
+                        // Tap → play this song on the live session, no app open.
+                        if (idx >= 0) {
+                            setOnClickPendingIntent(
+                                slots[i], widgetAction(context, 200 + i, "playIndex", idx)
+                            )
+                        }
                         anyNext = true
                     } else {
                         setViewVisibility(slots[i], View.GONE)
@@ -146,6 +150,18 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** A broadcast to [WidgetActionReceiver] that runs a like / play-this-song on
+     *  the live session without opening the app. [req] keeps each button's
+     *  PendingIntent distinct; [index] is the queue index for "playIndex", else -1. */
+    private fun widgetAction(context: Context, req: Int, action: String, index: Int): PendingIntent {
+        val intent = Intent(context, WidgetActionReceiver::class.java).apply {
+            putExtra(WidgetActionReceiver.EXTRA_ACTION, action)
+            if (index >= 0) putExtra(WidgetActionReceiver.EXTRA_INDEX, index)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(context, req, intent, flags)
     }
 
     /** A media-button broadcast to audio_service's receiver — the same route the

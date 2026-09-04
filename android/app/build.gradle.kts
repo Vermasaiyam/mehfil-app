@@ -104,6 +104,11 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Patrol E2E: the test orchestrator, used only by `patrol test`.
     androidTestUtil("androidx.test:orchestrator:1.5.1")
+    // MediaBrowserCompat / MediaControllerCompat (android.support.v4.media.*) so
+    // the widget can drive the running audio_service session — see
+    // WidgetActionReceiver. audio_service uses this internally but doesn't expose
+    // it to the app module.
+    implementation("androidx.media:media:1.7.0")
 }
 
 flutter {

@@ -35,9 +35,9 @@ class HomeWidgetService {
     final playing = handler.playbackState.value.playing;
     final liked = handler.isCurrentLiked?.call() ?? false;
     final artUrl = t?.thumbnail ?? '';
-    // The upcoming songs' covers for the "up next" strip.
-    final upcoming = _upcomingArtUrls(handler);
-    final queueSig = upcoming.join(',');
+    // The upcoming songs (absolute queue index + cover) for the "up next" strip.
+    final upcoming = _upcoming(handler);
+    final queueSig = upcoming.map((e) => '${e.key}:${e.value}').join(',');
     final key = '$title|$artist|$playing|$liked|$queueSig';
     if (key == _last && artUrl == _lastArtUrl) return;
     _last = key;
@@ -64,29 +64,32 @@ class HomeWidgetService {
       // cached per-URL, so this rarely downloads).
       if (queueSig != _lastQueueSig) {
         _lastQueueSig = queueSig;
-        final paths = <String>[];
-        for (final u in upcoming) {
-          final p = await _cachedArt(u);
-          if (p != null) paths.add(p);
+        final items = <Map<String, dynamic>>[];
+        for (final e in upcoming) {
+          final p = await _cachedArt(e.value);
+          // Keep the song's absolute index with its cover, so a tap plays it.
+          if (p != null) items.add({'art': p, 'i': e.key});
         }
-        await HomeWidget.saveWidgetData<String>('queueArt', jsonEncode(paths));
+        await HomeWidget.saveWidgetData<String>('queueArt', jsonEncode(items));
         await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       }
     } catch (_) {/* the widget is a bonus — never let it affect playback */}
   }
 
-  /// The upcoming songs' cover URLs (up to six) — what the widget's "up next"
-  /// strip draws. Empty when the current song is last (or nothing is queued).
-  List<String> _upcomingArtUrls(MehfilAudioHandler handler) {
+  /// The upcoming songs (up to six) as (absolute queue index → cover URL) — what
+  /// the widget's "up next" strip draws, each tappable to play that exact song.
+  /// Songs with no cover are skipped, but every kept entry carries its real index
+  /// so the tap target never drifts. Empty when nothing is queued after the
+  /// current song.
+  List<MapEntry<int, String>> _upcoming(MehfilAudioHandler handler) {
     final all = handler.tracks;
-    final i = handler.currentIndex;
-    if (i < 0 || i + 1 >= all.length) return const [];
-    return all
-        .sublist(i + 1)
-        .take(6)
-        .map((t) => t.thumbnail)
-        .where((u) => u.isNotEmpty)
-        .toList();
+    final cur = handler.currentIndex;
+    final out = <MapEntry<int, String>>[];
+    for (var i = cur + 1; i < all.length && out.length < 6; i++) {
+      final art = all[i].thumbnail;
+      if (art.isNotEmpty) out.add(MapEntry(i, art));
+    }
+    return out;
   }
 
   /// When nothing is playing, offer the top "On Repeat" recommendation on the
