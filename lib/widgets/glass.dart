@@ -189,7 +189,25 @@ class _RoomState extends State<_Room> {
     super.initState();
     // Idempotent, and shared app-wide — see SceneRotation for why one timer
     // rather than one per backdrop.
-    SceneRotation.start();
+    Perf.lite.addListener(_applyRotation);
+    _applyRotation();
+  }
+
+  @override
+  void dispose() {
+    Perf.lite.removeListener(_applyRotation);
+    super.dispose();
+  }
+
+  /// Rotation costs a full-screen image decode and a four-second crossfade
+  /// every 45 seconds. Worth it on a phone that can afford it; the first thing
+  /// to go on one that cannot, which is what the website does too.
+  void _applyRotation() {
+    if (Perf.lite.value) {
+      SceneRotation.suspend();
+    } else {
+      SceneRotation.start();
+    }
   }
 
   @override

@@ -162,6 +162,50 @@ void main() {
     soothingOrder(appScenes);
     expect(appScenes.map((s) => s.id).toList(), before);
   });
+
+  // ── When the rotation is allowed to run ───────────────────────────────────
+  // A backdrop painting swaps every 45 seconds, and each swap costs a
+  // full-screen image decode and a four-second crossfade. That is a fair price
+  // while someone is looking at it and a pure waste otherwise, so two things
+  // can switch it off. Both failure modes are silent, hence these.
+
+  group('rotation gating', () {
+    test('a mounted backdrop in the foreground rotates', () {
+      SceneRotation.start();
+      expect(SceneRotation.rotating, isTrue);
+    });
+
+    test('backgrounding stops it, and coming back starts it again', () {
+      SceneRotation.start();
+      SceneRotation.setForeground(false);
+      expect(SceneRotation.rotating, isFalse, reason: 'nobody is looking');
+      SceneRotation.setForeground(true);
+      expect(SceneRotation.rotating, isTrue);
+    });
+
+    test('lite mode keeps the lit room and stops changing it', () {
+      SceneRotation.start();
+      SceneRotation.suspend();
+      expect(SceneRotation.rotating, isFalse);
+      SceneRotation.start();
+      expect(SceneRotation.rotating, isTrue, reason: 'and can be resumed');
+    });
+
+    test('a backdrop mounting while backgrounded does not start a timer', () {
+      // Order matters: the backdrop calls start() from its own initState, which
+      // can happen while the app is already away.
+      SceneRotation.setForeground(false);
+      SceneRotation.start();
+      expect(SceneRotation.rotating, isFalse);
+    });
+
+    test('starting twice still leaves one timer', () {
+      SceneRotation.start();
+      final first = SceneRotation.rotating;
+      SceneRotation.start();
+      expect(first && SceneRotation.rotating, isTrue);
+    });
+  });
 }
 
 const _one = AppScene(

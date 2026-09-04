@@ -10,6 +10,7 @@ import '../nav.dart';
 import '../services/audio_handler.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
+import '../services/perf.dart';
 import '../theme.dart';
 import '../widgets/artists_sheet.dart';
 import '../widgets/artwork.dart';
@@ -349,6 +350,7 @@ class _LivingCoverState extends State<_LivingCover> with SingleTickerProviderSta
   @override
   void initState() {
     super.initState();
+    Perf.lite.addListener(_sync);
     _sync();
   }
 
@@ -358,8 +360,16 @@ class _LivingCoverState extends State<_LivingCover> with SingleTickerProviderSta
     _sync();
   }
 
+  /// THE MOST EXPENSIVE THING ON THIS SCREEN, and it is decorative.
+  ///
+  /// A repeating transform on the full-size cover means the GPU composites a
+  /// scaled image on every frame for the whole song — the screen never gets to
+  /// idle, for the entire time someone is listening with the player open. It is
+  /// already off when playback pauses and behind a setting (Canvas, on by
+  /// default), and now also off in lite mode, which covers a phone that is
+  /// missing frames, a system reduce-motion setting, and battery saver.
   void _sync() {
-    if (widget.enabled && widget.animate) {
+    if (widget.enabled && widget.animate && !Perf.lite.value) {
       if (!_c.isAnimating) _c.repeat(reverse: true);
     } else {
       _c.stop();
@@ -368,6 +378,7 @@ class _LivingCoverState extends State<_LivingCover> with SingleTickerProviderSta
 
   @override
   void dispose() {
+    Perf.lite.removeListener(_sync);
     _c.dispose();
     super.dispose();
   }

@@ -37,6 +37,7 @@ import 'services/settings_service.dart';
 import 'services/perf.dart';
 import 'services/play_log.dart';
 import 'services/reminder_service.dart';
+import 'services/scenes.dart';
 import 'services/songs_service.dart';
 import 'services/playlist_bundle.dart';
 import 'services/stats_service.dart';
@@ -514,6 +515,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // without unlocking the phone — so it keeps looking for a track that plays
     // instead. See MehfilAudioHandler.keepLooking.
     audioHandler.inForeground = state == AppLifecycleState.resumed;
+    // Stop rotating the backdrop painting while nobody is looking — see
+    // SceneRotation.setForeground.
+    SceneRotation.setForeground(state == AppLifecycleState.resumed);
     // Back on screen: ask the room where it is now, rather than waiting up to
     // three seconds for the tick — a device that has just woken is the one
     // furthest out of step.

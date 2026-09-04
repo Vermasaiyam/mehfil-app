@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/perf.dart';
+
 /// A sweep of light across whatever is not there yet.
 ///
 /// A spinner says "wait". A shimmer says "this is the shape of what is
@@ -43,8 +45,11 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     // Motion is the whole mechanism, so with it turned off this stays a quiet
-    // block rather than flashing in place.
-    if (!WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
+    // block rather than flashing in place. Lite mode counts as off: a sweep
+    // running at 60fps over every placeholder is not what a phone that is
+    // already missing frames should be spending them on.
+    if (!Perf.lite.value &&
+        !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
       _c.repeat();
     }
   }

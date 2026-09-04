@@ -194,14 +194,57 @@ class SceneRotation {
   static final ValueNotifier<int> room = ValueNotifier<int>(0);
   static Timer? _timer;
 
+  /// Whether a backdrop is mounted and wants rotation at all.
+  static bool _wanted = false;
+
+  /// Whether the app is on screen. A rotation nobody can see is a CPU wakeup
+  /// every 45s, and it queues a four-second crossfade to play the moment
+  /// someone comes back — motion they did not ask for, on a phone they had put
+  /// down. Fed from main.dart's lifecycle observer, which already exists;
+  /// SceneRotation deliberately does not reach for WidgetsBinding itself, so it
+  /// stays testable without a binding.
+  static bool _foreground = true;
+
   /// Idempotent — every backdrop calls it on build.
   static void start() {
-    if (_timer != null || appScenes.length < 2) return;
-    _timer = Timer.periodic(
-      kSceneHold,
-      (_) => room.value = nextSceneIndex(room.value),
-    );
+    _wanted = true;
+    _apply();
   }
+
+  /// Keep the room that is lit and stop changing it.
+  ///
+  /// Lite mode's answer, matching the website: the painting IS the app's
+  /// identity, so it stays, but a weak phone should not spend a full-screen
+  /// image decode and a four-second crossfade on it every 45 seconds.
+  static void suspend() {
+    _wanted = false;
+    _apply();
+  }
+
+  /// The app came to the front, or left it.
+  static void setForeground(bool value) {
+    if (_foreground == value) return;
+    _foreground = value;
+    _apply();
+  }
+
+  static void _apply() {
+    if (_wanted && _foreground && appScenes.length >= 2) {
+      _timer ??= Timer.periodic(
+        kSceneHold,
+        (_) => room.value = nextSceneIndex(room.value),
+      );
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  /// Whether the rotation timer is actually running. Exposed so the gating can
+  /// be tested — getting it wrong is invisible, and the failure mode is a timer
+  /// quietly waking the CPU forever.
+  @visibleForTesting
+  static bool get rotating => _timer != null;
 
   /// Tests only: without this a periodic timer outlives the test and the
   /// framework fails the case for a pending timer.
@@ -209,6 +252,8 @@ class SceneRotation {
   static void stop() {
     _timer?.cancel();
     _timer = null;
+    _wanted = false;
+    _foreground = true;
     room.value = 0;
   }
 }
