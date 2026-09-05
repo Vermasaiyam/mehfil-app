@@ -79,6 +79,9 @@ class ReminderService {
   static const _festivalChannelId = 'ai.mehfil.festivals';
   static const _festivalNotifBase = 4400;
   static const _festivalCount = 12;
+  // The same-day catch-up's own id, just past the scheduled range (4400..4411),
+  // so it never collides with a scheduled festival notification.
+  static const _festivalTodayNotifId = 4412;
   // The last festival day already greeted (a "y-m-d"), so the same day is never
   // shown twice — whether by the scheduled alarm or the open-the-app catch-up.
   static const _festivalShownKey = 'mehfil.festival.shown.v1';
@@ -339,7 +342,7 @@ class ReminderService {
           prefs.getString(_festivalShownKey) != todayKey) {
         await prefs.setString(_festivalShownKey, todayKey);
         await _plugin.show(
-            _festivalNotifBase, today.hello, today.line, _festivalDetails);
+            _festivalTodayNotifId, today.hello, today.line, _festivalDetails);
       }
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: festival schedule failed: $e');
