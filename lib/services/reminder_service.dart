@@ -79,6 +79,9 @@ class ReminderService {
   static const _festivalChannelId = 'ai.mehfil.festivals';
   static const _festivalNotifBase = 4400;
   static const _festivalCount = 12;
+  // The last festival day already greeted (a "y-m-d"), so the same day is never
+  // shown twice — whether by the scheduled alarm or the open-the-app catch-up.
+  static const _festivalShownKey = 'mehfil.festival.shown.v1';
   // Someone asking to join the host's jam — a heads-up with a "Let them in"
   // button so the host can approve from the notification itself.
   static const _jamChannelId = 'ai.mehfil.jam';
@@ -276,15 +279,38 @@ class ReminderService {
   /// closed; the boot receiver survives a reboot). Idempotent — the reserved id
   /// range is cleared and rescheduled on each call, so a shifted window (as days
   /// pass) never leaves a stale one or duplicates. Call on every app open.
+  /// The festival notification's look — reused by both the scheduled alarm and
+  /// the same-day catch-up so they're identical.
+  NotificationDetails get _festivalDetails => const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _festivalChannelId,
+          'Festivals',
+          channelDescription: 'A festive hello on special days',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          icon: 'ic_stat_mehfil',
+          actions: <AndroidNotificationAction>[
+            AndroidNotificationAction('open', 'Open Mehfil',
+                showsUserInterface: true, cancelNotification: true),
+          ],
+        ),
+        iOS: DarwinNotificationDetails(),
+      );
+
+  String _dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
   Future<void> scheduleFestivals() async {
     if (!_ready) await init();
     if (!_ready) return;
     try {
+      final now = DateTime.now();
+      final todayKey = _dayKey(now);
+      final prefs = await SharedPreferences.getInstance();
       // Clear the whole range first so ids freed by past festivals don't linger.
       for (var i = 0; i < _festivalCount; i++) {
         await _plugin.cancel(_festivalNotifBase + i);
       }
-      final events = upcomingFestivals(DateTime.now(), limit: _festivalCount);
+      final events = upcomingFestivals(now, limit: _festivalCount);
       for (var i = 0; i < events.length; i++) {
         final e = events[i];
         final when = tz.TZDateTime.from(e.when, tz.local);
@@ -294,25 +320,26 @@ class ReminderService {
           e.hello,
           e.line,
           when,
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _festivalChannelId,
-              'Festivals',
-              channelDescription: 'A festive hello on special days',
-              importance: Importance.defaultImportance,
-              priority: Priority.defaultPriority,
-              icon: 'ic_stat_mehfil',
-              actions: <AndroidNotificationAction>[
-                AndroidNotificationAction('open', 'Open Mehfil',
-                    showsUserInterface: true, cancelNotification: true),
-              ],
-            ),
-            iOS: DarwinNotificationDetails(),
-          ),
+          _festivalDetails,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
         );
+        // Today's greeting is scheduled and will fire on its own → mark the day
+        // so the catch-up below never double-shows it.
+        if (_dayKey(e.when) == todayKey) await prefs.setString(_festivalShownKey, todayKey);
+      }
+      // Opened the app ON a festival day but AFTER the morning slot (or first
+      // installed today) → the future-only loop skipped it. Greet now, once per
+      // day, so a festival is never silently missed. THIS is why installing a
+      // build at 2pm on Teacher's Day now still greets you the moment it opens.
+      final today = todaysFestival(now);
+      if (today != null &&
+          !now.isBefore(today.when) &&
+          prefs.getString(_festivalShownKey) != todayKey) {
+        await prefs.setString(_festivalShownKey, todayKey);
+        await _plugin.show(
+            _festivalNotifBase, today.hello, today.line, _festivalDetails);
       }
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: festival schedule failed: $e');

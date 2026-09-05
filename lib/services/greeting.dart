@@ -87,6 +87,23 @@ List<FestivalEvent> upcomingFestivals(DateTime from, {int limit = 12, int hour =
   return dedup.take(limit).toList();
 }
 
+/// The festival that falls on [from]'s own date, if any (resolving '*' and
+/// fixed-year rows) — regardless of whether [hour] has passed. Lets the app
+/// greet someone who opens it ON a festival day but AFTER the morning schedule
+/// time, which [upcomingFestivals] (future-only) deliberately drops.
+FestivalEvent? todaysFestival(DateTime from, {int hour = 9}) {
+  for (final f in _festivals) {
+    final parts = f.date.split('-');
+    if (parts.length != 2) continue;
+    final mm = int.tryParse(parts[0]);
+    final dd = int.tryParse(parts[1]);
+    if (mm == null || dd == null || mm != from.month || dd != from.day) continue;
+    if (f.year != '*' && int.tryParse(f.year) != from.year) continue;
+    return FestivalEvent(DateTime(from.year, mm, dd, hour), f.hello, f.line);
+  }
+  return null;
+}
+
 class _Slot {
   const _Slot(this.until, this.hello, this.lines);
   final int until;

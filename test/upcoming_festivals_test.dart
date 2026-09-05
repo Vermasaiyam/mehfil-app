@@ -31,4 +31,24 @@ void main() {
     final days = events.map((e) => '${e.when.year}-${e.when.month}-${e.when.day}').toList();
     expect(days.toSet().length, days.length);
   });
+
+  // The catch-up path: opening the app ON a festival day, even after 9am, must
+  // still resolve that day's greeting — this is the "installed at 2pm on
+  // Teacher's Day and got nothing" bug the fix addresses.
+  test('todaysFestival resolves the same-day festival regardless of time', () {
+    final afternoon = DateTime(2026, 9, 5, 14, 30); // Teacher's Day, 2:30pm
+    final today = todaysFestival(afternoon);
+    expect(today, isNotNull);
+    expect(today!.hello, contains('Teachers')); // "Happy Teachers’ Day"
+    expect(today.when, DateTime(2026, 9, 5, 9)); // its morning slot, now in the past
+
+    // A plain, non-festival day resolves to nothing.
+    expect(todaysFestival(DateTime(2026, 7, 7, 10)), isNull);
+    // upcomingFestivals (future-only) drops the past-9am same-day one — proving
+    // why the catch-up is needed.
+    expect(
+      upcomingFestivals(afternoon).any((e) => e.hello.contains('Teachers')),
+      isFalse,
+    );
+  });
 }
