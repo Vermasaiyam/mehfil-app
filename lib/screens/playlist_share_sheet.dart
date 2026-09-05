@@ -125,10 +125,7 @@ Future<void> showJamShareSheet(BuildContext context, String code) {
     context,
     fileName: 'mehfil-jam',
     card: (_) => _JamShareCard(code: code),
-    storyCard: (_) => _StoryCard(
-        title: code,
-        subtitle: 'Listen together — join my jam',
-        footerRight: 'Jam'),
+    storyCard: (_) => _JamStoryCard(code: code),
     copyLink: (c) async => c.linkForJam(code),
     onShare: (c, path) => c.shareJam(code, imagePath: path),
   );
@@ -909,32 +906,92 @@ class _JamShareCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text('Listen together — join my jam',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13)),
-          const SizedBox(height: 14),
-          Text(code,
-              style: const TextStyle(
-                  color: Gold.c400,
-                  fontSize: 42,
-                  fontFamily: 'Montserrat',
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 8)),
-          const SizedBox(height: 16),
-          // The join link as a QR, captured INTO the shared image — a friend
-          // scans it with any camera / Google Lens and it opens Mehfil to join.
+          const SizedBox(height: 18),
+          // The QR sits in the middle — a friend scans it with any camera /
+          // Google Lens and it opens Mehfil to join — with the code written
+          // BELOW it for anyone typing it in by hand.
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-                color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                color: Colors.white, borderRadius: BorderRadius.circular(14)),
             child: QrImageView(
               data: context.read<PlayerController>().linkForJam(code),
               version: QrVersions.auto,
-              size: 150,
+              size: 168,
               gapless: true,
               backgroundColor: Colors.white,
             ),
           ),
-          const SizedBox(height: 12),
-          Text('Scan this, or open Mehfil and enter the code',
+          const SizedBox(height: 18),
+          Text(code,
+              style: const TextStyle(
+                  color: Gold.c400,
+                  fontSize: 40,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 8)),
+          const SizedBox(height: 8),
+          Text('Scan the code, or enter it in Mehfil',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11.5)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The jam STORY card (9:16) — the QR big in the middle, the code below, so a
+/// posted status is join-by-scan too. Mirrors the square [_JamShareCard].
+class _JamStoryCard extends StatelessWidget {
+  const _JamStoryCard({required this.code});
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 300,
+      height: 533, // 9:16
+      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 44),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const _Wordmark(right: 'Jam'),
+          const Spacer(),
+          Text('Listen together — join my jam',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 14)),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: Colors.white, borderRadius: BorderRadius.circular(18)),
+            child: QrImageView(
+              data: context.read<PlayerController>().linkForJam(code),
+              version: QrVersions.auto,
+              size: 200,
+              gapless: true,
+              backgroundColor: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(code,
+              style: const TextStyle(
+                  color: Gold.c400,
+                  fontSize: 44,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 9)),
+          const SizedBox(height: 8),
+          Text('Scan the code, or enter it in Mehfil',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12)),
+          const Spacer(),
         ],
       ),
     );
