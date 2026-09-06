@@ -189,6 +189,11 @@ class _DownloadsSheet extends StatelessWidget {
             animation: mgr,
             builder: (context, _) {
               final many = mgr.items.length > 1;
+              // Reflect the real state — a stuck "Downloading" with no Cancel-all
+              // button (hidden once nothing is active) read as a frozen sheet.
+              final title = mgr.active
+                  ? 'Downloading'
+                  : (mgr.cancelledAll ? 'Cancelled' : 'Downloaded');
               return Column(
                 children: [
                   const SizedBox(height: 10),
@@ -206,8 +211,8 @@ class _DownloadsSheet extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Downloading',
-                                  style: TextStyle(
+                              Text(title,
+                                  style: const TextStyle(
                                       color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
                               Text('${mgr.doneCount} of ${mgr.items.length} done',
                                   style: const TextStyle(color: Cream.c400, fontSize: 12)),
@@ -216,7 +221,8 @@ class _DownloadsSheet extends StatelessWidget {
                         ),
                         if (mgr.active)
                           TextButton(
-                            onPressed: mgr.cancelAll,
+                            onPressed: () =>
+                                context.read<PlayerController>().cancelDownloads(mgr),
                             child: const Text('Cancel all',
                                 style: TextStyle(color: Cream.c200)),
                           ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
 
@@ -1535,6 +1536,18 @@ class PlayerController extends ChangeNotifier {
         if (handler.audioCache.isCachedSync(id)) out.add(t);
       }
     }
+    // Then any pinned song whose source list isn't loaded — an imported playlist
+    // resolves its songs from the network, so offline its `tracks` are empty and
+    // only the few songs another loaded list happened to carry showed, even with
+    // the whole download on disk. List these from their remembered metadata so
+    // the FULL backup appears offline, not a handful of it.
+    for (final e in _pinnedTracks.entries) {
+      if (!seen.add(e.key)) continue;
+      if (handler.audioCache.isPinnedSync(e.key) ||
+          handler.audioCache.isCachedSync(e.key)) {
+        out.add(e.value);
+      }
+    }
     return out;
   }
 
@@ -1674,6 +1687,15 @@ class PlayerController extends ChangeNotifier {
     await _loadLibrary();
     await _loadLikedCache();
     unawaited(_loadOfflineLists()); // which playlists are downloaded (badges)
+    // The pinned-song metadata, so the offline library lists a whole download and
+    // not just the songs a loaded list happens to carry. Load then backfill from
+    // the (now-loaded) lists, then notify so the Downloads card shows the real
+    // count. Fire-and-forget: offlineTracks reads the map live as it fills.
+    unawaited(() async {
+      await _loadPinnedTracks();
+      await _reconcilePinnedTracks();
+      notifyListeners();
+    }());
     unawaited(warmRecommendations()); // cross-device On Repeat; fire-and-forget
     await _restoreSession();
     if (handler.tracks.isNotEmpty) return; // a session was restored
@@ -2449,6 +2471,7 @@ class PlayerController extends ChangeNotifier {
           final id = it.track.videoId;
           if (id != null && await handler.audioCache.isCached(id)) {
             await handler.audioCache.pin(id);
+            _rememberPinned(it.track);
             it.status = DlStatus.done;
             it.path = (await handler.audioCache.fileFor(id)).path;
           }
@@ -2503,6 +2526,7 @@ class PlayerController extends ChangeNotifier {
         // Already downloaded (in another list, or a re-run)? Skip the fetch.
         if (mgr.forOffline && await handler.audioCache.isCached(id) && await file.exists()) {
           await handler.audioCache.pin(id);
+          _rememberPinned(it.track);
           it.status = DlStatus.done;
           it.path = file.path;
           mgr.notify();
@@ -2562,6 +2586,7 @@ class PlayerController extends ChangeNotifier {
           if (mgr.forOffline) {
             await handler.audioCache.markCached(id);
             await handler.audioCache.pin(id);
+            _rememberPinned(it.track);
             // A song just became available offline — tell the controller's own
             // listeners (not just the download sheet) so the home Downloads card
             // and its count appear/update the moment this song lands, instead of
@@ -2601,6 +2626,9 @@ class PlayerController extends ChangeNotifier {
           await _persistOfflineLists();
         }
       }
+      // Save the metadata for whatever this run pinned, so a partial (or fully
+      // cancelled) backup still lists its downloaded songs offline.
+      if (mgr.forOffline) await _persistPinnedTracks();
       if (mgr.forOffline) {
         if (identical(downloads, mgr)) downloads = null;
       } else {
@@ -2618,6 +2646,65 @@ class PlayerController extends ChangeNotifier {
   /// survives a restart. The songs themselves are pinned in the audio cache.
   final Set<String> _offlineListIds = {};
   bool isListDownloaded(String id) => _offlineListIds.contains(id);
+
+  /// Metadata (title/artist/art) for every song pinned offline, keyed by videoId.
+  /// The offline library lists songs by intersecting the cache with saved-list
+  /// Track objects — but an imported playlist resolves its songs from the network,
+  /// so offline its `tracks` are empty and only a handful (songs another loaded
+  /// list happened to carry) showed, even with the whole playlist on disk. This
+  /// remembers each pinned song's own metadata so the full download lists offline.
+  /// Persisted alongside the offline-list badges; reconciled from loaded lists.
+  final Map<String, Track> _pinnedTracks = {};
+
+  Future<void> _loadPinnedTracks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('mehfil.offline.tracks');
+      if (raw == null) return;
+      for (final e in (jsonDecode(raw) as List)) {
+        final t = Track.fromJson(e as Map<String, dynamic>);
+        if (t.videoId != null) _pinnedTracks[t.videoId!] = t;
+      }
+    } catch (_) {/* none yet */}
+  }
+
+  Future<void> _persistPinnedTracks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('mehfil.offline.tracks',
+          jsonEncode(_pinnedTracks.values.map((t) => t.toJson()).toList()));
+    } catch (_) {/* ignore */}
+  }
+
+  /// Remember a freshly-pinned song's metadata so it lists offline. Overwrites,
+  /// so a corrected cover/title wins (same freshest-wins rule as the songs store).
+  void _rememberPinned(Track t) {
+    final id = t.videoId;
+    if (id == null || id.isEmpty) return;
+    _pinnedTracks[id] = t;
+  }
+
+  /// Backfill metadata for songs pinned before this existed (or on another
+  /// device): any loaded saved-list track that's pinned gets remembered. Cheap,
+  /// runs after a library load while the lists actually carry their tracks.
+  Future<void> _reconcilePinnedTracks() async {
+    try {
+      await handler.audioCache.ensureLoaded(); // isPinnedSync needs the id sets
+      var changed = false;
+      for (final l in savedLists) {
+        for (final t in l.tracks) {
+          final id = t.videoId;
+          if (id == null || id.isEmpty) continue;
+          if (!handler.audioCache.isPinnedSync(id)) continue;
+          if (_pinnedTracks[id] == null) {
+            _pinnedTracks[id] = t;
+            changed = true;
+          }
+        }
+      }
+      if (changed) await _persistPinnedTracks();
+    } catch (_) {/* best-effort */}
+  }
 
   Future<void> _loadOfflineLists() async {
     try {
@@ -2653,6 +2740,20 @@ class PlayerController extends ChangeNotifier {
     return mgr;
   }
 
+  /// Cancel a whole download run AND drop it from the card/banner at once, so the
+  /// playlist card's progress ring reverts to its normal button immediately. The
+  /// run loop only nulls `downloads` after the in-flight song's stream aborts, and
+  /// [DownloadManager.cancelAll] notifies just the manager — so the ring (whose
+  /// branch is chosen on a CONTROLLER notify) hung until then, reading as "cancel
+  /// did nothing". Tearing down here makes cancel instant; the background loop
+  /// unwinds harmlessly (downloads already null → its late notify is a no-op).
+  void cancelDownloads(DownloadManager mgr) {
+    mgr.cancelAll();
+    if (identical(downloads, mgr)) downloads = null;
+    if (identical(exportRun, mgr)) exportRun = null;
+    notifyListeners();
+  }
+
   /// Remove a downloaded list: unpin and delete its songs' cached files (unless
   /// another downloaded list still needs them), and clear the badge.
   Future<void> removeListDownload(String listId, List<Track> tracks) async {
@@ -2668,8 +2769,12 @@ class PlayerController extends ChangeNotifier {
     }
     for (final t in tracks) {
       final id = t.videoId;
-      if (id != null && !keep.contains(id)) await handler.audioCache.remove(id);
+      if (id != null && !keep.contains(id)) {
+        await handler.audioCache.remove(id);
+        _pinnedTracks.remove(id);
+      }
     }
+    await _persistPinnedTracks();
     notifyListeners();
   }
 
@@ -2680,6 +2785,8 @@ class PlayerController extends ChangeNotifier {
     final id = track.videoId;
     if (id == null) return;
     await handler.audioCache.remove(id);
+    _pinnedTracks.remove(id);
+    await _persistPinnedTracks();
     notifyListeners();
   }
 
@@ -2691,6 +2798,8 @@ class PlayerController extends ChangeNotifier {
     await handler.audioCache.clearAll();
     _offlineListIds.clear();
     await _persistOfflineLists();
+    _pinnedTracks.clear();
+    await _persistPinnedTracks();
     notifyListeners();
   }
 
