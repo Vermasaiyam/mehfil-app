@@ -2623,6 +2623,8 @@ class PlayerController extends ChangeNotifier {
       if (mgr.forOffline && mgr.listId != null) {
         if (mgr.items.isNotEmpty && mgr.items.every((i) => i.status == DlStatus.done)) {
           _offlineListIds.add(mgr.listId!);
+          _offlineListSongs[mgr.listId!] =
+              mgr.items.map((i) => i.track.videoId).whereType<String>().toList();
           await _persistOfflineLists();
         }
       }
@@ -2646,6 +2648,14 @@ class PlayerController extends ChangeNotifier {
   /// survives a restart. The songs themselves are pinned in the audio cache.
   final Set<String> _offlineListIds = {};
   bool isListDownloaded(String id) => _offlineListIds.contains(id);
+
+  /// Which songs each downloaded list pinned (listId → its videoIds), persisted
+  /// so removing one download deletes exactly that list's songs and keeps any
+  /// another download still needs — even offline, when a list's own `tracks`
+  /// haven't resolved from the network. Building the keep-set from in-memory
+  /// `list.tracks` silently deleted a still-downloaded imported list's audio on a
+  /// cold start (its tracks were empty, so its shared songs looked unneeded).
+  final Map<String, List<String>> _offlineListSongs = {};
 
   /// Metadata (title/artist/art) for every song pinned offline, keyed by videoId.
   /// The offline library lists songs by intersecting the cache with saved-list
@@ -2691,7 +2701,17 @@ class PlayerController extends ChangeNotifier {
     try {
       await handler.audioCache.ensureLoaded(); // isPinnedSync needs the id sets
       var changed = false;
+      var listsChanged = false;
       for (final l in savedLists) {
+        // Backfill the per-list song record for a download made before it existed,
+        // so a later removal deletes the right files and keeps shared ones.
+        if (_offlineListIds.contains(l.id) &&
+            _offlineListSongs[l.id] == null &&
+            l.tracks.isNotEmpty) {
+          _offlineListSongs[l.id] =
+              l.tracks.map((t) => t.videoId).whereType<String>().toList();
+          listsChanged = true;
+        }
         for (final t in l.tracks) {
           final id = t.videoId;
           if (id == null || id.isEmpty) continue;
@@ -2703,6 +2723,7 @@ class PlayerController extends ChangeNotifier {
         }
       }
       if (changed) await _persistPinnedTracks();
+      if (listsChanged) await _persistOfflineLists();
     } catch (_) {/* best-effort */}
   }
 
@@ -2712,6 +2733,13 @@ class PlayerController extends ChangeNotifier {
       _offlineListIds
         ..clear()
         ..addAll(prefs.getStringList('mehfil.offline.lists') ?? const []);
+      final raw = prefs.getString('mehfil.offline.listSongs');
+      if (raw != null) {
+        _offlineListSongs.clear();
+        (jsonDecode(raw) as Map<String, dynamic>).forEach((k, v) {
+          _offlineListSongs[k] = (v as List).map((e) => e.toString()).toList();
+        });
+      }
     } catch (_) {/* none yet */}
   }
 
@@ -2719,6 +2747,8 @@ class PlayerController extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList('mehfil.offline.lists', _offlineListIds.toList());
+      await prefs.setString(
+          'mehfil.offline.listSongs', jsonEncode(_offlineListSongs));
     } catch (_) {/* ignore */}
   }
 
@@ -2758,18 +2788,21 @@ class PlayerController extends ChangeNotifier {
   /// another downloaded list still needs them), and clear the badge.
   Future<void> removeListDownload(String listId, List<Track> tracks) async {
     _offlineListIds.remove(listId);
+    // This list's songs from the persisted per-list record (offline-safe), or the
+    // passed tracks as a fallback for a list downloaded before the record existed.
+    final mine = _offlineListSongs.remove(listId) ??
+        tracks.map((t) => t.videoId).whereType<String>().toList();
     await _persistOfflineLists();
-    // A song only truly leaves the cache if no OTHER downloaded list holds it.
+    // A song only truly leaves the cache if no OTHER downloaded list holds it —
+    // read from the persisted per-list records, not in-memory list.tracks (empty
+    // for an imported list that hasn't resolved this session, which would let a
+    // removal delete songs another download still needs).
     final keep = <String>{};
-    for (final l in savedLists) {
-      if (!_offlineListIds.contains(l.id)) continue;
-      for (final t in l.tracks) {
-        if (t.videoId != null) keep.add(t.videoId!);
-      }
+    for (final ids in _offlineListSongs.values) {
+      keep.addAll(ids);
     }
-    for (final t in tracks) {
-      final id = t.videoId;
-      if (id != null && !keep.contains(id)) {
+    for (final id in mine) {
+      if (!keep.contains(id)) {
         await handler.audioCache.remove(id);
         _pinnedTracks.remove(id);
       }
@@ -2797,6 +2830,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> clearAllOffline() async {
     await handler.audioCache.clearAll();
     _offlineListIds.clear();
+    _offlineListSongs.clear();
     await _persistOfflineLists();
     _pinnedTracks.clear();
     await _persistPinnedTracks();
