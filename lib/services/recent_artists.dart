@@ -54,15 +54,25 @@ class RecentArtistsService {
   /// name, re-capped. For cross-device sync on sign-in.
   Future<void> merge(List<({String name, String? art})> remote) async {
     await _ensure();
-    final seen = <String>{};
-    final out = <({String name, String? art})>[];
+    // Coalesce a non-null cover across both copies (local first for order and
+    // freshness), so an artist opened locally with no cover still picks up the
+    // account's cover instead of a blank avatar pinned forever by the null.
+    final order = <String>[];
+    final art = <String, String?>{};
     for (final e in [..._items, ...remote]) {
       final n = e.name.trim();
-      if (n.isEmpty || !seen.add(n.toLowerCase())) continue;
-      out.add((name: n, art: e.art));
-      if (out.length >= _max) break;
+      if (n.isEmpty) continue;
+      final k = n.toLowerCase();
+      if (!art.containsKey(k)) {
+        order.add(n);
+        art[k] = e.art;
+      } else {
+        art[k] ??= e.art; // fill a missing cover from a later copy
+      }
     }
-    _items = out;
+    _items = [
+      for (final n in order.take(_max)) (name: n, art: art[n.toLowerCase()]),
+    ];
     await _write();
   }
 
