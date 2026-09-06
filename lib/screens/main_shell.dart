@@ -1275,18 +1275,28 @@ class _SyncButtonState extends State<_SyncButton> {
       _busy = true;
       _upToDate = false;
     });
-    final n = await c.syncNow();
+    // A throw or a network hang mid-sync must never leave the button stuck on the
+    // "Syncing…" spinner (it's disabled while busy, with no cancel): catch, and
+    // bound it so a stalled connection can't hang it forever. n == -2 → failed.
+    int n;
+    try {
+      n = await c.syncNow().timeout(const Duration(seconds: 45));
+    } catch (_) {
+      n = -2;
+    }
     if (!mounted) return;
     setState(() {
       _busy = false;
       _upToDate = n == 0; // nothing needed sending
     });
     messenger.showSnackBar(SnackBar(
-        content: Text(n < 0
-            ? 'Sign in first to sync to your profile.'
-            : n == 0
-                ? "You're 100% synced — nothing to sync."
-                : 'Synced to your profile.')));
+        content: Text(n == -2
+            ? "Couldn't sync — check your connection and try again."
+            : n < 0
+                ? 'Sign in first to sync to your profile.'
+                : n == 0
+                    ? "You're 100% synced — nothing to sync."
+                    : 'Synced to your profile.')));
   }
 
   @override
