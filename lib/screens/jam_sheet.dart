@@ -253,7 +253,9 @@ class _InRoom extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final room = jam.room!;
-    final host = room.host == context.watch<AuthService>().user?.uid;
+    // The host is the device that STARTED the room (not merely the account), so
+    // a second device on the same account sees the guest UI, not host controls.
+    final host = jam.isHost;
 
     return Column(
       mainAxisSize: MainAxisSize.min,

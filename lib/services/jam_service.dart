@@ -95,8 +95,52 @@ class JamService extends ChangeNotifier {
   /// not ours to decide.
   String? invite;
 
-  bool get canDrive =>
-      _room != null && canControl(host: _room!.host, open: _room!.open, uid: auth.user?.uid);
+  /// The DEVICE that created the room is its host/driver — NOT merely the
+  /// account. Two devices signed into the same account are two participants: the
+  /// one that pressed Start hosts, the other JOINS as a follower. Detecting the
+  /// host by uid made the second device a co-host that published its own song and
+  /// fought the room — the "same account, jam didn't work" bug. Set true in
+  /// [create], false in [join]; the room doc is untouched (no rules change).
+  bool _amHost = false;
+  bool get isHost => _amHost;
+
+  bool get canDrive => _room != null && (_room!.open || _amHost);
+
+  /// What this device was playing BEFORE it JOINED a jam, so leaving one
+  /// continues that song from where it was instead of stranding you on the
+  /// room's last song. Captured only on [join] (a host's own playback is never
+  /// replaced, so it is never captured or restored) and only when not already in
+  /// a jam (so switching rooms keeps the ORIGINAL pre-jam song).
+  List<Track>? _preQueue;
+  int _preIndex = 0;
+  int _prePosMs = 0;
+  bool _prePlaying = false;
+
+  void _capturePreJam() {
+    if (_room != null) return; // already jamming — keep the original pre-jam song
+    final q = player.handler.tracks;
+    if (q.isEmpty) {
+      _preQueue = null;
+      return;
+    }
+    _preQueue = List.of(q);
+    _preIndex = player.handler.currentIndex;
+    _prePosMs = player.handler.player.position.inMilliseconds;
+    _prePlaying = player.playing;
+  }
+
+  Future<void> _restorePreJam() async {
+    final q = _preQueue;
+    _preQueue = null;
+    if (q == null || q.isEmpty) return;
+    try {
+      final idx = _preIndex < 0 ? 0 : (_preIndex >= q.length ? q.length - 1 : _preIndex);
+      await player.handler.setQueue(q, startIndex: idx);
+      await player.seek(Duration(milliseconds: _prePosMs));
+      // Paused before the jam → keep it paused (setQueue resumes playback).
+      if (!_prePlaying && player.playing) await player.toggle();
+    } catch (_) {/* leaving a jam must never throw */}
+  }
 
   /// Everyone in the room, and everyone asking. The host's view.
   List<JamMember> members = const [];
@@ -230,7 +274,8 @@ class JamService extends ChangeNotifier {
           'updatedBy': _deviceId ?? user.uid,
           'createdAt': FieldValue.serverTimestamp(),
         });
-        _enter(JamRoom(code: code, host: user.uid, hostName: user.name, open: open));
+        _enter(JamRoom(code: code, host: user.uid, hostName: user.name, open: open),
+            amHost: true);
         return code;
       }
     } catch (e) {
@@ -242,6 +287,8 @@ class JamService extends ChangeNotifier {
   /// Is there a room with this code? Joins it if so.
   Future<JamRoom?> join(String code) async {
     if (!FirebaseService.enabled || auth.user == null) return null;
+    // Remember what was playing before we join, so leaving continues it from mid.
+    _capturePreJam();
     await _ensureDeviceId(); // ready before the room watch's echo guard runs
     unawaited(_measureClock());
     try {
@@ -254,7 +301,7 @@ class JamService extends ChangeNotifier {
         hostName: (data['hostName'] as String?) ?? 'Someone',
         open: data['open'] == true,
       );
-      _enter(room);
+      _enter(room, amHost: false);
       return room;
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not join a jam: $e');
@@ -267,9 +314,10 @@ class JamService extends ChangeNotifier {
   Future<void> leave() async {
     final room = _room;
     if (room == null) return;
-    final mine = room.host == auth.user?.uid;
+    // Only the host DEVICE ends the room; a same-account guest just leaves.
+    final mine = _amHost;
     final uid = auth.user?.uid;
-    _exit();
+    _exit(restore: true);
     // Take our row out on the way, so a host is not left looking at somebody
     // who has gone.
     if (!mine && uid != null) {
@@ -296,7 +344,7 @@ class JamService extends ChangeNotifier {
   /// The host's switch: everyone can drive, or only the host.
   Future<void> setOpen(bool open) async {
     final room = _room;
-    if (room == null || room.host != auth.user?.uid) return;
+    if (room == null || !_amHost) return;
     _room = room.copyWith(open: open);
     notifyListeners();
     try {
@@ -308,14 +356,17 @@ class JamService extends ChangeNotifier {
 
   // ── following ──────────────────────────────────────────────────────────────
 
-  void _enter(JamRoom room) {
+  void _enter(JamRoom room, {required bool amHost}) {
     _exit();
+    _amHost = amHost;
     _room = room;
     // The room's song is not this device's to change: no skipping past a track
     // it cannot play while four other phones are playing it.
     player.handler.inJam = true;
     final uid = auth.user?.uid;
-    final host = room.host == uid;
+    // Host-ness is the DEVICE that created the room, not the account — so a
+    // second device on the same account is a follower that ASKS to join.
+    final host = _amHost;
     // The host is in their own room already. Everybody else ASKS.
     approved = host;
     members = const [];
@@ -370,7 +421,7 @@ class JamService extends ChangeNotifier {
       // rather than sitting in a room that is not listening.
       if (!host && mine == null && _room != null) {
         onDeclined?.call();
-        _exit();
+        _exit(restore: true);
       }
     }, onError: (_) {
       /* a dropped listener is not an emptied room */
@@ -382,8 +433,9 @@ class JamService extends ChangeNotifier {
         .listen((snap) {
       if (!snap.exists) {
         // The host ended it. A guest whose music simply stopped changing has no
-        // way to tell that from a bad connection, so the room is closed here.
-        _exit();
+        // way to tell that from a bad connection, so the room is closed here —
+        // and their own song comes back from where it was.
+        _exit(restore: true);
         return;
       }
       final data = snap.data();
@@ -426,8 +478,9 @@ class JamService extends ChangeNotifier {
     _timer = Timer.periodic(_tick, (_) => unawaited(_follow()));
   }
 
-  void _exit() {
+  void _exit({bool restore = false}) {
     player.handler.inJam = false;
+    _amHost = false;
     _watch?.cancel();
     _watchMembers?.cancel();
     _watch = null;
@@ -441,6 +494,9 @@ class JamService extends ChangeNotifier {
     _published = null;
     _nudging = false;
     notifyListeners();
+    // Leaving for good (not switching rooms) → bring back the pre-jam song. A
+    // no-op for a host, who never had one captured.
+    if (restore) unawaited(_restorePreJam());
   }
 
   Future<void> _follow() async {
@@ -601,7 +657,14 @@ class JamService extends ChangeNotifier {
       return;
     }
     final room = await join(code);
-    if (room != null && room.host == auth.user?.uid) await decide(uid, true);
+    if (room != null && room.host == auth.user?.uid) {
+      // Re-launched by our own room's "Let them in" notification (the request
+      // only ever reaches the host's device) → reclaim host so decide() applies.
+      // A host never restores a pre-jam song, so drop what join() just captured.
+      _amHost = true;
+      _preQueue = null;
+      await decide(uid, true);
+    }
   }
 
   /// A short sound with it, for the same reason.
@@ -633,7 +696,7 @@ class JamService extends ChangeNotifier {
   /// The host's decision. Declining removes the row, which is the whole answer.
   Future<void> decide(String uid, bool letIn) async {
     final room = _room;
-    if (room == null || room.host != auth.user?.uid) return;
+    if (room == null || !_amHost) return;
     try {
       final ref = FirebaseFirestore.instance
           .collection(_rooms)
