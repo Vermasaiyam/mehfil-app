@@ -161,9 +161,18 @@ class SongsService {
     if (id == null || id.isEmpty) return;
     final now = at ?? DateTime.now().millisecondsSinceEpoch;
     final existing = _byId[id];
-    _byId[id] = (existing ??
-            SongEntry(videoId: id, title: t.title, artist: t.artist, artUrl: t.artUrl))
-        .copyWith(playedAt: now);
+    // Freshest metadata wins: a corrected cover/title on replay OVERWRITES the
+    // art stored on first play. First-seen art used to stick forever (and, being
+    // synced, survived a reinstall) — so a once-wrong cover kept resurfacing.
+    _byId[id] = SongEntry(
+      videoId: id,
+      title: t.title.isNotEmpty ? t.title : (existing?.title ?? t.title),
+      artist: t.artist ?? existing?.artist,
+      artUrl: t.artUrl ?? existing?.artUrl,
+      playedAt: now,
+      likedAt: existing?.likedAt,
+      removedAt: existing?.removedAt,
+    );
     await _write();
   }
 
@@ -200,12 +209,20 @@ class SongsService {
     final id = t.videoId;
     if (id == null || id.isEmpty) return false;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final existing = _byId[id] ??
-        SongEntry(videoId: id, title: t.title, artist: t.artist, artUrl: t.artUrl);
-    final nowLiked = !existing.liked;
+    final existing = _byId[id];
+    final nowLiked = !(existing?.liked ?? false);
     // Signed: +now to like, −now to unlike. The unlike is kept (not cleared) so
     // it can reach the account and out-vote a stale like from another device.
-    _byId[id] = existing.copyWith(likedAt: nowLiked ? now : -now);
+    // Freshest metadata wins here too, so liking a song refreshes a stale cover.
+    _byId[id] = SongEntry(
+      videoId: id,
+      title: t.title.isNotEmpty ? t.title : (existing?.title ?? t.title),
+      artist: t.artist ?? existing?.artist,
+      artUrl: t.artUrl ?? existing?.artUrl,
+      playedAt: existing?.playedAt,
+      likedAt: nowLiked ? now : -now,
+      removedAt: existing?.removedAt,
+    );
     await _write();
     return nowLiked;
   }
@@ -235,11 +252,16 @@ class SongsService {
         _byId[r.videoId] = r;
         continue;
       }
+      // Metadata (title/artist/cover) follows whichever side PLAYED it more
+      // recently, so a corrected cover travels between devices instead of the
+      // first-seen art pinning forever. Fall back to the other side's non-null.
+      final fresh = (local.playedAt ?? 0) >= (r.playedAt ?? 0) ? local : r;
+      final other = identical(fresh, local) ? r : local;
       _byId[r.videoId] = SongEntry(
         videoId: r.videoId,
-        title: local.title.isNotEmpty ? local.title : r.title,
-        artist: local.artist ?? r.artist,
-        artUrl: local.artUrl ?? r.artUrl,
+        title: fresh.title.isNotEmpty ? fresh.title : other.title,
+        artist: fresh.artist ?? other.artist,
+        artUrl: fresh.artUrl ?? other.artUrl,
         playedAt: _newer(local.playedAt, r.playedAt),
         likedAt: _laterLike(local.likedAt, r.likedAt),
         // The later removal wins — a removal on any device hides it everywhere;
