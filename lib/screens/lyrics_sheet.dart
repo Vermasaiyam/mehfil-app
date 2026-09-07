@@ -64,9 +64,10 @@ class _LyricsSheetState extends State<LyricsSheet> {
         color: AppInk.c800,
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.8,
-      ),
+      // A FIXED height (not a maxHeight that wraps content), so the sheet stays
+      // one size as the highlighted line moves — the scroll region absorbs the
+      // change instead of the whole sheet growing/shrinking to fit the active line.
+      height: MediaQuery.of(context).size.height * 0.8,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -79,7 +80,7 @@ class _LyricsSheetState extends State<LyricsSheet> {
                 borderRadius: BorderRadius.circular(2)),
           ),
           const SizedBox(height: 16),
-          Flexible(child: _body()),
+          Expanded(child: _body()),
         ],
       ),
     );
@@ -120,7 +121,10 @@ class _LyricsSheetState extends State<LyricsSheet> {
         var active = -1;
         for (var i = 0; i < lyrics.lines.length; i++) {
           if (lyrics.lines[i].time <= pos) {
-            active = i;
+            // Skip the blank/♪ marker lines LRC files put over an instrumental
+            // intro (and between verses): highlight only the last actually-sung
+            // line, so lyrics don't crawl line-by-line through a long intro.
+            if (lyrics.lines[i].text.trim().isNotEmpty) active = i;
           } else {
             break;
           }
@@ -151,9 +155,11 @@ class _LyricsSheetState extends State<LyricsSheet> {
           child: Text(
             line.text.isEmpty ? '♪' : line.text,
             textAlign: TextAlign.center,
+            // Constant font SIZE (weight + colour change only, like the website)
+            // so the active line doesn't change the list's height as it moves.
             style: TextStyle(
               color: on ? Cream.c50 : Cream.c600,
-              fontSize: on ? 18 : 15,
+              fontSize: 15,
               fontWeight: on ? FontWeight.w600 : FontWeight.w400,
               height: 1.4,
             ),
