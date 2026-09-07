@@ -828,7 +828,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
             ),
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              // previouslyFocusedChild so a tapped-away search field isn't kept as
+              // the scope's focusedChild and restored (reopening the keyboard).
+              onTap: () => FocusManager.instance.primaryFocus
+                  ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild),
               child: MediaQuery(
                 data: mq.copyWith(textScaler: TextScaler.linear(finalScale)),
                 child: content,

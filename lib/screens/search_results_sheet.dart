@@ -156,6 +156,10 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
   void _play(Track t) {
     final c = context.read<PlayerController>();
     final nav = Navigator.of(context);
+    // Playing a result dismisses the keyboard — and previouslyFocusedChild so the
+    // search field isn't restored (reopening the keyboard) when the player closes.
+    FocusManager.instance.primaryFocus
+        ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     widget.onBeforePlay?.call(); // the sheet dismisses itself; inline is a no-op
     pushOnceNav(nav, PlayerScreen.route());
     c.playSearchResult(t);
@@ -164,6 +168,8 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
   void _playIndexed(IndexedSong s) {
     final c = context.read<PlayerController>();
     final nav = Navigator.of(context);
+    FocusManager.instance.primaryFocus
+        ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     widget.onBeforePlay?.call();
     pushOnceNav(nav, PlayerScreen.route());
     c.openIndexed(s);

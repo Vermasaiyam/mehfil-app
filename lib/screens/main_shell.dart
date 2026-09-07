@@ -79,7 +79,11 @@ class _MainShellState extends State<MainShell> {
   /// outside tap) and, when leaving Search, clear its box into the history.
   void _onPageChanged(int i) {
     if (_index == i) return;
-    FocusScope.of(context).unfocus();
+    // previouslyFocusedChild (not the default scope disposition), so the search
+    // field is NOT remembered as the scope's focusedChild — otherwise popping a
+    // pushed route (e.g. a playlist opened from Home) restored its focus and the
+    // keyboard reopened unprompted on a tab with no text field.
+    FocusScope.of(context).unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     if (_index == 1 && i != 1) _searchKey.currentState?.commitAndClear();
     setState(() => _index = i);
   }
@@ -714,6 +718,10 @@ class _SearchTabState extends State<_SearchTab> {
     }
     _debounce?.cancel();
     _input.clear();
+    // Drop focus off the search node itself (not just the scope) so it isn't
+    // restored when a pushed route later pops — the "keyboard reopens on Home"
+    // bug. previouslyFocusedChild clears it as the scope's focusedChild.
+    _focus.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     if (_query.isNotEmpty && mounted) setState(() => _query = '');
     // The box is now empty (tab switched away) — let a stale error clear itself.
     _scheduleErrorClearIfEmpty();
@@ -766,10 +774,10 @@ class _SearchTabState extends State<_SearchTab> {
       c.cancelOpen(); // don't leave the button stuck on "Stop" from a prior open
       c.clearError();
       if (text != _query) setState(() => _query = text);
-      FocusScope.of(context).unfocus();
+      FocusScope.of(context).unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
       return;
     }
-    FocusScope.of(context).unfocus();
+    FocusScope.of(context).unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     // A spotify.link mobile short link hides the real entity behind a redirect —
     // expand it, then treat the canonical URL like any other link below.
     var link = text;
@@ -1192,7 +1200,7 @@ class _LibraryTabState extends State<_LibraryTab> {
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
         onTap: () {
-          FocusScope.of(context).unfocus(); // a tab switch closes the keyboard
+          FocusScope.of(context).unfocus(disposition: UnfocusDisposition.previouslyFocusedChild); // a tab switch closes the keyboard
           setState(() => _tab = i);
         },
         child: AnimatedContainer(
