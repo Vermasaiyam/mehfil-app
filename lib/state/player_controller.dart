@@ -841,7 +841,24 @@ class PlayerController extends ChangeNotifier {
     }
     if (song.listId != null && song.listId!.isNotEmpty) {
       await open(song.listId!);
-      return;
+      // Land on the MATCHED song inside its playlist, not the list's first track
+      // — opening the list left playback on track 0, so tapping "Hanuman Chalisa"
+      // from a library playlist played that playlist's opener instead of itself.
+      var i = -1;
+      if (song.videoId != null && song.videoId!.isNotEmpty) {
+        i = tracks.indexWhere((t) => t.videoId == song.videoId);
+      }
+      if (i < 0) {
+        // Imported songs resolve their videoId lazily, so match by identity too.
+        final probe =
+            Track(videoId: song.videoId, title: song.title, artist: song.artist);
+        i = tracks.indexWhere((t) => sameSong(t, probe));
+      }
+      if (i >= 0) {
+        if (i > 0) await playAt(i); // i == 0 is already the current track
+        return;
+      }
+      // Not in its list any more (contents changed) — play the song itself below.
     }
     if (song.videoId != null) {
       await open(song.videoId!);
