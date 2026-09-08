@@ -174,6 +174,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// the UI can tell the user to wait/retry rather than showing a silent stall.
   void Function()? onRateLimited;
 
+  /// True while YouTube is rate-limiting this IP (the "server busy" wall), or in
+  /// the cooldown after. A video failure during this window is TRANSIENT — retry,
+  /// don't auto-skip — so Theater can tell a busy failure from a truly dead song.
+  bool get rateLimited => _resolver.rateLimited || _resolver.coolingDown;
+
   /// Called when a list plays to its end with repeat off — the controller uses
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;

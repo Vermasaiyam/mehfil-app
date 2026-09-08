@@ -802,6 +802,10 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// True while YouTube is rate-limiting (the "server busy" wall) or cooling down
+  /// — a video failure then is transient, so Theater retries instead of skipping.
+  bool get resolverBusy => handler.rateLimited;
+
   /// The current track's video-quality variants (best first), for Theater's
   /// quality menu. Empty when there's no video.
   Future<List<({String label, String url})>> currentVideoVariants() async {

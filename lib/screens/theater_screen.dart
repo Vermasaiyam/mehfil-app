@@ -310,7 +310,10 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: videoOnly),
     );
     try {
-      await v.initialize();
+      // Bounded: a video URL that connects but never finishes initialising used
+      // to hang the loading spinner forever (neither plays nor skips). Time it out
+      // so a dead/stuck video falls into _failIntoAudio (→ skip or audio) instead.
+      await v.initialize().timeout(const Duration(seconds: 12));
       if (!mounted) {
         await v.dispose();
         return;
@@ -377,6 +380,13 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   void _onTick() {
     final v = _video;
     if (v == null || !v.value.isInitialized) return;
+    // The video errored AFTER it started (black screen, frozen clock): _onTick is
+    // the only place that would ever notice, so treat it as a video failure —
+    // skip a dead song / fall back to audio instead of sitting stuck on it.
+    if (v.value.hasError && !_advancing && !_exiting) {
+      unawaited(_failIntoAudio());
+      return;
+    }
     // Feed the video's clock to the media notification, but only when the whole
     // second changes — the listener fires many times a second and each push
     // republishes the whole playback state.
@@ -474,9 +484,24 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // past active song was playing / timeline didn't reset" report). Staying put
     // keeps the song the listener picked on screen, at 0:00, ready to retry.
     final audioBad = _c.current?.audioUnplayable ?? false;
+    // Unplayable as audio AND now as video. If the video failure is GENUINE (not
+    // the transient "YouTube busy" wall), the song is simply dead — auto-skip to
+    // the next playable track within a beat instead of parking silent. The skip
+    // is gated on !resolverBusy because dropping during a rate-limit is exactly
+    // what used to blow through the queue and jump playback to a prior song (why
+    // dropping was removed); a busy failure still parks-and-retries as before.
+    final busy = _c.resolverBusy;
+    if (audioBad && !busy) {
+      mlog('SWITCH',
+          'VIDEO+AUDIO both dead for "${_c.current?.title}" (not busy) → auto-skipping to next');
+      await _exit(drop: true); // → skipCurrentUnplayable → advance to the next playable
+      messenger?.showSnackBar(const SnackBar(
+          content: Text("Couldn't play this one — skipping to the next.")));
+      return;
+    }
     mlog('SWITCH',
-        'VIDEO FAILED for "${_c.current?.title}" (audioBad=$audioBad, likely YouTube busy) '
-        '→ staying PAUSED on this song, NOT skipping');
+        'VIDEO FAILED for "${_c.current?.title}" (audioBad=$audioBad busy=$busy) '
+        '→ staying on this song, NOT skipping');
     await _exit(drop: false); // pops + exitVideoMode (keeps a video-only song, paused)
     messenger?.showSnackBar(SnackBar(
         content: Text(audioBad

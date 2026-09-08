@@ -98,6 +98,14 @@ in it**: entering pauses the audio engine and sets `videoMode`; leaving hands
 playback straight back to audio at the video's position — background audio is
 never compromised. Same posture as the website's video mode.
 
+If a song can't play as **audio and** its video also fails, and the failure is
+**genuine** (not the transient rate-limit / "server busy" wall — `resolverBusy`),
+Theater auto-skips to the next playable track instead of parking silent. A busy
+failure still stays put and retries; a normal song whose video fails falls back
+to audio. Video load is time-boxed (`initialize()` 12s) and a mid-play video
+error (`v.value.hasError`) also falls into this path, so a dead/stuck video can
+never hang on a black screen.
+
 ## Offline model
 
 - Every played song caches to disk; offline it replays from disk. Search still
