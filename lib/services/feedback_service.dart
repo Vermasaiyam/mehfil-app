@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/account.dart';
 import 'firebase_service.dart';
+import 'no_links.dart';
 
 /// What people say about Mehfil, and the one place it goes — the `feedback`
 /// collection, same as the website. A message, an optional rating, and (only if
@@ -25,6 +26,9 @@ class FeedbackService {
     final text = message.trim();
     if (text.length < minMessage) {
       return 'Write a little more and it will make sense at the other end.';
+    }
+    if (containsLink(text)) {
+      return 'Links are not allowed — please write without a web address.';
     }
     if (!FirebaseService.enabled) {
       return 'Messages are switched off in this copy of Mehfil.';
