@@ -123,7 +123,6 @@ class _MainShellState extends State<MainShell> {
   /// then nudge sign-in, then the guided tour — one at a time so they never stack.
   Future<void> _startFirstRunFlow() async {
     if (!mounted) return;
-    var shownWizard = false;
     // Taste wizard for ANYONE (guest or signed-in) with no taste yet and too
     // little listening to personalize from (< 10 songs). With more it's skipped:
     // the home's "Because you listened" + the auto-radio take over from habits.
@@ -157,7 +156,6 @@ class _MainShellState extends State<MainShell> {
       }
       if (!settings.hasTaste) {
         if (songs < 10) {
-          shownWizard = true;
           await Navigator.of(context).push(OnboardingScreen.route());
         } else {
           settings.markTasteSkipped();
@@ -165,9 +163,14 @@ class _MainShellState extends State<MainShell> {
       }
     }
     if (!mounted) return;
-    // Sign-in nudge — only right after a new guest saw the wizard, so existing
-    // and signed-in listeners are never nagged.
-    if (shownWizard && !settings.loginPromptSeen && authService.user == null) {
+    // Sign-in nudge on EVERY cold start for a guest — the app was opened fresh
+    // (this flow runs once per cold launch via _onAuthReady, never on a
+    // resume-from-background), so a guest is asked to sign in each time. A
+    // signed-in listener is never nagged, and _onAuthReady already waited for the
+    // session restore to settle so a returning account isn't asked in the flash
+    // before it loads. For a brand-new guest it lands AFTER the taste wizard above
+    // (they never stack). `shownWizard` is unused now the wizard no longer gates it.
+    if (authService.user == null) {
       settings.markLoginPromptSeen();
       if (await _askToSignIn() && mounted) await showAuthSheet(context);
       // Falls through to the tour rather than returning: first run reads
