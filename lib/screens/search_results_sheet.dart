@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
+import '../services/own_lists.dart' show sameSong;
 import '../services/song_index.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -145,12 +146,28 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     final ytF = c.searchYouTube(query);
     final saavn = await saavnF;
     if (!mounted || token != _token) return;
-    if (saavn.isNotEmpty) {
+    // Well covered by JioSaavn (the common Indian path) — show at once, unchanged.
+    if (saavn.length >= 4) {
       setState(() => _results = saavn);
       return;
     }
+    // Sparse: JioSaavn's India-heavy catalogue often has only a loose match (or
+    // nothing) for an international / less-famous song, and the old code then
+    // DISCARDED the parallel YouTube results whenever Saavn had ANY hit — so that
+    // song could never be tapped. Show what Saavn has now, then merge the YouTube
+    // hits beneath (deduped) so any artist's song is offered and playable.
+    if (saavn.isNotEmpty) setState(() => _results = saavn);
     final yt = await ytF;
-    if (mounted && token == _token) setState(() => _results = yt);
+    if (!mounted || token != _token) return;
+    if (saavn.isEmpty) {
+      setState(() => _results = yt);
+      return;
+    }
+    final merged = [...saavn];
+    for (final t in yt) {
+      if (!merged.any((s) => sameSong(s, t))) merged.add(t);
+    }
+    setState(() => _results = merged);
   }
 
   void _play(Track t) {
