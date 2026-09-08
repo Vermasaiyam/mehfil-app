@@ -545,6 +545,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         // Schedule the upcoming festival hellos ahead of time, so "Happy Diwali"
         // & co. land on the day even if the app is never opened in between.
         unawaited(reminderService.scheduleFestivals());
+        // Arm the daily good-morning / good-evening nudges — they repeat every
+        // day and fire with the app killed, so a listener gets a daily hello.
+        unawaited(reminderService.scheduleDailyNudges());
         // Still a guest? Queue the one-time "create a free account" nudge. If a
         // saved session restores in a moment, onSignedIn cancels it.
         if (authService.user == null) {

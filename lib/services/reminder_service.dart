@@ -68,6 +68,23 @@ class ReminderService {
     'More from {a} 🎤',
     'New songs and picks around {a} are waiting in your mehfil.'
   );
+  // The DAILY nudges — a good-morning and a good-evening hello that fire EVERY
+  // day, on their own reserved ids, whether or not the app is opened (unlike the
+  // come-back nudges, which push out on each open). Copy rotates by the day so a
+  // daily listener isn't shown the same line every morning.
+  static const _morningNotifId = 4600;
+  static const _eveningNotifId = 4601;
+  static const List<(String, String)> _morningNudges = [
+    ('Good morning 🎶',
+        'Start the day with something you already love — your On Repeat mix is one tap away.'),
+    ('Good morning ☀️🎧', 'Coffee first, then the playlist. Or both at once — press play.'),
+    ('Rise and play 🎵', 'A gentle one to begin the day? Your mehfil is ready when you are.'),
+  ];
+  static const List<(String, String)> _eveningNudges = [
+    ('Good evening 🎧', 'The day is done — pick something you actually want to hear.'),
+    ('Wind down with music 🌙', 'Evenings were made for long playlists. Tap to start one.'),
+    ('Your mehfil awaits 💫', "One song at a time — let's ease into the night."),
+  ];
   // A one-time nudge for listeners still playing as a guest — you can listen
   // free, an account just keeps your likes/playlists/history across devices.
   static const _guestNotifId = 4202;
@@ -244,14 +261,9 @@ class ReminderService {
     return _nudges[i];
   }
 
-  Future<void> _scheduleNudge(int id, int afterHours, String title, String body) async {
-    final when = tz.TZDateTime.now(tz.local).add(Duration(hours: afterHours));
-    await _plugin.zonedSchedule(
-      id,
-      title,
-      body,
-      when,
-      const NotificationDetails(
+  /// The look of a come-back / daily nudge — shared so the one-shot and the
+  /// daily-repeating schedules are identical (reminders channel, Open + Play).
+  NotificationDetails get _reminderDetails => const NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           'Reminders',
@@ -267,12 +279,71 @@ class ReminderService {
           ],
         ),
         iOS: DarwinNotificationDetails(),
-      ),
+      );
+
+  Future<void> _scheduleNudge(int id, int afterHours, String title, String body) async {
+    final when = tz.TZDateTime.now(tz.local).add(Duration(hours: afterHours));
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      when,
+      _reminderDetails,
       // Inexact so no exact-alarm permission is needed; a nudge does not need
       // to land on the minute. allowWhileIdle so Doze does not swallow it.
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  /// The next occurrence of [hour]:[minute] in local time — today if it is still
+  /// ahead, otherwise tomorrow. The anchor for a daily-repeating notification.
+  tz.TZDateTime _nextAt(int hour, int minute) {
+    final now = tz.TZDateTime.now(tz.local);
+    var t = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+    if (!t.isAfter(now)) t = t.add(const Duration(days: 1));
+    return t;
+  }
+
+  /// Arm the DAILY good-morning (9am) and good-evening (8pm) nudges. Unlike the
+  /// come-back nudges, these REPEAT every day and fire with the app killed:
+  /// `matchDateTimeComponents: DateTimeComponents.time` makes AlarmManager
+  /// re-fire them at the same time daily, and the existing boot receiver
+  /// re-registers them after a reboot — so a user who never opens the app still
+  /// gets a daily hello. Re-armed on each open (same ids overwrite), which also
+  /// refreshes the rotating copy. Idempotent; fails open on any error.
+  Future<void> scheduleDailyNudges() async {
+    if (!_ready) await init();
+    if (!_ready) return;
+    try {
+      // Rotate the copy by the day of the year so a daily listener isn't shown
+      // the same line each morning (the same-content daily repeat is refreshed
+      // whenever the app is next opened).
+      final now = DateTime.now();
+      final day = now.difference(DateTime(now.year)).inDays;
+      final morning = _morningNudges[day % _morningNudges.length];
+      final evening = _eveningNudges[day % _eveningNudges.length];
+      await _scheduleDaily(_morningNotifId, 9, 0, morning.$1, morning.$2);
+      await _scheduleDaily(_eveningNotifId, 20, 0, evening.$1, evening.$2);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: daily nudge schedule failed: $e');
+    }
+  }
+
+  Future<void> _scheduleDaily(
+      int id, int hour, int minute, String title, String body) async {
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      _nextAt(hour, minute),
+      _reminderDetails,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      // The one parameter that makes it repeat: fire every day at this time.
+      matchDateTimeComponents: DateTimeComponents.time,
     );
   }
 
