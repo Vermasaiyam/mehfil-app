@@ -55,7 +55,7 @@ class SongMenu extends StatelessWidget {
   static void open(BuildContext context, Track track,
       {VoidCallback? onQueue, VoidCallback? onRemoveFromHistory}) {
     final c = context.read<PlayerController>();
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     final liked = c.isSongLiked(track.videoId);
     // Every playlist that already holds this song — own or link-formed — so it
     // can be removed from each right here ("remove from any playlist it's in").

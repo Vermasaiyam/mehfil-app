@@ -25,6 +25,7 @@ import 'download_sheet.dart';
 import 'playlist_detail_screen.dart';
 import 'playlist_share_sheet.dart' show showAppShareSheet;
 import 'songs_sections.dart';
+import '../nav.dart';
 
 /// The scrolling part of the landing: a rotating line about listening, and — if
 /// the console has set any — a few one-tap stations. The greeting and clock sit
@@ -570,7 +571,7 @@ class _OnRepeatState extends State<_OnRepeat> {
                                     c.playRecommendedList(recTracks, startIndex: i),
                                 onQueue: () {
                                   c.addTrackToQueue(t);
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  rootMessenger.showSnackBar(
                                       const SnackBar(content: Text('Added to the queue')));
                                 },
                               );
@@ -890,7 +891,7 @@ class PlaylistOfflineButton extends StatelessWidget {
   final SavedList list;
 
   Future<void> _save(BuildContext context, PlayerController c) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     if (!c.online) {
       messenger.showSnackBar(const SnackBar(
           content: Text("You're offline — connect to download.")));
@@ -977,7 +978,7 @@ class PlaylistOfflineButton extends StatelessWidget {
         onPressed: () async {
           await c.removeListDownload(list.id, list.tracks);
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+            rootMessenger.showSnackBar(
                 const SnackBar(content: Text('Removed from downloads')));
           }
         },

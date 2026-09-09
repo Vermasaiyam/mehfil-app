@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/security_service.dart';
 import '../theme.dart';
+import '../nav.dart';
 
 /// Open the sign-in / sign-up sheet. Shared so the first-run nudge and the
 /// account screen open exactly the same sheet.
@@ -87,7 +88,7 @@ class _AuthSheetState extends State<AuthSheet> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (result.cancelled) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     if (result.ok) {
       Navigator.of(context).pop();
       if (result.message != null) {
@@ -98,7 +99,7 @@ class _AuthSheetState extends State<AuthSheet> {
     }
   }
 
-  void _toast(String message) => ScaffoldMessenger.of(context)
+  void _toast(String message) => rootMessenger
       .showSnackBar(SnackBar(content: Text(message)));
 
   void _submitEmail() {

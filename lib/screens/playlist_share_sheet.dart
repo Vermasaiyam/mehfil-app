@@ -16,6 +16,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import 'home_intro.dart' show PlaylistCover;
 import '../widgets/artist_row.dart' show ArtistAvatar;
+import '../nav.dart';
 
 /// The "Share this playlist" sheet — Spotify's beautiful share card. It shows a
 /// rendered card (cover collage, name, owner, first songs, the Mehfil wordmark)
@@ -240,7 +241,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   Future<void> _copy() async {
     final builder = widget.copyLink;
     if (builder == null) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     final c = context.read<PlayerController>();
     try {
       final link = await builder(c);

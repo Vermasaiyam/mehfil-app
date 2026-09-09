@@ -710,7 +710,7 @@ class _BottomBar extends StatelessWidget {
           onTap: controller.current == null
               ? null
               : controller.offlineRestricted
-                  ? () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  ? () => rootMessenger.showSnackBar(const SnackBar(
                       content: Text('Video needs a connection — audio keeps playing offline.')))
                   : () => pushOnce(context, TheaterScreen.route()),
           dimmed: controller.offlineRestricted,

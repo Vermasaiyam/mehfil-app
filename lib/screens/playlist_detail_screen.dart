@@ -13,6 +13,7 @@ import 'home_intro.dart'
     show PlaylistCover, PlaylistOfflineButton, PlaylistSongRow;
 import 'main_shell.dart' show MiniBar;
 import 'playlist_share_sheet.dart';
+import '../nav.dart';
 
 /// The Spotify-style playlist screen: a big cover, the name, owner and length,
 /// the Save-offline / Share / more controls, a Shuffle and a Play button, then
@@ -242,7 +243,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                         onPlay: () => guardedPlay(() => c.playFromSaved(live, i)),
                         onQueue: () {
                           c.addTrackToQueue(songs[i]);
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          rootMessenger.showSnackBar(
                               const SnackBar(content: Text('Added to the queue')));
                         },
                         // Only a list you built (Mixes included) can have songs

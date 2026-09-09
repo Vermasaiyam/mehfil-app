@@ -328,7 +328,7 @@ class _StatsCard extends StatelessWidget {
 /// Ask for a new password and link it to the signed-in (Google) account, so it
 /// can also sign in with email + password. Shows the outcome as a snackbar.
 Future<void> _setPassword(BuildContext context, AuthService auth) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final messenger = rootMessenger;
   final nav = Navigator.of(context);
   final result = await showDialog<AuthResult>(
     context: context,
@@ -464,7 +464,7 @@ class _CheckUpdatesRowState extends State<_CheckUpdatesRow> {
 
   Future<void> _check() async {
     setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     final nav = Navigator.of(context);
     await updateService.check();
     if (!mounted) return;

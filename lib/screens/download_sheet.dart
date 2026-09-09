@@ -22,7 +22,7 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
   if (tracks.isEmpty) return;
   if (tappedTwice('download')) return; // ignore a double-tap on the download button
   final c = context.read<PlayerController>();
-  final messenger = ScaffoldMessenger.of(context);
+  final messenger = rootMessenger;
   if (!c.online) {
     messenger.showSnackBar(const SnackBar(
         content: Text("You're offline — connect to download.")));

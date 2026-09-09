@@ -16,7 +16,63 @@ final Set<String> _liveRoutes = {};
 /// tracks pushes and pops from every source — buttons, deep links, system back.
 final NavigatorObserver navTracker = _NavTracker();
 
+/// The app's ONE snackbar host (see [SnackHost] below). Every toast goes
+/// through [rootMessenger], never `ScaffoldMessenger.of(context)`: that resolves
+/// to the per-route messenger, whose Scaffolds sit UNDER a modal sheet/dialog —
+/// so a "sent"/"copied"/validation toast fired from an open sheet was hidden
+/// behind it.
+final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+const rootMessenger = RootMessenger();
+
+/// Toasts/banners currently up. The host Scaffold's Material would swallow every
+/// tap meant for the app beneath it, so the host only takes pointer events while
+/// something is actually showing (see [SnackHost]).
+final _toastsUp = ValueNotifier<int>(0);
+
+/// The app-wide messenger: the root [ScaffoldMessengerState] behind
+/// [scaffoldMessengerKey], with the in-flight count kept for [SnackHost]. Safe
+/// to call before the app has mounted (then it does nothing).
+class RootMessenger {
+  const RootMessenger();
+  ScaffoldMessengerState? get _s => scaffoldMessengerKey.currentState;
+
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showSnackBar(SnackBar bar) {
+    final c = _s?.showSnackBar(bar);
+    _track(c?.closed);
+    return c;
+  }
+
+  ScaffoldFeatureController<MaterialBanner, MaterialBannerClosedReason>?
+      showMaterialBanner(MaterialBanner banner) {
+    final c = _s?.showMaterialBanner(banner);
+    _track(c?.closed);
+    return c;
+  }
+
+  void hideCurrentSnackBar() => _s?.hideCurrentSnackBar();
+  void removeCurrentSnackBar() => _s?.removeCurrentSnackBar();
+  void clearSnackBars() => _s?.clearSnackBars();
+  void hideCurrentMaterialBanner() => _s?.hideCurrentMaterialBanner();
+
+  void _track(Future<void>? closed) {
+    if (closed == null) return;
+    _toastsUp.value++;
+    closed.whenComplete(() => _toastsUp.value--);
+  }
+}
+
+/// True while anything sits above the home shell — a screen, a sheet, a dialog.
+/// The snackbar host lifts toasts clear of the shell's docked bar only when the
+/// shell itself is on top. Kept by [navTracker].
+final aboveHome = ValueNotifier<bool>(false);
+
+/// Height of the shell's docked bottom bar (mini player + tabs), measured by
+/// MainShell each build, so toasts float above it instead of covering the tabs.
+final shellBarHeight = ValueNotifier<double>(0);
+
 class _NavTracker extends NavigatorObserver {
+  int _depth = 0;
+
   void _add(Route<dynamic>? r) {
     final n = r?.settings.name;
     if (n != null) _liveRoutes.add(n);
@@ -27,12 +83,29 @@ class _NavTracker extends NavigatorObserver {
     if (n != null) _liveRoutes.remove(n);
   }
 
+  void _setDepth(int d) {
+    _depth = d;
+    // Observer callbacks can land mid-build; publish after the frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => aboveHome.value = _depth > 1);
+  }
+
   @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _add(route);
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _add(route);
+    _setDepth(_depth + 1);
+  }
+
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _remove(route);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _remove(route);
+    _setDepth(_depth - 1);
+  }
+
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _remove(route);
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _remove(route);
+    _setDepth(_depth - 1);
+  }
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     _remove(oldRoute);
@@ -87,4 +160,54 @@ bool _isDuplicate(String? name) {
   _lastPushName = name;
   _lastPushAt = now;
   return false;
+}
+
+/// Hosts every snackbar in a transparent Scaffold ABOVE the Navigator, so a toast
+/// floats over a modal bottom sheet / dialog instead of behind it (the feedback
+/// sheet's "write something first" / send error, the queue sheet's "added",
+/// "link copied", sign-in errors…). The route Scaffolds attach to the inner,
+/// unused ScaffoldMessenger, else each would draw the toast a second time. The
+/// host is lifted clear of the keyboard, and of the shell's docked bar while the
+/// shell is the top route. With nothing showing it ignores pointers, so the app
+/// beneath stays fully interactive; only a toast/banner itself is tappable.
+class SnackHost extends StatelessWidget {
+  const SnackHost({super.key, required this.viewInsetBottom, required this.child});
+  final double viewInsetBottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      ScaffoldMessenger(child: child),
+      Positioned.fill(
+        child: ValueListenableBuilder<bool>(
+          valueListenable: aboveHome,
+          builder: (_, above, __) => ValueListenableBuilder<double>(
+            valueListenable: shellBarHeight,
+            builder: (_, bar, __) {
+              final lift = above ? 0.0 : bar;
+              return Padding(
+                padding: EdgeInsets.only(bottom: viewInsetBottom + lift),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: lift > 0, // the bar already spans the nav inset
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _toastsUp,
+                    // Nothing showing → invisible to touch (Material would
+                    // otherwise eat every tap). A toast/banner up → tappable.
+                    builder: (_, up, host) => IgnorePointer(ignoring: up == 0, child: host),
+                    child: const Scaffold(
+                      backgroundColor: Colors.transparent,
+                      resizeToAvoidBottomInset: false,
+                      body: SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ]);
+  }
 }

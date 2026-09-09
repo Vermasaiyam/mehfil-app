@@ -220,7 +220,7 @@ class SettingsScreen extends StatelessWidget {
               title: 'Check for updates',
               subtitle: 'See if a newer version is out',
               onTap: () async {
-                final messenger = ScaffoldMessenger.of(context);
+                final messenger = rootMessenger;
                 messenger.showSnackBar(
                     const SnackBar(content: Text('Checking for updates…')));
                 final msg = await upd.checkNow();

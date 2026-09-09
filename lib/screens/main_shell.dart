@@ -323,9 +323,17 @@ class _MainShellState extends State<MainShell> {
     ]);
   }
 
+  final _barKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
+    // Tell the snackbar host how tall the docked bar is (mini player + tabs), so
+    // toasts float above it — see SnackHost in nav.dart.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final h = _barKey.currentContext?.size?.height ?? 0;
+      if (h != shellBarHeight.value) shellBarHeight.value = h;
+    });
     // The offline/poor-network strip takes the status-bar inset itself; when
     // it's showing, the tabs must NOT also add it, or the page (and its pinned
     // title) slid down by a whole extra inset — the "app bar slides down".
@@ -391,6 +399,7 @@ class _MainShellState extends State<MainShell> {
         ),
       ),
       bottomNavigationBar: Column(
+        key: _barKey,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (c.tracks.isNotEmpty)
@@ -789,7 +798,7 @@ class _SearchTabState extends State<_SearchTab> {
       final resolved = await c.expandSpotifyShortLink(short);
       if (!mounted) return;
       if (resolved == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        rootMessenger.showSnackBar(
             const SnackBar(content: Text('Could not open that Spotify link.')));
         return;
       }
@@ -806,7 +815,7 @@ class _SearchTabState extends State<_SearchTab> {
         setState(() => _query = '');
         pushOnce(context, ArtistScreen.route(name));
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
+        rootMessenger.showSnackBar(
             const SnackBar(content: Text('Could not open that artist.')));
       }
       return;
@@ -1276,7 +1285,7 @@ class _SyncButtonState extends State<_SyncButton> {
       return;
     }
     final c = context.read<PlayerController>();
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     if (!c.online) {
       messenger.showSnackBar(const SnackBar(
           content: Text("You're offline — connect to sync to your profile.")));

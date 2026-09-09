@@ -7,6 +7,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/taste_shelf.dart';
+import '../nav.dart';
 
 /// "Up next" — the whole queue, reorderable, with a box at the top to add a
 /// song or merge another playlist without interrupting what's playing. The
@@ -262,7 +263,7 @@ class _AddToQueueState extends State<_AddToQueue> {
     final text = _input.text.trim();
     if (text.isEmpty || _busy) return;
     setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     try {
       final added = await context.read<PlayerController>().addToQueue(text);
       _input.clear();

@@ -49,7 +49,6 @@ import 'theme.dart';
 
 /// Lets background flows (a sign-in merge prompt) reach a BuildContext.
 final navigatorKey = GlobalKey<NavigatorState>();
-final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// Re-run the guided tour. Set by the home screen (which owns the spotlight
 /// targets); called from the account sheet's "Take the tour" entry.
@@ -78,7 +77,7 @@ void _offlineMissNote() {
   final now = DateTime.now();
   if (now.difference(_lastOfflineNote).inSeconds < 4) return;
   _lastOfflineNote = now;
-  scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+  rootMessenger.showSnackBar(const SnackBar(
       content: Text("That one isn't saved for offline yet — skipping to one that is.")));
 }
 
@@ -88,7 +87,7 @@ void _rateLimitedNote() {
   final now = DateTime.now();
   if (now.difference(_lastRateLimitNote).inSeconds < 8) return;
   _lastRateLimitNote = now;
-  scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+  rootMessenger.showSnackBar(const SnackBar(
       content: Text('YouTube is busy on this network right now. Wait a minute and tap play again.'),
       duration: Duration(seconds: 5)));
 }
@@ -121,7 +120,7 @@ bool _audioNeedsVideo(Track track) {
   final now = DateTime.now();
   if (now.difference(_lastNeedsVideoNote).inSeconds >= 4) {
     _lastNeedsVideoNote = now;
-    scaffoldMessengerKey.currentState?.showSnackBar(const SnackBar(
+    rootMessenger.showSnackBar(const SnackBar(
         content: Text("Audio isn't available for this song — playing the video so you can still enjoy it.")));
   }
   // The audio player may already be up (opened on the tap, before this song was
@@ -137,8 +136,7 @@ bool _audioNeedsVideo(Track track) {
 /// OPTIONAL update is found (the forced case gets a blocking screen instead).
 /// Public so a manual "Check for updates" can surface it too.
 void showUpdateBanner(UpdateService s) {
-  final m = scaffoldMessengerKey.currentState;
-  if (m == null) return;
+  const m = rootMessenger;
   final v = s.info?.versionName ?? '';
   m.showMaterialBanner(MaterialBanner(
     backgroundColor: AppInk.c600,
@@ -422,10 +420,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     _controller.addListener(_jam.publish);
     // Declined by the host, or removed later. Said out loud, because a guest
     // whose music never started has no way to tell that from a bad connection.
-    _jam.onDeclined = () => scaffoldMessengerKey.currentState?.showSnackBar(
+    _jam.onDeclined = () => rootMessenger.showSnackBar(
         const SnackBar(content: Text('The host did not let you into that jam.')));
-    _jam.onSay = (message) => scaffoldMessengerKey.currentState
-        ?.showSnackBar(SnackBar(content: Text(message)));
+    _jam.onSay = (message) => rootMessenger.showSnackBar(SnackBar(content: Text(message)));
     // Someone new is asking to join THIS host's jam → a notification with a
     // "Let them in" button, so the host can approve without the sheet open.
     _jam.onJoinRequest = (code, uid, name) =>
@@ -470,7 +467,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     authService.onSignedIn = () async {
       final outcome = await syncService.syncOnSignIn();
       if (outcome.accountCount > 0 && outcome.choice != MergeChoice.keepDevice) {
-        scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+        rootMessenger.showSnackBar(SnackBar(
             content: Text(
                 '${outcome.accountCount} playlist${outcome.accountCount == 1 ? '' : 's'} restored from your account.')));
       }
@@ -676,7 +673,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       final n = code != null && code.isNotEmpty
           ? await _controller.importShareCode(code)
           : await _controller.importPlaylistBundle(bundle!);
-      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+      rootMessenger.showSnackBar(SnackBar(
           content: Text(n > 0
               ? '$n playlist${n == 1 ? '' : 's'} added to your library'
               : 'Those playlists are already in your library')));
@@ -716,7 +713,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     if (short != null) {
       final resolved = await _controller.expandSpotifyShortLink(short);
       if (resolved == null) {
-        scaffoldMessengerKey.currentState?.showSnackBar(
+        rootMessenger.showSnackBar(
             const SnackBar(content: Text('Could not open that Spotify link.')));
         return;
       }
@@ -731,7 +728,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       if (name != null && nav != null) {
         pushOnceNav(nav, ArtistScreen.route(name));
       } else {
-        scaffoldMessengerKey.currentState?.showSnackBar(
+        rootMessenger.showSnackBar(
             const SnackBar(content: Text('Could not open that artist.')));
       }
       return;
@@ -837,7 +834,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
                   ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild),
               child: MediaQuery(
                 data: mq.copyWith(textScaler: TextScaler.linear(finalScale)),
-                child: content,
+                child: SnackHost(viewInsetBottom: mq.viewInsets.bottom, child: content),
               ),
             ),
           );

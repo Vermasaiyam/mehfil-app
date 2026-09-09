@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/feedback_service.dart';
 import '../theme.dart';
+import '../nav.dart';
 
 /// A word about Mehfil. A message, an optional rating, nothing on the side —
 /// the website's feedback form. Goes to the `feedback` collection; a signed-in
@@ -30,7 +31,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
   Future<void> _send() async {
     final message = _message.text.trim();
     if (message.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      rootMessenger.showSnackBar(
           const SnackBar(content: Text('Write a little something first.')));
       return;
     }
@@ -42,7 +43,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = rootMessenger;
     if (error == null) {
       Navigator.of(context).pop();
       messenger.showSnackBar(

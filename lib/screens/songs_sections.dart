@@ -16,6 +16,7 @@ import 'download_sheet.dart';
 import 'home_intro.dart' show PlaylistCover;
 import 'main_shell.dart' show MiniBar;
 import 'playlist_detail_screen.dart';
+import '../nav.dart';
 
 /// The Liked-songs list as its own screen — opened from the Liked shortcut in
 /// the home grid. Just the [LikedSongsBody] under a back button.
@@ -177,7 +178,7 @@ class _LikedHeader extends StatelessWidget {
                 tooltip: 'Share liked songs',
                 icon: const Icon(Icons.ios_share_rounded, color: Cream.c200),
                 onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
+                  final messenger = rootMessenger;
                   final liked = await context.read<PlayerController>().songs.liked();
                   if (liked.isEmpty) {
                     messenger.showSnackBar(const SnackBar(

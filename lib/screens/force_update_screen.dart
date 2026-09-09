@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/update_service.dart';
 import '../theme.dart';
+import '../nav.dart';
 
 /// The blocking update gate. Shown OVER the whole app when the installed build
 /// is too far behind (see [UpdateService.forced]) — there is no way past it but
@@ -188,7 +189,7 @@ class UpdatingScreen extends StatelessWidget {
                       onPressed: () async {
                         final ok = await service.openWebsiteDownload();
                         if (!ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          rootMessenger.showSnackBar(const SnackBar(
                               content: Text('Could not open the website. Try again.')));
                         }
                       },

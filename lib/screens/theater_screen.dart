@@ -474,7 +474,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   Future<void> _failIntoAudio() async {
     if (!mounted || _exiting || _handledFail) return;
     _handledFail = true;
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    const messenger = rootMessenger;
     // We only reached Theater for THIS song because its audio couldn't play; now
     // the video failed too. Leave WITHOUT dropping: exitVideoMode keeps a
     // video-only song as the current, PAUSED song (a normal song resumes its
@@ -495,7 +495,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       mlog('SWITCH',
           'VIDEO+AUDIO both dead for "${_c.current?.title}" (not busy) → auto-skipping to next');
       await _exit(drop: true); // → skipCurrentUnplayable → advance to the next playable
-      messenger?.showSnackBar(const SnackBar(
+      messenger.showSnackBar(const SnackBar(
           content: Text("Couldn't play this one — skipping to the next.")));
       return;
     }
@@ -503,7 +503,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
         'VIDEO FAILED for "${_c.current?.title}" (audioBad=$audioBad busy=$busy) '
         '→ staying on this song, NOT skipping');
     await _exit(drop: false); // pops + exitVideoMode (keeps a video-only song, paused)
-    messenger?.showSnackBar(SnackBar(
+    messenger.showSnackBar(SnackBar(
         content: Text(audioBad
             ? "Couldn't load the video right now — tap play to try again."
             : 'No video for this one — playing as audio.')));

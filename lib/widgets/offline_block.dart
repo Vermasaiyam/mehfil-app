@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../nav.dart';
 
 /// Greys out [child] and swallows taps with a short note — Spotify-style locking
 /// of content that isn't available offline. Used across the library, home and
@@ -26,7 +27,7 @@ class OfflineBlock extends StatelessWidget {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+            onTap: () => rootMessenger.showSnackBar(
               SnackBar(
                 content: Text(message),
                 duration: const Duration(seconds: 2),
