@@ -64,6 +64,7 @@ class PlayerController extends ChangeNotifier {
       // it isn't re-inserted after the next context change. See _manualQueue.
       final cur = current;
       if (cur != null) _manualQueue.removeWhere((t) => sameSong(t, cur));
+      _persistOnSongChange();
       notifyListeners();
     });
     // When a list plays to its end (repeat off), roll on through the saved
@@ -1772,6 +1773,23 @@ class PlayerController extends ChangeNotifier {
     );
     _restoring = false;
     notifyListeners();
+  }
+
+  String _lastPersistedSong = '';
+
+  /// Save the session the MOMENT the current song changes, not on the 3s
+  /// debounce below. If the process dies right after a tap (a crash, the OS),
+  /// the debounce never fired and the reopen restored the PREVIOUS queue — the
+  /// song just picked was nowhere ("that song is not active"). De-duped by
+  /// song+queue, so the buffering re-emits of the same item cost nothing.
+  void _persistOnSongChange() {
+    if (_restoring || tracks.isEmpty) return;
+    final cur = current;
+    final sig = '${cur?.videoId}|${cur?.title}|$currentIndex|${tracks.length}|$_sourceInput';
+    if (sig == _lastPersistedSong) return;
+    _lastPersistedSong = sig;
+    _saveTimer?.cancel();
+    unawaited(_persistSession());
   }
 
   /// Throttled: playback fires this often, and localStorage is not free.
