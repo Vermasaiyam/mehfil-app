@@ -22,6 +22,8 @@ import 'screens/theater_screen.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/debug_log.dart';
+import 'services/device_id.dart';
 import 'services/network_quality.dart';
 import 'services/deep_link_service.dart';
 import 'services/voice_intent_service.dart';
@@ -262,6 +264,17 @@ Future<void> bootstrap() async {
       // Release builds report; debug runs stay out of the crash dashboard.
       unawaited(FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(!kDebugMode));
     }
+    if (_crashReporting) {
+      final crash = FirebaseCrashlytics.instance;
+      // Every mlog line rides along as a breadcrumb, so a report shows what
+      // playback was doing when it died, not just where.
+      crashBreadcrumb = crash.log;
+      // This install's random id (not a person, not an account): shown on the
+      // About screen, so a tester's "it crashed" can be matched to its report.
+      unawaited(DeviceId.get().then(crash.setUserIdentifier));
+      connectivity.addListener(
+          () => unawaited(crash.setCustomKey('online', connectivity.online)));
+    }
     await settings.load();
     await statsService.load();
     // Integrity check runs in the background; the UI reads the result later and
@@ -297,6 +310,14 @@ Future<void> bootstrap() async {
 
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;
+    if (_crashReporting) {
+      // The song on deck at crash time, as filterable keys on the report.
+      audioHandler.mediaItem.listen((item) {
+        final crash = FirebaseCrashlytics.instance;
+        unawaited(crash.setCustomKey('song', item?.title ?? ''));
+        unawaited(crash.setCustomKey('song_id', item?.id ?? ''));
+      });
+    }
     // Warm the offline cache index up front so offline-mode greying is right from
     // the first frame (the sync cached-checks read an in-memory set).
     await audioHandler.audioCache.ensureLoaded();

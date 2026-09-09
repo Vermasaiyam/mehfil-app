@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/device_id.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/why_mehfil.dart';
@@ -231,17 +232,22 @@ class AboutScreen extends StatelessWidget {
       style: TextStyle(color: Gold.c400.withValues(alpha: 0.7), fontSize: 10.5, letterSpacing: 3));
 }
 
-/// The build's version + number, read from the package at runtime.
+/// The build's version + number, read from the package at runtime, and the
+/// short install id a crash report is filed under — so "it crashed on my
+/// phone" can be matched to its Crashlytics report (Users → that id).
 class _VersionLine extends StatelessWidget {
   const _VersionLine();
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<PackageInfo>(
-      future: PackageInfo.fromPlatform(),
+    return FutureBuilder<List<String>>(
+      future: Future.wait([
+        PackageInfo.fromPlatform().then((p) => p.version),
+        DeviceId.get(),
+      ]),
       builder: (context, snap) {
         final v = snap.data;
-        final text = v == null ? 'Mehfil' : 'Mehfil v${v.version}';
+        final text = v == null ? 'Mehfil' : 'Mehfil v${v[0]} · device ${v[1].substring(0, 8)}';
         return Text(text,
             style: TextStyle(color: Cream.c600.withValues(alpha: 0.7), fontSize: 11));
       },

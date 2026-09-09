@@ -12,4 +12,11 @@ void mlog(String tag, String msg) {
   final line = 'MEHFIL/$tag: $msg';
   developer.log(line, name: 'MEHFIL'); // shows in `flutter logs` / logcat
   if (kReleaseMode) debugPrint(line); // developer.log is quiet in release
+  crashBreadcrumb?.call(line);
 }
+
+/// Where each line ALSO goes in a release build: Crashlytics' per-session log
+/// (set in main.dart), so a crash report carries the playback trace that led
+/// to it — resolve → url → setUrl → play — instead of just a stack. Null in
+/// debug / without Firebase.
+void Function(String line)? crashBreadcrumb;
