@@ -122,6 +122,10 @@ class Resolver {
   /// the handler to skip prewarm (which would only keep the limit alive).
   bool get coolingDown => _coolingDown;
 
+  /// When the back-off ends, while one is in force — the natural "try this
+  /// song again after" for a track skipped because YouTube was refusing us.
+  DateTime? get cooldownUntil => _coolingDown ? _cooldownUntil : null;
+
   void _enterCooldown() {
     rateLimited = true;
     _cooldownUntil = DateTime.now().add(const Duration(seconds: 60));

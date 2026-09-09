@@ -1850,15 +1850,13 @@ class PlayerController extends ChangeNotifier {
     // Repeat-All that a plain forward scan misses (the "on the last song, the
     // next one wasn't prefetched, so switching lagged and the bar didn't reset
     // instantly" report). Warming it resolves its audio AND determines its type
-    // (audio vs video-only) ahead of the tap, so the switch is instant.
-    final nextI = handler.nextPlayableIndex;
-    if (nextI != null &&
-        nextI >= 0 &&
-        nextI < tracks.length &&
-        !identical(t, _lastPrewarmTrack) &&
-        online) {
+    // (audio vs video-only) ahead of the tap, so the switch is instant — and if
+    // it can't play right now (YouTube refusing, nothing on JioSaavn) the chain
+    // marks it and warms the one after, so the advance never lands on a dead
+    // song. See MehfilAudioHandler.prewarmNext.
+    if (handler.nextPlayableIndex != null && !identical(t, _lastPrewarmTrack) && online) {
       _lastPrewarmTrack = t;
-      unawaited(handler.prewarm(tracks[nextI]));
+      unawaited(handler.prewarmNext());
     }
 
     // History + Mixes are keyed by videoId (the sync/dedup key). A recommendation

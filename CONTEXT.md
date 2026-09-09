@@ -98,13 +98,22 @@ in it**: entering pauses the audio engine and sets `videoMode`; leaving hands
 playback straight back to audio at the video's position — background audio is
 never compromised. Same posture as the website's video mode.
 
-If a song can't play as **audio and** its video also fails, and the failure is
-**genuine** (not the transient rate-limit / "server busy" wall — `resolverBusy`),
-Theater auto-skips to the next playable track instead of parking silent. A busy
-failure still stays put and retries; a normal song whose video fails falls back
-to audio. Video load is time-boxed (`initialize()` 12s) and a mid-play video
-error (`v.value.hasError`) also falls into this path, so a dead/stuck video can
-never hang on a black screen.
+If a song can't play as **audio and** its video also fails, playback moves on
+to the next song that CAN play, within a beat, foreground or background alike.
+Two flavours: a **genuine** failure marks the song `missing` (dropped); YouTube
+**refusing us** (rate limit / outage — `resolverBusy`) marks it `skipUntil` the
+back-off ends (`Track.skipUntil`, runtime only) — stepped past, never dropped,
+its chance comes back. The handler never opens a video it already knows can't
+play (rate-limited, or no muxed stream in the memoised manifest) — it skips at
+once rather than watching a 12s video load fail. A normal song whose video fails
+falls back to audio.
+
+**The queue looks ahead.** While a song plays, `prewarmNext` resolves the song
+the queue will advance to; if that one is unplayable right now it's marked and
+the one after is warmed (up to three hops), so the natural end of a song lands
+on a song that plays — no gap, no dead song tried first. Rate-limit skips are
+bounded to one sweep of the queue (`keepLooking`), then pause with the
+"YouTube is busy" note; a jam follower never skips the room's song.
 
 ## Offline model
 

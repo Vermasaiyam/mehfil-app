@@ -56,6 +56,14 @@ class Track {
   /// Theater resumes audio (false) or moves on (true, since audio can't play).
   bool audioUnplayable = false;
 
+  /// Known to be unplayable RIGHT NOW — audio and video both need YouTube and
+  /// YouTube is refusing us (rate limit / outage) — but not gone: the queue
+  /// steps past it until this time, then gives it another chance. Set by the
+  /// prewarm chain (so auto-advance never lands on it) and by a failed play (so
+  /// a tapped dead song moves on within a couple of seconds). Runtime only.
+  DateTime? skipUntil;
+  bool get unplayableNow => skipUntil != null && DateTime.now().isBefore(skipUntil!);
+
   /// How long this song runs, where the source said so — YouTube's own listing
   /// or the import's metadata. The only signal that can tell the song from a
   /// COVER of it, since a cover shares the title; used to check that the audio

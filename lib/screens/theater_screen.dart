@@ -484,29 +484,23 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // past active song was playing / timeline didn't reset" report). Staying put
     // keeps the song the listener picked on screen, at 0:00, ready to retry.
     final audioBad = _c.current?.audioUnplayable ?? false;
-    // Unplayable as audio AND now as video. If the video failure is GENUINE (not
-    // the transient "YouTube busy" wall), the song is simply dead — auto-skip to
-    // the next playable track within a beat instead of parking silent. The skip
-    // is gated on !resolverBusy because dropping during a rate-limit is exactly
-    // what used to blow through the queue and jump playback to a prior song (why
-    // dropping was removed); a busy failure still parks-and-retries as before.
-    final busy = _c.resolverBusy;
-    if (audioBad && !busy) {
+    // Unplayable as audio AND now as video → move on to the next song that
+    // plays, within a beat, instead of parking silent. Under YouTube's
+    // rate-limit wall the handler steps PAST the song (marked until the limit
+    // clears, never dropped — see skipCurrentUnplayable), so the queue can't be
+    // blown through and the song comes back; a genuine failure drops it.
+    if (audioBad) {
       mlog('SWITCH',
-          'VIDEO+AUDIO both dead for "${_c.current?.title}" (not busy) → auto-skipping to next');
-      await _exit(drop: true); // → skipCurrentUnplayable → advance to the next playable
+          'VIDEO+AUDIO both dead for "${_c.current?.title}" (busy=${_c.resolverBusy}) → next playable');
+      await _exit(drop: true); // → skipCurrentUnplayable → the next playable song
       messenger.showSnackBar(const SnackBar(
           content: Text("Couldn't play this one — skipping to the next.")));
       return;
     }
-    mlog('SWITCH',
-        'VIDEO FAILED for "${_c.current?.title}" (audioBad=$audioBad busy=$busy) '
-        '→ staying on this song, NOT skipping');
-    await _exit(drop: false); // pops + exitVideoMode (keeps a video-only song, paused)
-    messenger.showSnackBar(SnackBar(
-        content: Text(audioBad
-            ? "Couldn't load the video right now — tap play to try again."
-            : 'No video for this one — playing as audio.')));
+    mlog('SWITCH', 'VIDEO FAILED for "${_c.current?.title}" → back to its audio');
+    await _exit(drop: false); // pops + exitVideoMode → audio resumes
+    messenger.showSnackBar(
+        const SnackBar(content: Text('No video for this one — playing as audio.')));
   }
 
   /// Seek the video by a signed [delta], clamped to its length. Drives the

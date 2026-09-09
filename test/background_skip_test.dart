@@ -1,26 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mehfil_app/models/track.dart';
 import 'package:mehfil_app/services/audio_handler.dart';
 
-/// Mirrors the website's lib/backgroundSkip.test.mts. The two platforms fail
-/// differently — the site can end up on the YouTube embed, which does not play
-/// in the background at all, while every path here reaches just_audio and does
-/// — so what they share is the rule, not the trigger: off screen, keep looking
-/// for a track that plays rather than going silent on one that will not.
+/// A song YouTube is refusing (rate limit / outage) is stepped PAST — marked
+/// unplayable until the back-off ends, never dropped — and the queue keeps
+/// looking for one that plays, foreground or background alike, for one sweep.
+/// The website's lib/backgroundSkip.test.mts shares the rule, not the trigger.
 void main() {
-  bool look({bool inForeground = false, int queueLength = 10, int skipsSoFar = 0}) =>
-      MehfilAudioHandler.keepLooking(
-        inForeground: inForeground,
-        queueLength: queueLength,
-        skipsSoFar: skipsSoFar,
-      );
+  bool look({int queueLength = 10, int skipsSoFar = 0}) =>
+      MehfilAudioHandler.keepLooking(queueLength: queueLength, skipsSoFar: skipsSoFar);
 
-  test('in front of the listener, pausing is still right', () {
-    // They can see why the music stopped and press play. Unchanged behaviour.
-    expect(look(inForeground: true), isFalse);
-    expect(look(inForeground: true, skipsSoFar: 5), isFalse);
-  });
-
-  test('off screen, keep looking for a track that plays', () {
+  test('keeps looking for a track that plays', () {
     // A YouTube rate limit says nothing about the rest of the queue — JioSaavn
     // is a different service and never touched by it.
     expect(look(), isTrue);
@@ -34,5 +24,14 @@ void main() {
 
   test('a queue of one has nowhere to go', () {
     expect(look(queueLength: 1), isFalse);
+  });
+
+  test('a stepped-past song is unplayable only until its mark expires', () {
+    final t = Track(videoId: 'x', title: 'x');
+    expect(t.unplayableNow, isFalse);
+    t.skipUntil = DateTime.now().add(const Duration(minutes: 1));
+    expect(t.unplayableNow, isTrue);
+    t.skipUntil = DateTime.now().subtract(const Duration(seconds: 1));
+    expect(t.unplayableNow, isFalse); // its chance comes back
   });
 }

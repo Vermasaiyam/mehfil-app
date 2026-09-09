@@ -601,9 +601,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Going to background is the one moment a phone tab is guaranteed to run
     // code, and the website's one-write-per-session point — push then.
-    // Off screen, a pause the handler decides on is silence nobody can undo
-    // without unlocking the phone — so it keeps looking for a track that plays
-    // instead. See MehfilAudioHandler.keepLooking.
+    // The handler also reads this to decide whether a video-only song can show
+    // its video (foreground) or must play its muxed sound / be stepped past.
     audioHandler.inForeground = state == AppLifecycleState.resumed;
     // Stop rotating the backdrop painting while nobody is looking — see
     // SceneRotation.setForeground.

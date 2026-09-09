@@ -255,18 +255,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   ///
   /// A YouTube rate limit says nothing about the REST of the queue: JioSaavn is
   /// a different service and never touched by it, so the next track may well
-  /// play. In front of the listener, pausing is still right — they can see why
-  /// and press play. Behind a locked phone nobody can, so silence is the one
-  /// outcome with no way out of it.
+  /// play. So keep looking — in front of the listener as much as behind a
+  /// locked phone: they asked for music, not for a paused screen about YouTube.
   ///
   /// Bounded to a single sweep of the queue so a wholly rate-limited list comes
-  /// to rest instead of spinning through itself.
-  static bool keepLooking({
-    required bool inForeground,
-    required int queueLength,
-    required int skipsSoFar,
-  }) =>
-      !inForeground && skipsSoFar < queueLength - 1;
+  /// to rest instead of spinning through itself (the transient marks expire, so
+  /// without this bound a long queue could circle forever).
+  static bool keepLooking({required int queueLength, required int skipsSoFar}) =>
+      skipsSoFar < queueLength - 1;
 
   /// True while playAt is still trying candidate streams for the current track,
   /// so the playbackEventStream's async source-errors don't skip the song out
@@ -326,7 +322,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (_player.position > const Duration(seconds: 1)) return;
       mlog('play',
           'STALL: "${t.title}" loaded but stuck at 0:00 for ${_stallDeadline.inSeconds}s → video/skip');
-      _failIntoVideoOrSkip(t, token);
+      unawaited(_failIntoVideoOrSkip(t, token));
     });
   }
 
@@ -887,16 +883,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (videoId != null) _setMediaItem(track, buffering: true);
       }
       if (videoId == null) {
-        if (_resolver.rateLimited) {
-          if (_rateLimitedKeepGoing()) return;
-          mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
-          mlog('SWITCH',
-              'YOUTUBE-BUSY (no videoId, rate-limited) "${track.title}" → PAUSE on this song, '
-              'timeline stays 0. current=${current?.title} pos=${_player.position.inMilliseconds}ms');
-          await _player.pause();
-          onRateLimited?.call();
-          return;
-        }
+        // YouTube refusing us: nothing here can play right now — move on to a
+        // song that can (JioSaavn's are untouched by the limit).
+        if (_resolver.rateLimited) return _skipTransient(track, token);
         mlog('play', 'no source (JioSaavn miss + no videoId) for "${track.title}" → skip');
         mlog('SWITCH', 'NO-SOURCE "${track.title}" → skip');
         return _skipUnplayable(track);
@@ -916,20 +905,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (audioStreams.isEmpty && !_resolver.rateLimited) {
         mlog('play', 'no audio streams for "${track.title}" → straight to video');
         mlog('SWITCH', 'NO-AUDIO "${track.title}" → video fallback');
-        _failIntoVideoOrSkip(track, token);
+        await _failIntoVideoOrSkip(track, token);
         return;
       }
-      if (audioStreams.isEmpty && _resolver.rateLimited) {
-        // Cooling down / rate-limited AND no cached streams: don't grind, and
-        // don't skip to another song — pause on THIS one so its (reset) timeline
-        // stays put and a retry re-resolves once the limit clears.
-        mlog('SWITCH',
-            'YOUTUBE-BUSY (rate-limited, no streams) "${track.title}" → PAUSE on this song, '
-            'timeline stays 0. pos=${_player.position.inMilliseconds}ms');
-        await _player.pause();
-        onRateLimited?.call();
-        return;
-      }
+      // Cooling down / rate-limited AND no cached streams: the video needs
+      // YouTube just as much, so don't grind and don't park — step past this
+      // song until the limit clears and play the next one that can.
+      if (audioStreams.isEmpty) return _skipTransient(track, token);
 
       // 3. Stream the googlevideo URL DIRECTLY through the player — instant, no
       //    disk — UNLESS we've already learned it doesn't work on this device.
@@ -976,16 +958,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (await _playViaProgressive(videoId, track, token)) return;
       if (token != _loadToken) return;
 
-      // Rate-limited by YouTube: skipping to the next track just fires another
-      // request that keeps the limit alive, storming the whole queue in seconds.
-      // Stop and pause instead — the user can retry once the limit clears.
-      if (_resolver.rateLimited) {
-        if (_rateLimitedKeepGoing()) return;
-        mlog('play', 'rate-limited — pausing (not skipping) to let the limit clear');
-        await _player.pause();
-        onRateLimited?.call();
-        return;
-      }
+      // Rate-limited by YouTube mid-ladder: step past this song (marked, not
+      // dropped) to the next that can play — JioSaavn songs are unaffected, and
+      // the sweep is bounded so a wholly-YouTube queue comes to rest.
+      if (_resolver.rateLimited) return _skipTransient(track, token);
 
       // A song we can show as VIDEO (canShowVideo, computed above) should switch
       // to it NOW, not after a slow full-file download: that download is served
@@ -1000,7 +976,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (token != _loadToken) return;
       }
       // Every fast audio path failed — hand off to video (or skip if none).
-      _failIntoVideoOrSkip(track, token);
+      await _failIntoVideoOrSkip(track, token);
     } finally {
       if (token == _loadToken) _loading = false;
     }
@@ -1037,6 +1013,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// but a slower-but-right start.
   bool _requireArtist(Track t) => t.videoId != null && _artistForMatch(t) != null;
 
+  /// Pre-warm the song the queue will advance to — and if THAT one turns out
+  /// to be unplayable right now, the one after it, a few hops — so the natural
+  /// end of this song lands on a song that plays: no gap, no dead song tried
+  /// first, in the background as much as the foreground. Each hop is one
+  /// resolve; a marked song is stepped over by [nextPlayableIndex] itself.
+  Future<void> prewarmNext() async {
+    for (var hop = 0; hop < 3; hop++) {
+      final i = nextPlayableIndex;
+      if (i == null || i == _index) return;
+      final t = _queue[i];
+      await prewarm(t);
+      if (_playableNow(t)) return;
+    }
+  }
+
   Future<void> prewarm(Track track) async {
     try {
       final videoId = track.videoId;
@@ -1061,12 +1052,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       );
       if (js != null) return;
       // Backing off after a rate limit — do NOT warm YouTube; a prewarm request
-      // during the limit only restarts its clock and keeps every song stuck on
-      // "server busy". The play path handles the miss when the song is tapped.
-      if (_resolver.coolingDown) return;
+      // during the limit only restarts its clock. A JioSaavn miss under the
+      // back-off means this song can't play right now (audio AND video both
+      // need YouTube), so mark it: the queue advances past it to one that can,
+      // and it gets its chance back when the limit clears.
+      if (_resolver.coolingDown) return _markTransient(track);
       // JioSaavn miss → YouTube WILL be used, so warming it is not wasted.
       final vid = videoId ?? await _resolver.ensureVideoId(track);
-      if (vid == null) return;
+      if (vid == null) return _markTransient(track); // nothing found (or the search was refused)
       // Warm the next song's audio candidates — MEMOISED, so the actual play (or
       // the play-path's own video-only check) reuses this resolve instead of a
       // second round-trip, making the switch fast whether it ends up audio or
@@ -1076,7 +1069,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // moment is worse than a slightly slower first play. The play path decides
       // (and marks) video-only at the tap, where it's certain.
       final cands = await _resolver.audioCandidates(vid);
-      if (cands.isEmpty) return;
+      if (cands.isEmpty) {
+        // No audio: refused (rate-limited), or genuinely video-only. Video-only
+        // still plays (Theater / muxed in the background); refused — or nothing
+        // muxed either — can't, so mark it and let the queue step past.
+        if (_resolver.rateLimited || (await _resolver.muxedVariants(vid)).isEmpty) {
+          _markTransient(track);
+        }
+        return;
+      }
       // The big switch gap is here: a song JioSaavn doesn't have pays the whole
       // YouTube stream/download ladder AT the skip. Warming the candidates above
       // still leaves the bytes to fetch. So fetch them NOW, during the current
@@ -1342,28 +1343,42 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return false;
   }
 
-  /// Rate-limited: move to the next track instead of pausing, when pausing
-  /// would just be silence nobody is there to undo. Returns true when it took
-  /// over — the caller must then stop.
-  ///
-  /// The track is deliberately NOT marked `missing`: the limit clears, and a
-  /// song dropped from the queue for a passing 429 never comes back.
-  bool _rateLimitedKeepGoing() {
+  /// How long a song stays stepped-past when YouTube refused it outside a
+  /// known back-off window (no cooldown end to borrow).
+  static const _transientSkip = Duration(minutes: 2);
+
+  /// Mark [track] unplayable right now — until YouTube's back-off ends — never
+  /// `missing`: the limit clears, and a song dropped for a passing 429 would
+  /// never come back.
+  void _markTransient(Track track) {
+    track.skipUntil = _resolver.cooldownUntil ?? DateTime.now().add(_transientSkip);
+    mlog('play', 'unplayable right now "${track.title}" — stepped past until ${track.skipUntil}');
+  }
+
+  /// This song can't play RIGHT NOW — audio and video both need YouTube and
+  /// YouTube is refusing us — so mark it (see [_markTransient]) and move straight
+  /// on to the next song that CAN play, in the foreground as much as the
+  /// background: a tapped dead song moves on within a couple of seconds instead
+  /// of parking on a paused screen. Bounded to one sweep of the queue; when
+  /// nothing is left to try, pause and say why (onRateLimited).
+  void _skipTransient(Track track, int token) {
+    _markTransient(track);
+    if (token == _loadToken) _loading = false;
     // The room's song is not this device's to change — see [inJam]. It waits,
     // and the timeline puts it back in step when the limit clears.
-    if (inJam) return false;
-    if (!keepLooking(
-      inForeground: inForeground,
-      queueLength: _queue.length,
-      skipsSoFar: _rateLimitSkips,
-    )) {
-      return false;
+    final next = inJam ? null : _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
+    if (next != null &&
+        next != _index &&
+        keepLooking(queueLength: _queue.length, skipsSoFar: _rateLimitSkips)) {
+      _rateLimitSkips++;
+      mlog('SWITCH',
+          'TRANSIENT-SKIP "${track.title}" → idx=$next ($_rateLimitSkips/${_queue.length - 1})');
+      unawaited(playAt(next));
+      return;
     }
-    _rateLimitSkips++;
-    mlog('play',
-        'rate-limited in the background — trying the next track ($_rateLimitSkips/${_queue.length - 1})');
-    skipToNext();
-    return true;
+    mlog('play', 'nothing else can play right now — pausing on "${track.title}"');
+    unawaited(_player.pause());
+    onRateLimited?.call();
   }
 
   /// Called when the whole current queue is unplayable AND the phone is offline:
@@ -1393,7 +1408,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// failed) — mark it and move on, exactly as an audio-only failure would.
   void skipCurrentUnplayable() {
     final t = current;
-    if (t != null) _skipUnplayable(t);
+    if (t == null) return;
+    // YouTube refusing us is a passing state, not a dead song — step past it
+    // for now rather than dropping it from the queue.
+    if (rateLimited) return _skipTransient(t, _loadToken);
+    _skipUnplayable(t);
   }
 
   /// Audio can't play this track. If we hold a videoId the muxed VIDEO still can,
@@ -1401,8 +1420,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// in the FOREGROUND open it in Theater right away; in the BACKGROUND (no video
   /// there) step PAST it — kept in the queue — onto the next audio-playable track.
   /// With no videoId there's nothing to play, so drop it.
-  void _failIntoVideoOrSkip(Track track, int token) {
-    if (track.videoId != null) {
+  Future<void> _failIntoVideoOrSkip(Track track, int token) async {
+    final vid = track.videoId;
+    if (vid != null) {
+      // YouTube is refusing us: the video needs it exactly as the audio did, so
+      // opening Theater would only fail slower (12s). Step past for now.
+      if (_resolver.rateLimited) return _skipTransient(track, token);
+      // No muxed stream either (memoised manifest — no extra request): nothing
+      // can play this song, so skip NOW instead of watching a video fail.
+      final muxed = await _resolver.muxedVariants(vid);
+      if (token != _loadToken) return;
+      if (_resolver.rateLimited) return _skipTransient(track, token);
+      if (muxed.isEmpty) {
+        mlog('play', 'no audio and no video streams for "${track.title}" → skip');
+        return _skipUnplayable(track);
+      }
       track.audioUnplayable = true; // learned: this song needs video
       // Cleared here (not just in the caller's finally) because the UI is about
       // to load the video and this playAt is done — leaving it set would block
@@ -1858,7 +1890,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// than stalling on it. In the foreground a video-only song IS playable — it
   /// opens in Theater — so it's never skipped there.
   bool _playableNow(Track t) =>
-      !t.missing && !(t.audioUnplayable && !inForeground);
+      !t.missing && !t.unplayableNow && !(t.audioUnplayable && !inForeground);
 
   int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;
@@ -1938,9 +1970,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final playing = vid
         ? (isVideoPlaying?.call() ?? false)
         : (_player.playing || (_loading && _intendPlaying));
-    // Sound is coming out, so the rate limit is behind us — a later one starts
-    // its own sweep rather than inheriting this one's count.
-    if (playing) _rateLimitSkips = 0;
+    // Sound is ACTUALLY coming out (not the optimistic flag above, which is on
+    // while every hop of a skip-sweep loads), so the rate limit is behind us —
+    // a later one starts its own sweep rather than inheriting this one's count.
+    if (vid ? playing : (_player.playing && !_loading)) _rateLimitSkips = 0;
 
     // Make sure the lock screen always has a track length. The durationStream
     // updates it when the source reports one, but a CDN file that never emits a
