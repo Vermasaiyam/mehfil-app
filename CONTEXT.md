@@ -123,9 +123,11 @@ PII; Firebase owns its own auth token. So the hardening is scoped to what fits:
 - **Cleartext blocked in release**, system-CAs-only (`network_security_config.xml`);
   `allowBackup=false` + `data_extraction_rules.xml` so `adb backup` / cloud
   backup can't pull the local library and cache.
-- **Dart obfuscation** in the release build (`--obfuscate --split-debug-info`; keep
-  the `build/symbols` maps to de-obfuscate crash traces). R8/minify stays OFF —
-  the audio libs use reflection; needs keep-rules + hardware testing first.
+- **Crash reporting** via Firebase Crashlytics (free, same project): release
+  builds report uncaught Dart errors and native crashes with readable stacks —
+  which is why the release is NOT `--obfuscate`d any more (obfuscated traces
+  need a symbol upload on every build). R8/minify stays OFF — the audio libs
+  use reflection; needs keep-rules + hardware testing first.
 - **FLAG_SECURE** on the sign-in sheet only (the one password screen) via the
   native `ai.mehfil/security` channel.
 - **Root / developer-mode** native check → a **dismissible warning**, never a

@@ -14,6 +14,9 @@ plugins {
 // in and accounts light up. Mirrors the website's "no config = no-op".
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+    // Crashlytics rides on the same config: native crash capture + symbol
+    // mapping for the release APK. Same guard, same reason.
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 // Release signing (same pattern as ecommerce_app): a key.properties file — never

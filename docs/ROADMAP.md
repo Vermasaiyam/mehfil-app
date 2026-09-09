@@ -71,7 +71,6 @@ banner**, and an in-player **volume slider**.
 ## Later, if wanted
 
 - Test on hardware, then turn R8 minify on with keep rules.
-- Optional crash reporting (Sentry) behind a `--dart-define` DSN.
 - iOS build via Xcode / TestFlight for personal installs (audio background mode
   is already configured).
 - A Flutter web (PWA) target, if the site is ever served from this codebase.

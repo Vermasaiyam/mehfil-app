@@ -7,7 +7,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
 
@@ -179,7 +179,12 @@ final ReminderService reminderService = ReminderService();
 /// Crash reporting is off unless a DSN is passed at build time:
 ///   flutter build apk --dart-define=SENTRY_DSN=https://…
 /// so the repo ships without a secret and open builds send nothing.
-const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
+/// Crash reporting (Firebase Crashlytics, free): every uncaught Dart error and
+/// every native crash of a RELEASE build lands in Firebase console → Crashlytics,
+/// with the stack. Nothing to configure beyond the google-services.json the
+/// accounts already need; no user identifiers are attached. Debug builds don't
+/// report, so local runs never muddy the dashboard.
+bool get _crashReporting => FirebaseService.enabled && !kDebugMode;
 
 /// Set true by an integration test BEFORE calling [bootstrap], so the app does
 /// not install its own error zone/handler over the test framework's own — a
@@ -189,8 +194,8 @@ bool underTest = false;
 
 void _onZoneError(Object error, StackTrace stack) {
   if (kDebugMode) debugPrint('Mehfil uncaught: $error');
-  if (_sentryDsn.isNotEmpty) {
-    unawaited(Sentry.captureException(error, stackTrace: stack));
+  if (_crashReporting) {
+    unawaited(FirebaseCrashlytics.instance.recordError(error, stack, fatal: true));
   }
 }
 
@@ -215,21 +220,13 @@ Future<void> bootstrap() async {
     unawaited(SystemChrome.setPreferredOrientations(
         const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]));
 
-    if (_sentryDsn.isNotEmpty) {
-      await SentryFlutter.init((o) {
-        o.dsn = _sentryDsn;
-        o.tracesSampleRate = 0.0; // errors only — no performance overhead
-        o.sendDefaultPii = false; // never attach user identifiers
-      });
-    }
-
     // Not under an integration test, which owns error handling itself.
     if (!underTest) {
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
         if (kDebugMode) debugPrint('Mehfil error: ${details.exception}');
-        if (_sentryDsn.isNotEmpty) {
-          unawaited(Sentry.captureException(details.exception, stackTrace: details.stack));
+        if (_crashReporting) {
+          unawaited(FirebaseCrashlytics.instance.recordFlutterError(details));
         }
       };
       // Errors that surface through engine/platform callbacks can bypass the
@@ -261,6 +258,10 @@ Future<void> bootstrap() async {
     // Firebase first, but optional: with no config the whole accounts layer is
     // a no-op and the app runs exactly as before (guest, local-only).
     await FirebaseService.init();
+    if (FirebaseService.enabled) {
+      // Release builds report; debug runs stay out of the crash dashboard.
+      unawaited(FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(!kDebugMode));
+    }
     await settings.load();
     await statsService.load();
     // Integrity check runs in the background; the UI reads the result later and

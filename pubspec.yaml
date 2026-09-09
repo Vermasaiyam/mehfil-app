@@ -80,7 +80,6 @@ dependencies:
   # App version, shown in About.
   package_info_plus: ^8.1.0
   # Crash reporting — no-op unless a SENTRY_DSN is passed at build time.
-  sentry_flutter: ^8.9.0
   # Deep links — open a shared playlist/song link straight in the app.
   app_links: ^6.3.2
   # Home-screen "now playing" widget.
@@ -108,6 +107,7 @@ dependencies:
   # Scan a jam QR from inside the app (the jam sheet's "Scan a code"). Needs the
   # CAMERA permission; used nowhere else. See jam_scan_screen.dart.
   mobile_scanner: ^5.2.3
+  firebase_crashlytics: ^4.3.10
 
 dev_dependencies:
   flutter_test:

@@ -46,6 +46,12 @@ ship the APK; it's required to turn accounts *on*.
 6. **(Optional) iOS.** Add an iOS app (bundle id from `ios/Runner`), download
    `GoogleService-Info.plist` into `ios/Runner/`, and add it in Xcode.
 
+7. **Crash reports (free).** Console → **Crashlytics** → *Get started* for the
+   Android app. That's the whole setup: every release build already reports
+   uncaught Dart errors and native crashes there (with device, OS and stack),
+   within a few minutes of the app reopening after the crash. Debug builds stay
+   out. Open the dashboard whenever a tester says "it crashed".
+
 That's it — rebuild and the person icon in the app signs in, the library syncs
 both ways, and stats/feedback/stations light up. Curated stations are rows you
 add in console → Firestore → `stations` collection (`list`, `title`, `subtitle`,
