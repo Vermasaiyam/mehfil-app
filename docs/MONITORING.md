@@ -51,9 +51,12 @@ What's wired in the code (commits e0c7454, 34a5fc9, 9efa7cc):
    closes", then reopen the app and wait ~5 minutes. Crashlytics → *Issues*
    shows it. Open the issue: **Logs** tab = the MEHFIL breadcrumbs, **Keys** tab
    = song / song_id / online, **Data** tab = device & OS.
-5. **Find one tester's crash.** Ask for the `device xxxxxxxx` from About (Settings
-   → About, bottom line). Crashlytics → *Issues* → search box → *Search by user
-   ID* → paste it.
+5. **You don't need to ask anyone anything.** Crashlytics → *Issues* already
+   lists EVERY crash from EVERY install, grouped by stack, with how many users
+   and devices hit it — fix from there. To know *whose* it was: a signed-in
+   listener's reports carry their account **uid** (Authentication → Users shows
+   the email next to it); a guest's carry the install id shown on their About
+   screen as `device xxxxxxxx`. Either goes into *Issues* → *Search by user ID*.
 6. **Reading a native crash.** Frames in `libflutter.so` / `libapp.so` show as
    addresses (Google's engine symbols aren't ours to upload); the **signal**
    (SIGSEGV/SIGABRT), the **thread** (ExoPlayer decoder vs UI vs Dart), the

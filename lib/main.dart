@@ -487,6 +487,13 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     settings.onTasteChanged =
         (genres, artists) => unawaited(syncService.pushTaste(genres, artists));
     authService.onSignedIn = () async {
+      // A signed-in listener's crash reports carry their account uid, so a
+      // crash can be matched to a tester from Authentication → Users without
+      // asking anyone for a device id. Guests stay under the install id.
+      final uid = authService.user?.uid;
+      if (_crashReporting && uid != null) {
+        unawaited(FirebaseCrashlytics.instance.setUserIdentifier(uid));
+      }
       final outcome = await syncService.syncOnSignIn();
       if (outcome.accountCount > 0 && outcome.choice != MergeChoice.keepDevice) {
         rootMessenger.showSnackBar(SnackBar(
@@ -537,6 +544,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       await syncService.pushDeviceStats(force: true);
     };
     authService.onSignedOut = (uid) async {
+      if (_crashReporting) {
+        unawaited(DeviceId.get().then(FirebaseCrashlytics.instance.setUserIdentifier));
+      }
       await syncService.clearLocalAfterSignOut(uid);
     };
     // A daily reconcile, opportunistically, to keep read/write counts tiny.
