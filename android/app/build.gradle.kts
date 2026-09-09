@@ -112,6 +112,12 @@ dependencies {
     // WidgetActionReceiver. audio_service uses this internally but doesn't expose
     // it to the app module.
     implementation("androidx.media:media:1.7.0")
+    // Crashlytics NDK: the Flutter plugin only brings the Java SDK, so a native
+    // crash (ExoPlayer, the engine — a SIGSEGV/SIGABRT that kills the process
+    // with no Dart error) would go unreported without this. Same Firebase BoM
+    // version firebase_core pins.
+    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
+    implementation("com.google.firebase:firebase-crashlytics-ndk")
 }
 
 flutter {
