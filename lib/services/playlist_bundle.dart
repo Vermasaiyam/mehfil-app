@@ -29,7 +29,9 @@ class BundleList {
 String encodePlaylistBundle(List<SavedList> lists, {int maxTracks = 100}) {
   final out = <Map<String, dynamic>>[];
   for (final e in lists) {
-    if (e.id.startsWith('http')) {
+    // A pasted link or a Spotify URI reopens from its address; anything else
+    // (a built list, Mixes, a searched queue) travels as its songs.
+    if (e.id.startsWith('http') || e.id.startsWith('spotify:')) {
       out.add({'t': e.label, 'u': e.id});
     } else {
       final ts = <List<String>>[];

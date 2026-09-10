@@ -2285,13 +2285,19 @@ class PlayerController extends ChangeNotifier {
   /// in, else a self-contained `?bundle=` — and opening it, on the web or in the
   /// app, saves the list and plays it. The bare app link when there is nothing
   /// to carry (an empty local list).
-  Future<String> linkForList(SavedList entry) async {
-    final bundle = encodePlaylistBundle([entry]);
-    if (decodePlaylistBundle(bundle).isEmpty) return AppConfig.backendUrl;
-    final code = await sync?.createShare(bundle);
+  Future<String> linkForList(SavedList entry) => _bundleLink([entry]);
+
+  /// The share link for [lists]: a short `?s=code` when signed in — stored
+  /// whole, so a built list keeps every song (up to 1000) — else the
+  /// self-contained `?bundle=`, capped at 100 songs per built list to stay
+  /// pasteable. The bare app link when there is nothing to carry.
+  Future<String> _bundleLink(List<SavedList> lists) async {
+    final full = encodePlaylistBundle(lists, maxTracks: 1000);
+    if (decodePlaylistBundle(full).isEmpty) return AppConfig.backendUrl;
+    final code = await sync?.createShare(full);
     return code != null
         ? '${AppConfig.backendUrl}/?s=$code'
-        : '${AppConfig.backendUrl}/?bundle=$bundle';
+        : '${AppConfig.backendUrl}/?bundle=${encodePlaylistBundle(lists)}';
   }
   String linkForApp() => AppConfig.backendUrl;
   String linkForJam(String code) => '${AppConfig.backendUrl}/?jam=$code';
@@ -2350,13 +2356,8 @@ class PlayerController extends ChangeNotifier {
   /// stored under a short code and the link is `?s=code` (short and tidy);
   /// otherwise it falls back to the self-contained `?bundle=` link, which works
   /// with no account but is long.
-  Future<String> buildShareAllUrl() async {
-    final bundle = encodePlaylistBundle(savedLists);
-    final code = await sync?.createShare(bundle);
-    return code != null
-        ? '${AppConfig.backendUrl}/?s=$code'
-        : '${AppConfig.backendUrl}/?bundle=$bundle';
-  }
+  /// Every saved list — pasted links, Spotify, Mixes, built lists — in one link.
+  Future<String> buildShareAllUrl() => _bundleLink(savedLists);
 
   Future<void> shareAllPlaylists({String? imagePath}) async {
     final n = savedLists.length;
