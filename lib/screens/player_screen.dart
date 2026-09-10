@@ -446,6 +446,14 @@ class _TitleBlock extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
+        // Download, in the open — the same flow as the menu's Save, one tap
+        // closer while the song is on this screen.
+        if (t != null)
+          IconButton(
+            tooltip: 'Download',
+            onPressed: () => downloadFlow(context, [t]),
+            icon: const Icon(Icons.download_rounded, color: Cream.c200, size: 24),
+          ),
         IconButton(
           tooltip: controller.isCurrentLiked ? 'Remove from liked' : 'Add to liked',
           // Always tappable — toggleLikeCurrent resolves a videoId first for a

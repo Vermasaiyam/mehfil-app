@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/seek_overlay.dart';
 import 'player_screen.dart' show SpeedSheet;
+import 'playlist_share_sheet.dart' show showSongShareSheet;
 import 'queue_sheet.dart';
 
 /// A video-only song keeps playing in the mini bar after you leave the full
@@ -640,12 +641,20 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
 
   /// Share what's playing — top-right of the header in the window, and of the
   /// floating bar in fullscreen/landscape, beside the quality pick, where the
-  /// eye goes for "about this video" controls. Same share as the player screen.
+  /// eye goes for "about this video" controls. The same share CARD sheet the
+  /// player screen opens (cover, title, story-sized image), not a bare link.
   Widget _shareButton() {
     return IconButton(
       tooltip: 'Share',
       visualDensity: VisualDensity.compact,
-      onPressed: () => _c.shareCurrent(),
+      onPressed: () {
+        final t = _c.current;
+        if (t != null) {
+          showSongShareSheet(context, t);
+        } else {
+          _c.shareCurrent();
+        }
+      },
       icon: const Icon(Icons.share_rounded, color: Cream.c200, size: 20),
     );
   }
