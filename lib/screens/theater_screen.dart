@@ -607,6 +607,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
             ),
           ),
           _qualityButton(),
+          _shareButton(),
           // "Just listen" switches to audio — but a video-only song HAS no
           // audio (that's why it's here), so offering it would only bounce the
           // listener to a song that can't play. For those, show the Queue in its
@@ -634,6 +635,18 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
             ),
         ],
       ),
+    );
+  }
+
+  /// Share what's playing — top-right of the header in the window, and of the
+  /// floating bar in fullscreen/landscape, beside the quality pick, where the
+  /// eye goes for "about this video" controls. Same share as the player screen.
+  Widget _shareButton() {
+    return IconButton(
+      tooltip: 'Share',
+      visualDensity: VisualDensity.compact,
+      onPressed: () => _c.shareCurrent(),
+      icon: const Icon(Icons.share_rounded, color: Cream.c200, size: 20),
     );
   }
 
@@ -774,6 +787,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
                         ),
                       ),
                       _qualityButton(),
+                      _shareButton(),
                     ],
                   ),
                 ),

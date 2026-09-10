@@ -861,6 +861,21 @@ class PlayerController extends ChangeNotifier {
     return _resolver.muxedVariants(id);
   }
 
+  /// What downloading [t] would weigh, for the format picker: the audio export's
+  /// size (JioSaavn's CDN file when that is what the download would fetch, else
+  /// YouTube's best audio) and each video quality with its size, best first.
+  /// Null when nothing could be read; the picker then shows no sizes.
+  Future<DownloadSizes?> downloadSizes(Track t) async {
+    final jsUrl = await handler
+        .jioSaavnAudioUrl(t)
+        .timeout(const Duration(seconds: 15), onTimeout: () => null);
+    final saavnBytes = jsUrl == null ? null : await _resolver.contentLength(jsUrl);
+    final id = await _resolver.ensureVideoId(t).timeout(const Duration(seconds: 20), onTimeout: () => null);
+    final yt = id == null ? null : await _resolver.downloadSizes(id);
+    if (yt == null && saavnBytes == null) return null;
+    return (audio: saavnBytes ?? yt?.audio, video: yt?.video ?? const []);
+  }
+
   // ── search your songs ──────────────────────────────────────────────────────
 
   Future<List<IndexedSong>> searchSongs(String query) => songIndex.search(query);
@@ -2640,7 +2655,10 @@ class PlayerController extends ChangeNotifier {
             }
           }
           return _resolver.downloadTo(vid, file,
-              video: wantVideo, cancelled: isCancelled, onProgress: reportProgress);
+              video: wantVideo,
+              quality: it.quality,
+              cancelled: isCancelled,
+              onProgress: reportProgress);
         }
 
         // Attempt, retrying when the failure was a lost connection: pause until
@@ -3094,12 +3112,17 @@ class AddException implements Exception {
 /// One song in a download run, with its live status and progress.
 enum DlStatus { queued, downloading, done, failed, cancelled }
 
+/// See [PlayerController.downloadSizes].
+typedef DownloadSizes = ({int? audio, List<({String label, int bytes})> video});
+
 class DlItem {
-  DlItem(this.track, {this.video = false});
+  DlItem(this.track, {this.video = false, this.quality});
   final Track track;
   /// This item's own format — audio (false) or video (true). Per-item so one
   /// run can hold both (an audio song and a video song appended into one view).
   final bool video;
+  /// The video quality the listener picked ("720p"); null = best available.
+  final String? quality;
   DlStatus status = DlStatus.queued;
   double progress = 0; // 0..1 while downloading
   bool cancel = false; // skip just this one
@@ -3110,8 +3133,8 @@ class DlItem {
 /// controller so its sheet can be reopened and it survives the sheet closing.
 class DownloadManager extends ChangeNotifier {
   DownloadManager(List<Track> tracks,
-      {required this.video, this.forOffline = false, this.listId})
-      : items = tracks.map((t) => DlItem(t, video: video)).toList();
+      {required this.video, String? quality, this.forOffline = false, this.listId})
+      : items = tracks.map((t) => DlItem(t, video: video, quality: quality)).toList();
   final List<DlItem> items;
 
   /// The format the run was STARTED with — the default for its first items. New
@@ -3122,8 +3145,8 @@ class DownloadManager extends ChangeNotifier {
   /// Add more songs to a run already in flight, so a second "Download" lands in
   /// the SAME list/view instead of starting a separate one. The running loop is
   /// index-based, so it picks these up.
-  void append(List<Track> tracks, {required bool video}) {
-    items.addAll(tracks.map((t) => DlItem(t, video: video)));
+  void append(List<Track> tracks, {required bool video, String? quality}) {
+    items.addAll(tracks.map((t) => DlItem(t, video: video, quality: quality)));
     notifyListeners();
   }
 

@@ -29,20 +29,22 @@ Future<void> downloadFlow(BuildContext context, List<Track> tracks) async {
     return;
   }
 
-  final video = await _pickFormat(context, tracks.length);
-  if (video == null || !context.mounted) return;
+  final pick = await _pickFormat(context, tracks);
+  if (pick == null || !context.mounted) return;
+  final video = pick.video;
+  final quality = pick.quality;
 
   // A download already running? APPEND into it so both land in one list/view
   // (an audio song and a video song together), instead of a separate run that
   // would clobber the first. The original flow below owns its completion.
   final existing = c.exportRun;
   if (existing != null && existing.active) {
-    existing.append(tracks, video: video);
+    existing.append(tracks, video: video, quality: quality);
     if (context.mounted) await _showList(context, existing);
     return;
   }
 
-  final mgr = DownloadManager(tracks, video: video);
+  final mgr = DownloadManager(tracks, video: video, quality: quality);
   c.exportRun = mgr;
   // Start the run in the background — it keeps going whether or not the sheet
   // (or the banner) is on screen.
@@ -300,7 +302,10 @@ class _Row extends StatelessWidget {
                 Icon(item.video ? Icons.videocam_rounded : Icons.music_note_rounded,
                     color: Gold.c400, size: 11),
                 const SizedBox(width: 3),
-                Text(item.video ? 'Video' : 'Audio',
+                Text(
+                    item.video
+                        ? (item.quality == null ? 'Video' : 'Video · ${item.quality}')
+                        : 'Audio',
                     style: TextStyle(color: Gold.c400, fontSize: 10)),
               ],
             ),
@@ -366,13 +371,88 @@ class _StatusIcon extends StatelessWidget {
   }
 }
 
-/// Returns true for video (.mp4), false for audio (.m4a), null if cancelled.
-Future<bool?> _pickFormat(BuildContext context, int count) {
-  final what = count == 1 ? 'this song' : '$count songs';
-  return showModalBottomSheet<bool>(
+/// The listener's pick: audio, or video at a quality (null = best available).
+/// Null when the sheet was dismissed.
+typedef FormatPick = ({bool video, String? quality});
+
+/// Pick a format. For ONE song the sheet also says what each would weigh, and
+/// Video opens into the qualities on offer, each with its size — so the choice
+/// is made knowing the cost. For many songs sizes would mean one YouTube read
+/// per song before anything starts, so the options stay as they are.
+Future<FormatPick?> _pickFormat(BuildContext context, List<Track> tracks) {
+  final sizes = tracks.length == 1
+      ? context.read<PlayerController>().downloadSizes(tracks.single)
+      : null;
+  return showModalBottomSheet<FormatPick>(
     context: context,
     backgroundColor: Colors.transparent,
-    builder: (_) => SafeArea(
+    builder: (_) => _FormatPicker(count: tracks.length, sizes: sizes),
+  );
+}
+
+/// "48.3 MB" / "950 KB" — what a download tile shows next to its format.
+String formatBytes(int bytes) {
+  if (bytes < 1000 * 1000) return '${(bytes / 1000).round()} KB';
+  final mb = bytes / (1000 * 1000);
+  if (mb < 1000) return '${mb < 10 ? mb.toStringAsFixed(1) : mb.round()} MB';
+  return '${(mb / 1000).toStringAsFixed(2)} GB';
+}
+
+class _FormatPicker extends StatefulWidget {
+  const _FormatPicker({required this.count, required this.sizes});
+  final int count;
+  /// Sizes being looked up (one song only); null when not looked up at all.
+  final Future<DownloadSizes?>? sizes;
+
+  @override
+  State<_FormatPicker> createState() => _FormatPickerState();
+}
+
+class _FormatPickerState extends State<_FormatPicker> {
+  DownloadSizes? _sizes;
+  bool _looking = false;
+  bool _qualities = false; // Video tapped → its quality list is open
+
+  @override
+  void initState() {
+    super.initState();
+    final f = widget.sizes;
+    if (f != null) {
+      _looking = true;
+      f.then((v) {
+        if (!mounted) return;
+        setState(() {
+          _sizes = v;
+          _looking = false;
+        });
+      });
+    }
+  }
+
+  void _pick(bool video, [String? quality]) =>
+      Navigator.of(context).pop((video: video, quality: quality));
+
+  /// Video: open the quality list when there is one to choose from (or one is
+  /// still being looked up); otherwise the best available, as for many songs.
+  void _tapVideo() {
+    if (widget.sizes == null || (!_looking && (_sizes?.video.isEmpty ?? true))) {
+      return _pick(true);
+    }
+    setState(() => _qualities = true);
+  }
+
+  String _withSize(String base, int? bytes) {
+    if (bytes != null) return '$base · ${formatBytes(bytes)}';
+    if (_looking) return '$base · checking size…';
+    return base;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final what = widget.count == 1 ? 'this song' : '${widget.count} songs';
+    final audioBytes = _sizes?.audio;
+    final video = _sizes?.video ?? const <({String label, int bytes})>[];
+    return SafeArea(
       top: false,
       child: Container(
         decoration: const BoxDecoration(
@@ -396,27 +476,52 @@ Future<bool?> _pickFormat(BuildContext context, int count) {
                 style: const TextStyle(
                     color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text('Saved to your device — pick a format.',
+            Text(_qualities ? 'Pick a video quality.' : 'Saved to your device — pick a format.',
                 style: TextStyle(color: Cream.c400, fontSize: 12.5)),
             const SizedBox(height: 16),
-            _FormatTile(
-              icon: Icons.music_note_rounded,
-              title: 'Audio (.m4a)',
-              subtitle: 'Just the song — smaller, plays everywhere',
-              onTap: () => Navigator.of(context).pop(false),
-            ),
-            const SizedBox(height: 10),
-            _FormatTile(
-              icon: Icons.movie_rounded,
-              title: 'Video (.mp4)',
-              subtitle: 'The full video with sound',
-              onTap: () => Navigator.of(context).pop(true),
-            ),
+            if (!_qualities) ...[
+              _FormatTile(
+                icon: Icons.music_note_rounded,
+                title: 'Audio (.m4a)',
+                subtitle: _withSize('Just the song — smaller, plays everywhere', audioBytes),
+                onTap: () => _pick(false),
+              ),
+              const SizedBox(height: 10),
+              _FormatTile(
+                icon: Icons.movie_rounded,
+                title: 'Video (.mp4)',
+                subtitle: _withSize(
+                    'The full video with sound',
+                    video.isEmpty ? null : video.first.bytes),
+                trailing: widget.sizes == null ? null : Icons.chevron_right_rounded,
+                onTap: _tapVideo,
+              ),
+            ] else if (_looking && video.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Center(
+                    child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Gold.c400))),
+              )
+            else
+              for (var i = 0; i < video.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                _FormatTile(
+                  icon: Icons.hd_rounded,
+                  title: video[i].label,
+                  subtitle: i == 0
+                      ? 'Best quality · ${formatBytes(video[i].bytes)}'
+                      : formatBytes(video[i].bytes),
+                  onTap: () => _pick(true, video[i].label),
+                ),
+              ],
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _FormatTile extends StatelessWidget {
@@ -424,11 +529,14 @@ class _FormatTile extends StatelessWidget {
       {required this.icon,
       required this.title,
       required this.subtitle,
-      required this.onTap});
+      required this.onTap,
+      this.trailing});
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  /// Right-hand icon; the download arrow by default.
+  final IconData? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -456,7 +564,7 @@ class _FormatTile extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.download_rounded, color: Cream.c400, size: 20),
+            Icon(trailing ?? Icons.download_rounded, color: Cream.c400, size: 20),
           ],
         ),
       ),

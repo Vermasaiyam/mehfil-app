@@ -588,8 +588,39 @@ class Resolver {
     }
   }
 
+  /// What a download of [videoId] would weigh, for the format picker: the audio
+  /// export's size and every muxed video quality (best first) with its size.
+  /// Null when the manifest can't be read (rate limit / offline / takedown).
+  Future<({int? audio, List<({String label, int bytes})> video})?> downloadSizes(
+      String videoId) async {
+    final manifest =
+        await _manifest(videoId).timeout(const Duration(seconds: 20), onTimeout: () => null);
+    if (manifest == null) return null;
+    final seen = <String>{};
+    final video = <({String label, int bytes})>[];
+    for (final s in manifest.muxed.sortByVideoQuality()) {
+      if (seen.add(s.qualityLabel)) video.add((label: s.qualityLabel, bytes: s.size.totalBytes));
+    }
+    final a = _bestAudio(manifest);
+    return (audio: a == null || a.size.totalBytes <= 0 ? null : a.size.totalBytes, video: video);
+  }
+
+  /// The byte size a direct media URL (a JioSaavn CDN file) reports, or null.
+  Future<int?> contentLength(String url) async {
+    try {
+      final res = await http.head(Uri.parse(url)).timeout(const Duration(seconds: 8));
+      final n = res.contentLength;
+      return (res.statusCode == 200 && n != null && n > 0) ? n : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [quality]: a muxed quality label ("720p") the listener picked for a video
+  /// download; the best on offer when null or no longer available.
   Future<bool> downloadTo(String videoId, File file,
       {required bool video,
+      String? quality,
       void Function(double)? onProgress,
       bool Function()? cancelled}) async {
     IOSink? sink;
@@ -601,7 +632,10 @@ class Resolver {
           await _manifest(videoId).timeout(const Duration(seconds: 25), onTimeout: () => null);
       if (manifest == null) return false;
       final StreamInfo? info = video
-          ? (manifest.muxed.isEmpty ? null : manifest.muxed.sortByVideoQuality().first)
+          ? (manifest.muxed.isEmpty
+              ? null
+              : (manifest.muxed.where((m) => m.qualityLabel == quality).firstOrNull ??
+                  manifest.muxed.sortByVideoQuality().first))
           : _bestAudio(manifest);
       if (info == null) return false;
 
