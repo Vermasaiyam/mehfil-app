@@ -48,4 +48,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(behind.hasFocus, isFalse); // and the box behind stays quiet after
   });
+
+  testWidgets('leaving the app drops a focused box only if its keyboard was already hidden',
+      (tester) async {
+    final node = FocusNode();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TextField(focusNode: node))));
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(node.hasFocus, isTrue);
+
+    // Keyboard up (a bottom inset) → still typing; leaving keeps the box.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    dropStaleFocusOnLeave();
+    await tester.pump();
+    expect(node.hasFocus, isTrue);
+
+    // Keyboard already dismissed (no inset) → leaving drops the stale focus, so
+    // coming back cannot pop the keyboard unasked.
+    tester.view.viewInsets = FakeViewPadding.zero;
+    dropStaleFocusOnLeave();
+    await tester.pump();
+    expect(node.hasFocus, isFalse);
+  });
 }

@@ -223,3 +223,22 @@ class SnackHost extends StatelessWidget {
     ]);
   }
 }
+
+/// Call when the app is LEAVING the foreground (`AppLifecycleState.inactive`).
+///
+/// Android's back key hides the keyboard but leaves the text box focused, and
+/// Flutter is never told — so on the way back into the app the still-focused
+/// box brings the keyboard up again, unprompted (the other half of the
+/// "keyboard opens by itself" report; route pops are handled in the
+/// NavigatorObserver). Leaving is the moment to notice: a focused box with NO
+/// keyboard showing (no bottom inset) is dropped, and its place in the scope's
+/// history with it. A box whose keyboard IS up is left alone, so someone who
+/// switches apps mid-typing comes back to exactly where they were.
+void dropStaleFocusOnLeave() {
+  final focused = FocusManager.instance.primaryFocus;
+  if (focused == null || focused is FocusScopeNode) return;
+  final views = WidgetsBinding.instance.platformDispatcher.views;
+  final keyboardUp = views.isNotEmpty && views.first.viewInsets.bottom > 0;
+  if (keyboardUp) return;
+  focused.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+}

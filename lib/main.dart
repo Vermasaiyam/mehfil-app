@@ -614,6 +614,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // three seconds for the tick — a device that has just woken is the one
     // furthest out of step.
     if (state == AppLifecycleState.resumed) _jam.resync();
+    // A text box left focused with its keyboard already dismissed would bring
+    // the keyboard back on resume — see dropStaleFocusOnLeave.
+    if (state == AppLifecycleState.inactive) dropStaleFocusOnLeave();
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _pausedAt = DateTime.now();
       unawaited(_controller.pushToAccount());
