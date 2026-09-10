@@ -91,6 +91,18 @@ class _NavTracker extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // THE KEYBOARD FIX, for every route at once. Opening anything — a sheet, a
+    // dialog, a screen — while a text box has focus leaves that box as its
+    // scope's remembered child; when the route pops, Flutter hands focus back
+    // to it and the keyboard slides up over whatever you just did ("add to
+    // queue", a liked song, a closed player). Eleven screens have text boxes
+    // and two dozen places open routes, so the one place that sees every push
+    // drops the focus — and its place in the scope's history
+    // (previouslyFocusedChild) — before the new route takes it. A route that
+    // wants its own field focused (an autofocus dialog) still gets it: that
+    // happens after this, when the route builds.
+    FocusManager.instance.primaryFocus
+        ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     _add(route);
     _setDepth(_depth + 1);
   }
