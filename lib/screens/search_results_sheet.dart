@@ -1,9 +1,12 @@
+import 'dart:async' show unawaited;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
+import '../services/jiosaavn.dart' show SaavnList;
 import '../services/own_lists.dart' show sameSong;
 import '../services/song_index.dart';
 import '../state/player_controller.dart';
@@ -102,6 +105,7 @@ class SearchResultsBody extends StatefulWidget {
 class _SearchResultsBodyState extends State<SearchResultsBody> {
   List<Track>? _results;
   List<IndexedSong> _library = const [];
+  List<SaavnList> _lists = const [];
   int _token = 0; // guards against an older, slower search finishing last
 
   @override
@@ -123,6 +127,7 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
       setState(() {
         _results = const [];
         _library = const [];
+        _lists = const [];
       });
       return;
     }
@@ -130,8 +135,14 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     setState(() {
       _results = null;
       _library = const [];
+      _lists = const [];
     });
     final c = context.read<PlayerController>();
+    // Albums & playlists ("dhurandhar songs" → the film's album), alongside the
+    // songs. Its own call, landing whenever it lands — the songs never wait on it.
+    unawaited(c.searchJioSaavnLists(query).then((lists) {
+      if (mounted && token == _token) setState(() => _lists = lists);
+    }));
     // Your own songs first — a local, instant lookup — so history/library
     // matches appear at once, the way Spotify shows your library above the
     // catalogue. The global search fills in beneath.
@@ -182,6 +193,23 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     c.playSearchResult(t);
   }
 
+  /// Open an album/playlist hit: it goes through the ordinary link import, so it
+  /// plays AND is remembered in the library, exactly like a pasted JioSaavn link.
+  void _openList(SaavnList l) {
+    final c = context.read<PlayerController>();
+    FocusManager.instance.primaryFocus
+        ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+    widget.onBeforePlay?.call();
+    c.open(l.url, titleHint: l.title); // opens the player itself
+  }
+
+  /// Keep an album/playlist without playing it.
+  Future<void> _saveList(SaavnList l) async {
+    final err = await context.read<PlayerController>().saveLink(l.url, titleHint: l.title);
+    rootMessenger.showSnackBar(
+        SnackBar(content: Text(err ?? 'Saved “${l.title}” to your library.')));
+  }
+
   void _playIndexed(IndexedSong s) {
     final c = context.read<PlayerController>();
     final nav = Navigator.of(context);
@@ -202,6 +230,11 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
         // chips, above the songs. Tapping one opens that artist's songs.
         if (results != null && results.isNotEmpty)
           _ArtistChips(results: results, onBeforeOpen: widget.onBeforePlay),
+        // Albums & playlists the words match — a film's soundtrack, an editorial
+        // list — as cards: tap plays (and saves) the whole list; the bookmark
+        // saves it for later.
+        if (_lists.isNotEmpty)
+          _ListsStrip(lists: _lists, onOpen: _openList, onSave: _saveList),
         // Your own songs (history / opened playlists) that match — shown
         // first, like Spotify surfaces your library above the catalogue.
         if (_library.isNotEmpty)
@@ -471,6 +504,104 @@ class _ArtistChips extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+      ],
+    );
+  }
+}
+
+/// Album / playlist cards for a search, in a horizontal strip above the songs.
+class _ListsStrip extends StatelessWidget {
+  const _ListsStrip({required this.lists, required this.onOpen, required this.onSave});
+  final List<SaavnList> lists;
+  final void Function(SaavnList) onOpen;
+  final void Function(SaavnList) onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 2, bottom: 8, left: 4),
+          child: Text('Albums & playlists',
+              style: TextStyle(
+                  color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+        SizedBox(
+          height: 186,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            itemCount: lists.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final l = lists[i];
+              return SizedBox(
+                width: 124,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => onOpen(l),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: 124,
+                              height: 124,
+                              child: l.image == null
+                                  ? Container(
+                                      color: AppInk.c600,
+                                      child: const Icon(Icons.album_rounded,
+                                          color: Cream.c600, size: 32))
+                                  : CachedNetworkImage(
+                                      imageUrl: l.image!,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: 372,
+                                      fadeInDuration: Duration.zero,
+                                      placeholder: (_, __) => Container(color: AppInk.c600),
+                                      errorWidget: (_, __, ___) =>
+                                          Container(color: AppInk.c600)),
+                            ),
+                          ),
+                          // Save for later — without playing it now.
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: Material(
+                              color: Colors.black54,
+                              shape: const CircleBorder(),
+                              child: IconButton(
+                                tooltip: 'Save to library',
+                                visualDensity: VisualDensity.compact,
+                                iconSize: 18,
+                                icon: const Icon(Icons.bookmark_add_outlined, color: Cream.c50),
+                                onPressed: () => onSave(l),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(l.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Cream.c50, fontSize: 12.5, height: 1.2)),
+                      Text(
+                          l.subtitle == null ? l.kind : '${l.kind} · ${l.subtitle}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Cream.c600, fontSize: 11)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
       ],
     );
   }

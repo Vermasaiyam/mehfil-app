@@ -19,6 +19,7 @@ import '../models/track.dart';
 import '../services/api_client.dart';
 import '../services/audio_handler.dart';
 import '../services/debug_log.dart';
+import '../services/jiosaavn.dart';
 import '../services/library_service.dart';
 import '../services/own_lists.dart';
 import '../services/lyrics_service.dart';
@@ -559,7 +560,50 @@ class PlayerController extends ChangeNotifier {
     _openPlayer();
   }
 
-  Future<void> open(String input) async {
+  /// Albums and playlists matching a search (JioSaavn). Each is opened through
+  /// its link — [open] — so playing one saves it like any pasted playlist.
+  Future<List<SaavnList>> searchJioSaavnLists(String query) =>
+      handler.jioSaavnLists(query);
+
+  /// Save a playlist/album LINK to the library WITHOUT playing it — the search
+  /// results' save button. Resolved exactly as [open] resolves it, kept the way
+  /// [_remember] keeps an opened list (saved on-device, synced), and pinned so
+  /// it sits with the playlists the listener chose — but not counted as a play.
+  /// Returns an error sentence, or null when saved.
+  Future<String?> saveLink(String url, {String? titleHint}) async {
+    final id = url.trim();
+    if (!online) return "You're offline — connect to save that.";
+    final resolved = await _resolveInput(id);
+    if (resolved.error != null) return resolved.error;
+    if (resolved.tracks.length <= 1) {
+      return 'That has only one song — play it and it joins your Mixes.';
+    }
+    final title = titleHint ?? resolved.title;
+    SavedList? existing;
+    for (final e in savedLists) {
+      if (e.id == id) existing = e;
+    }
+    await _library.save(SavedList(
+      id: id,
+      title: title,
+      tracks: resolved.tracks,
+      savedAt: existing?.savedAt ?? DateTime.now().millisecondsSinceEpoch,
+      name: existing?.name,
+      pinned: true,
+      source: existing?.source,
+      playedAt: existing?.playedAt,
+      plays: existing?.plays,
+    ));
+    await _loadLibrary();
+    _scheduleSync();
+    unawaited(songIndex.record(resolved.tracks, listTitle: title, listId: id));
+    notifyListeners();
+    return null;
+  }
+
+  /// [titleHint]: the name the caller already knows (a search result's album
+  /// title), so the list isn't saved under the generic "JioSaavn".
+  Future<void> open(String input, {String? titleHint}) async {
     final text = input.trim();
     if (text.isEmpty) return;
     // Opening anything new reads from the network. Offline, refuse cleanly — the
@@ -586,14 +630,14 @@ class PlayerController extends ChangeNotifier {
         error = resolved.error;
         return;
       }
-      mlog('open', 'resolved "$text" → ${resolved.tracks.length} tracks "${resolved.title}"');
+      final title = titleHint ?? resolved.title;
+      mlog('open', 'resolved "$text" → ${resolved.tracks.length} tracks "$title"');
       _sourceInput = text;
-      _listTitle = resolved.title;
+      _listTitle = title;
       await handler.setQueue(resolved.tracks);
       _openPlayer();
-      await _remember(text, resolved.title, resolved.tracks);
-      unawaited(songIndex.record(resolved.tracks,
-          listTitle: resolved.title, listId: text));
+      await _remember(text, title, resolved.tracks);
+      unawaited(songIndex.record(resolved.tracks, listTitle: title, listId: text));
       // Fill in each Spotify song's OWN cover — the import gives one playlist
       // picture for all, so without this every row wears the same image.
       unawaited(_hydrateSpotifyArt());

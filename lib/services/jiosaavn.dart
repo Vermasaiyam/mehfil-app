@@ -16,7 +16,16 @@ import 'debug_log.dart';
 /// straight away in the player and in the background. Audio only, catalogue is
 /// Indian-music-heavy. This is the primary source; playback falls back to
 /// on-device YouTube extraction when JioSaavn has no match.
+/// An album or curated playlist from a JioSaavn search — opened through its
+/// jiosaavn.com link, exactly like a pasted one.
+typedef SaavnList = ({String title, String? subtitle, String? image, String url, String kind});
+
 class JioSaavnService {
+  // Albums + playlists matching a query. search.getResults is songs only;
+  // autocomplete.get returns albums/playlists/artists alongside, each with its
+  // public URL — which the existing link import already opens.
+  static const _autocomplete =
+      'https://www.jiosaavn.com/api.php?__call=autocomplete.get&_format=json&_marker=0&cursor=&ctx=web6dot0&query=';
   static const _search =
       'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=6&p=1&q=';
   // Same endpoint, more hits — for the search RESULTS list (not audio matching).
@@ -334,6 +343,56 @@ class JioSaavnService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Albums and playlists for the search results — "dhurandhar songs" → the
+  /// film's album and the editorial playlists — each with its jiosaavn.com URL.
+  /// Opening one goes through the ordinary link import, so it plays and is
+  /// remembered like any pasted JioSaavn link. Albums first (a film's soundtrack
+  /// is what the words usually mean), then playlists; empty on any failure.
+  Future<List<SaavnList>> lists(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    try {
+      final res = await http
+          .get(Uri.parse('$_autocomplete${Uri.encodeQueryComponent(q)}'))
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return const [];
+      return parseLists(jsonDecode(res.body));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// The albums and playlists out of an autocomplete response: up to four of
+  /// each, titles HTML-decoded, covers bumped to 500×500, entries with no public
+  /// URL dropped (nothing to open). Split out so it can be tested offline.
+  @visibleForTesting
+  List<SaavnList> parseLists(dynamic body) {
+    if (body is! Map) return const [];
+    final out = <SaavnList>[];
+    for (final section in const ['albums', 'playlists']) {
+      final block = body[section];
+      final data = block is Map ? block['data'] : null;
+      if (data is! List) continue;
+      for (final r in data.take(4)) {
+        if (r is! Map) continue;
+        final title = _unescape((r['title'] ?? '').toString());
+        final url = (r['url'] ?? r['perma_url'] ?? '').toString();
+        if (title.isEmpty || !url.startsWith('http')) continue;
+        // An album credits its composer under `music`; a playlist only carries
+        // a description ("Saavn Editor").
+        final sub = _unescape((r['music'] ?? r['description'] ?? '').toString());
+        out.add((
+          title: title,
+          subtitle: sub.isEmpty ? null : sub,
+          image: _hiRes((r['image'] ?? '').toString()),
+          url: url,
+          kind: section == 'albums' ? 'Album' : 'Playlist',
+        ));
+      }
+    }
+    return out;
   }
 
   /// An artist's real catalogue (top songs), for the artist screen. The plain

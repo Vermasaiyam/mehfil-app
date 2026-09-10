@@ -1107,6 +1107,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return _dedupHits(await _jiosaavn.search(query));
   }
 
+  /// Albums and playlists matching a search — see JioSaavnService.lists.
+  Future<List<SaavnList>> jioSaavnLists(String query) => _jiosaavn.lists(query);
+
   /// An artist's real catalogue for the artist screen (many distinct songs),
   /// falling back to the plain song search when the artist page can't be reached
   /// — so it's never worse than the old behaviour. See JioSaavnService.artistSongs.
