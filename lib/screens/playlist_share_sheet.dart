@@ -72,21 +72,32 @@ Future<void> showLikedShareSheet(BuildContext context, List<Track> tracks) {
 }
 
 /// The same beautiful card, for a single SONG — cover, title, artist, wordmark.
-Future<void> showSongShareSheet(BuildContext context, Track track) {
-  return _openShareSheet(
-    context,
-    fileName: 'mehfil-song',
-    card: (_) => _SongShareCard(track: track),
-    storyCard: (_) => _StoryCard(
-        cover: track.thumbnail,
-        title: track.title,
-        subtitle: track.artist,
-        footerRight: 'Now playing'),
-    images: [track.thumbnail],
-    copyLink: (c) async => c.linkForTrack(track),
-    onShare: (c, path) => c.shareTrack(track, imagePath: path),
-  );
-}
+Future<void> showSongShareSheet(BuildContext context, Track track) =>
+    _show(context, _songShareSheet(track));
+
+/// The song share as a SIDE PANEL for Theater's landscape/fullscreen view —
+/// YouTube's pattern: the video slides left, this opens on the right — instead
+/// of a bottom sheet, which a landscape phone has no height for. [onClose]
+/// slides it away (also called once the share has been handed to the OS).
+Widget songSharePanel(PlayerController c, Track track, {required VoidCallback onClose}) =>
+    ChangeNotifierProvider.value(
+        value: c, child: _songShareSheet(track, panel: true, onClose: onClose));
+
+_ShareSheet _songShareSheet(Track track, {bool panel = false, VoidCallback? onClose}) =>
+    _ShareSheet(
+      fileName: 'mehfil-song',
+      card: (_) => _SongShareCard(track: track),
+      storyCard: (_) => _StoryCard(
+          cover: track.thumbnail,
+          title: track.title,
+          subtitle: track.artist,
+          footerRight: 'Now playing'),
+      images: [track.thumbnail],
+      copyLink: (c) async => c.linkForTrack(track),
+      onShare: (c, path) => c.shareTrack(track, imagePath: path),
+      panel: panel,
+      onClose: onClose,
+    );
 
 /// And for Mehfil itself — a branded card people can post to bring others in.
 Future<void> showAppShareSheet(BuildContext context) {
@@ -169,21 +180,25 @@ Future<void> _openShareSheet(
   // shows a Card / Story toggle — Spotify-style — for all share kinds.
   Widget Function(BuildContext)? storyCard,
 }) {
+  return _show(
+    context,
+    _ShareSheet(
+        fileName: fileName,
+        card: card,
+        storyCard: storyCard,
+        onShare: onShare,
+        copyLink: copyLink,
+        images: images),
+  );
+}
+
+Future<void> _show(BuildContext context, _ShareSheet sheet) {
   final c = context.read<PlayerController>();
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
-    builder: (_) => ChangeNotifierProvider.value(
-      value: c,
-      child: _ShareSheet(
-          fileName: fileName,
-          card: card,
-          storyCard: storyCard,
-          onShare: onShare,
-          copyLink: copyLink,
-          images: images),
-    ),
+    builder: (_) => ChangeNotifierProvider.value(value: c, child: sheet),
   );
 }
 
@@ -194,8 +209,17 @@ class _ShareSheet extends StatefulWidget {
       required this.onShare,
       this.storyCard,
       this.copyLink,
-      this.images = const []});
+      this.images = const [],
+      this.panel = false,
+      this.onClose});
   final String fileName;
+
+  /// Laid out as a side panel (Theater, landscape): full height, a title row
+  /// with a close button instead of a drag handle, no rounded top.
+  final bool panel;
+
+  /// Dismisses this sheet — the panel's close; a bottom sheet pops itself.
+  final VoidCallback? onClose;
   final Widget Function(BuildContext) card;
 
   /// The 9:16 story variant of [card]; when present the sheet offers a toggle.
@@ -273,28 +297,54 @@ class _ShareSheetState extends State<_ShareSheet> {
         }
       }
     } catch (_) {/* best-effort — fall back to a text-only share */}
-    if (mounted) Navigator.of(context).maybePop();
+    if (mounted) _close();
     await widget.onShare(c, path);
+  }
+
+  void _close() {
+    final onClose = widget.onClose;
+    if (onClose != null) {
+      onClose();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppInk.c800,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-        child: Column(
+    final panel = widget.panel;
+    // Scrolls rather than overflows: a landscape phone has less height than the
+    // card + buttons need, and the card itself scales down to the width it has
+    // (FittedBox) — captured at its own full size regardless, so the shared
+    // image is never a scaled-down one.
+    final body = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, panel ? 6 : 10, 20, 20),
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                  color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-            ),
+            if (panel)
+              Row(children: [
+                const Expanded(
+                  child: Text('Share',
+                      style: TextStyle(
+                          color: Cream.c50,
+                          fontSize: 16,
+                          fontFamily: 'Montserrat',
+                          fontWeight: FontWeight.w700)),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: _close,
+                  icon: const Icon(Icons.close_rounded, color: Cream.c200),
+                ),
+              ])
+            else
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+              ),
             const SizedBox(height: 14),
             // Card / Story format toggle — offered on every share, Spotify-style.
             if (widget.storyCard != null) ...[
@@ -305,11 +355,14 @@ class _ShareSheetState extends State<_ShareSheet> {
               const SizedBox(height: 14),
             ],
             // The card that becomes the shared image (the selected format).
-            RepaintBoundary(
-              key: _cardKey,
-              child: _story && widget.storyCard != null
-                  ? widget.storyCard!(context)
-                  : widget.card(context),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: RepaintBoundary(
+                key: _cardKey,
+                child: _story && widget.storyCard != null
+                    ? widget.storyCard!(context)
+                    : widget.card(context),
+              ),
             ),
             const SizedBox(height: 20),
             SizedBox(
@@ -350,6 +403,15 @@ class _ShareSheetState extends State<_ShareSheet> {
             ],
           ],
         ),
+    );
+    if (panel) return Material(color: AppInk.c800, child: body);
+    return SafeArea(
+      child: Container(
+        decoration: const BoxDecoration(
+          color: AppInk.c800,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: body,
       ),
     );
   }

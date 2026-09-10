@@ -15,7 +15,7 @@ import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/seek_overlay.dart';
 import 'player_screen.dart' show SpeedSheet;
-import 'playlist_share_sheet.dart' show showSongShareSheet;
+import 'playlist_share_sheet.dart' show showSongShareSheet, songSharePanel;
 import 'queue_sheet.dart';
 
 /// A video-only song keeps playing in the mini bar after you leave the full
@@ -161,6 +161,31 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   // Fullscreen "zoom to fill": crop the letterbox so the video fills the screen,
   // like YouTube's landscape pinch-zoom. Off by default (fit / letterboxed).
   bool _zoomFill = false;
+
+  /// Fullscreen's right-hand panel (the share card) — YouTube's landscape
+  /// pattern: the picture slides left to make room, the panel slides in from
+  /// the right. [_panelOpen] drives both animations; [_panelChild] is kept
+  /// until the slide-out has finished so it doesn't vanish mid-motion.
+  bool _panelOpen = false;
+  Widget? _panelChild;
+  static const _panelSlide = Duration(milliseconds: 280);
+
+  void _openPanel(Widget child) {
+    setState(() {
+      _panelChild = child;
+      _panelOpen = true;
+    });
+  }
+
+  void _closePanel() {
+    if (!_panelOpen) return;
+    setState(() => _panelOpen = false);
+  }
+
+  /// How wide the panel is on this screen: a good third, never wider than a
+  /// phone's own portrait width, so the video keeps most of the screen.
+  double _panelWidth(BuildContext context) =>
+      (MediaQuery.sizeOf(context).width * 0.4).clamp(280.0, 400.0);
 
   PlayerController get _c => context.read<PlayerController>();
 
@@ -526,6 +551,8 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     } else {
       _chromeTimer?.cancel();
       _zoomFill = false; // zoom-to-fill is a fullscreen-only crop
+      _panelOpen = false; // the side panel is a fullscreen-only layout
+      _panelChild = null;
       await _restoreOrientation();
     }
     if (mounted) setState(() {});
@@ -563,7 +590,13 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _exit();
+        if (didPop) return;
+        // Back closes the side panel first, then leaves — like YouTube.
+        if (_panelOpen) {
+          _closePanel();
+        } else {
+          _exit();
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -649,10 +682,14 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       visualDensity: VisualDensity.compact,
       onPressed: () {
         final t = _c.current;
-        if (t != null) {
-          showSongShareSheet(context, t);
-        } else {
+        if (t == null) {
           _c.shareCurrent();
+        } else if (_fullscreen) {
+          // Landscape has no height for a bottom sheet — it overflowed the
+          // screen. Open the card as a side panel instead.
+          _openPanel(songSharePanel(_c, t, onClose: _closePanel));
+        } else {
+          showSongShareSheet(context, t);
         }
       },
       icon: const Icon(Icons.share_rounded, color: Cream.c200, size: 20),
@@ -736,6 +773,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       );
     }
     final track = _c.current;
+    final panelW = _panelWidth(context);
+    // With the panel open the picture and its chrome keep to the left of it.
+    final reserved = _panelOpen ? panelW : 0.0;
     return Container(
       color: Colors.black,
       child: Stack(
@@ -744,7 +784,13 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
           // tap toggles the chrome; a two-finger pinch zooms to fill / fit —
           // YouTube's landscape zoom. The pinch is gated to 2 fingers so it
           // never eats the single/double taps.
-          Positioned.fill(
+          AnimatedPositioned(
+            duration: _panelSlide,
+            curve: Curves.easeOutCubic,
+            left: 0,
+            top: 0,
+            bottom: 0,
+            right: reserved,
             child: GestureDetector(
               onScaleUpdate: (d) {
                 if (d.pointerCount < 2) return;
@@ -765,10 +811,12 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
           // way out of fullscreen is the button here — matching the website's
           // immersive mode, where tapping never collapses the video.
           if (_chrome) ...[
-            Positioned(
+            AnimatedPositioned(
+              duration: _panelSlide,
+              curve: Curves.easeOutCubic,
               top: 0,
               left: 0,
-              right: 0,
+              right: reserved,
               child: SafeArea(
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(8, 6, 8, 24),
@@ -803,9 +851,11 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
               ),
             ),
             if (track != null)
-              Positioned(
+              AnimatedPositioned(
+                duration: _panelSlide,
+                curve: Curves.easeOutCubic,
                 left: 0,
-                right: 0,
+                right: reserved,
                 bottom: 0,
                 child: SafeArea(
                   child: Padding(
@@ -820,6 +870,20 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
                 ),
               ),
           ],
+          // The side panel, sliding in from the right edge (and out again).
+          if (_panelChild != null)
+            AnimatedPositioned(
+              duration: _panelSlide,
+              curve: Curves.easeOutCubic,
+              top: 0,
+              bottom: 0,
+              width: panelW,
+              right: _panelOpen ? 0 : -panelW,
+              onEnd: () {
+                if (!_panelOpen && mounted) setState(() => _panelChild = null);
+              },
+              child: _panelChild!,
+            ),
         ],
       ),
     );
