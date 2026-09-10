@@ -704,9 +704,22 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     final code = shareCodeOf(url);
     final bundle = bundleParamOf(url);
     if ((code != null && code.isNotEmpty) || (bundle != null && bundle.isNotEmpty)) {
-      final n = code != null && code.isNotEmpty
-          ? await _controller.importShareCode(code)
-          : await _controller.importPlaylistBundle(bundle!);
+      final b = code != null && code.isNotEmpty
+          ? await _controller.fetchShareBundle(code)
+          : bundle;
+      if (b == null || b.isEmpty) {
+        rootMessenger.showSnackBar(
+            const SnackBar(content: Text('Could not open that link.')));
+        return;
+      }
+      final n = await _controller.importPlaylistBundle(b);
+      // ONE shared source list is an invitation to listen, not a library copy
+      // (a playlist share carries its source hidden in the bundle): it is saved
+      // above, and now opens and plays like any pasted link.
+      final lists = decodePlaylistBundle(b);
+      if (lists.length == 1 && lists.single.url != null) {
+        return _onDeepLink(lists.single.url!);
+      }
       rootMessenger.showSnackBar(SnackBar(
           content: Text(n > 0
               ? '$n playlist${n == 1 ? '' : 's'} added to your library'

@@ -2262,7 +2262,15 @@ class PlayerController extends ChangeNotifier {
 
   // The shareable web link for each kind — the same URL the share text carries,
   // exposed so the share sheet can also offer "Copy link".
-  String linkForCurrent() => '${AppConfig.backendUrl}${_sourceLink(_sourceInput)}';
+  /// A Mehfil link for what's playing — see [linkForList]. The queue's source
+  /// (a pasted URL) travels hidden in the bundle; a searched or built queue
+  /// travels as its songs.
+  Future<String> linkForCurrent() => linkForList(SavedList(
+        id: _sourceInput ?? '',
+        title: _listTitle.isEmpty ? 'Playlist' : _listTitle,
+        tracks: handler.tracks,
+        savedAt: 0,
+      ));
   String linkForTrack(Track track) {
     final id = track.videoId;
     return (id != null && id.isNotEmpty)
@@ -2270,18 +2278,31 @@ class PlayerController extends ChangeNotifier {
         : AppConfig.backendUrl;
   }
 
-  String linkForList(SavedList entry) =>
-      '${AppConfig.backendUrl}${_sourceLink(entry.id)}';
+  /// A Mehfil link for a list that NEVER shows where the songs come from. It
+  /// used to be our address with the raw source URL on the next line, which put
+  /// a third party's name in every share. Now the list travels inside the same
+  /// opaque bundle "share all playlists" uses — a short `?s=code` when signed
+  /// in, else a self-contained `?bundle=` — and opening it, on the web or in the
+  /// app, saves the list and plays it. The bare app link when there is nothing
+  /// to carry (an empty local list).
+  Future<String> linkForList(SavedList entry) async {
+    final bundle = encodePlaylistBundle([entry]);
+    if (decodePlaylistBundle(bundle).isEmpty) return AppConfig.backendUrl;
+    final code = await sync?.createShare(bundle);
+    return code != null
+        ? '${AppConfig.backendUrl}/?s=$code'
+        : '${AppConfig.backendUrl}/?bundle=$bundle';
+  }
   String linkForApp() => AppConfig.backendUrl;
   String linkForJam(String code) => '${AppConfig.backendUrl}/?jam=$code';
 
-  /// Share what's playing. The Mehfil web link is always there; the original
-  /// source link (YouTube/Spotify) rides along when we have one.
+  /// Share what's playing — a Mehfil link only (see [linkForList]).
   Future<void> shareCurrent({String? imagePath}) async {
     final track = current;
     final what = track?.title ?? (_listTitle.isEmpty ? 'this' : '"$_listTitle"');
+    final link = await linkForCurrent();
     await SharePlus.instance.share(ShareParams(
-        text: 'Listening to $what on Mehfil — ${linkForCurrent()}',
+        text: 'Listening to $what on Mehfil — $link',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
@@ -2311,8 +2332,9 @@ class PlayerController extends ChangeNotifier {
 
   /// Share a saved playlist from the library / home tab.
   Future<void> shareList(SavedList entry, {String? imagePath}) async {
+    final link = await linkForList(entry);
     await SharePlus.instance.share(ShareParams(
-        text: 'Listen to "${entry.label}" on Mehfil — ${linkForList(entry)}',
+        text: 'Listen to "${entry.label}" on Mehfil — $link',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
@@ -2359,11 +2381,7 @@ class PlayerController extends ChangeNotifier {
       tracks: liked.map((e) => e.toTrack()).toList(),
       savedAt: DateTime.now().millisecondsSinceEpoch,
     );
-    final bundle = encodePlaylistBundle([list]);
-    final code = await sync?.createShare(bundle);
-    return code != null
-        ? '${AppConfig.backendUrl}/?s=$code'
-        : '${AppConfig.backendUrl}/?bundle=$bundle';
+    return linkForList(list);
   }
 
   /// The OS-share step for Liked Songs — the share sheet's onShare handler, given
@@ -2385,12 +2403,8 @@ class PlayerController extends ChangeNotifier {
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 
-  /// Import from a short-link code (`?s=`): fetch the bundle, then import it.
-  Future<int> importShareCode(String code) async {
-    final bundle = await sync?.fetchShare(code);
-    if (bundle == null) return 0;
-    return importPlaylistBundle(bundle);
-  }
+  /// The bundle behind a short-link code (`?s=`), or null when it can't be read.
+  Future<String?> fetchShareBundle(String code) async => sync?.fetchShare(code);
 
   /// Import every playlist from a shared bundle into this library. Source lists
   /// are saved as reopenable stubs; own lists are recreated with their songs.
@@ -2419,11 +2433,6 @@ class PlayerController extends ChangeNotifier {
     _scheduleSync();
     return added;
   }
-
-  String _sourceLink(String? s) =>
-      (s != null && (s.startsWith('http') || s.startsWith('spotify:')))
-          ? '\n$s'
-          : '';
 
   // ── downloads ──────────────────────────────────────────────────────────────
 
