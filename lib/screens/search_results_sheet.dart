@@ -183,7 +183,20 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     setState(() => _results = merged);
   }
 
+  /// Acting on a result — playing a song, opening an album or artist, saving a
+  /// list — makes the words that found it a recent search, the same as leaving
+  /// the tab with them in the box does. Otherwise a search that led straight to
+  /// a song never reached the history (the box was cleared or the tab reset
+  /// before it could be committed). A pasted link is not a search term.
+  void _used() {
+    final c = context.read<PlayerController>();
+    final q = widget.query.trim();
+    if (q.isEmpty || c.looksLikeLink(q)) return;
+    unawaited(c.searchHistory.add(q));
+  }
+
   void _play(Track t) {
+    _used();
     final c = context.read<PlayerController>();
     final nav = Navigator.of(context);
     // Playing a result dismisses the keyboard — and previouslyFocusedChild so the
@@ -201,6 +214,7 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
   /// so it plays directly instead.
   Future<void> _openList(SaavnList l) async {
     if (_openingList != null) return;
+    _used();
     final c = context.read<PlayerController>();
     FocusManager.instance.primaryFocus
         ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
@@ -222,12 +236,14 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
 
   /// Keep an album/playlist without playing it.
   Future<void> _saveList(SaavnList l) async {
+    _used();
     final err = await context.read<PlayerController>().saveLink(l.url, titleHint: l.title);
     rootMessenger.showSnackBar(
         SnackBar(content: Text(err ?? 'Saved “${l.title}” to your library.')));
   }
 
   void _playIndexed(IndexedSong s) {
+    _used();
     final c = context.read<PlayerController>();
     final nav = Navigator.of(context);
     FocusManager.instance.primaryFocus
@@ -246,7 +262,12 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
         // Spotify-style: the artists present in the results as circular
         // chips, above the songs. Tapping one opens that artist's songs.
         if (results != null && results.isNotEmpty)
-          _ArtistChips(results: results, onBeforeOpen: widget.onBeforePlay),
+          _ArtistChips(
+              results: results,
+              onBeforeOpen: () {
+                _used();
+                widget.onBeforePlay?.call();
+              }),
         // Albums & playlists the words match — a film's soundtrack, an editorial
         // list — as cards: tap plays (and saves) the whole list; the bookmark
         // saves it for later.
