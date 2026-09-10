@@ -351,8 +351,25 @@ class JioSaavnService {
   /// remembered like any pasted JioSaavn link. Albums first (a film's soundtrack
   /// is what the words usually mean), then playlists; empty on any failure.
   Future<List<SaavnList>> lists(String query) async {
-    final q = query.trim();
-    if (q.isEmpty) return const [];
+    final queries = listQueries(query);
+    if (queries.isEmpty) return const [];
+    // Fuzzy: the words as typed AND with the filler stripped ("dhurandar songs"
+    // → "dhurandar"), so a typo or an extra word still finds the album.
+    final found = mergeLists(await Future.wait(queries.map(_fetchLists)));
+    // Autocomplete forgives a misspelt ALBUM but not a misspelt playlist
+    // ("dhurandar" → the Dhurandhar album, no playlists; "dhurandhar" → both).
+    // With the album found, its proper title is the spelling that finds them.
+    if (!found.any((l) => l.kind == 'Playlist')) {
+      final album = found.where((l) => l.kind == 'Album').firstOrNull;
+      if (album != null && album.title.toLowerCase() != queries.last.toLowerCase()) {
+        final more = await _fetchLists(album.title);
+        return mergeLists([found, more.where((l) => l.kind == 'Playlist').toList()]);
+      }
+    }
+    return found;
+  }
+
+  Future<List<SaavnList>> _fetchLists(String q) async {
     try {
       final res = await http
           .get(Uri.parse('$_autocomplete${Uri.encodeQueryComponent(q)}'))
@@ -782,4 +799,35 @@ class JioSaavnService {
           .trim()
           .length <
       3;
+}
+
+/// Filler a listener types around a film/album/artist name that only narrows
+/// JioSaavn's autocomplete ("dhurandar songs", "animal movie all songs").
+final _listFiller = RegExp(
+    r'\b(songs?|playlists?|albums?|movie|film|all|full|hits?|music|ost|soundtrack|gaane|gane|ke|ka|ki)\b',
+    caseSensitive: false);
+
+/// The queries worth asking for [query]: as typed, then with the filler
+/// stripped when that leaves something different. Empty for a blank query.
+List<String> listQueries(String query) {
+  final q = query.trim();
+  if (q.isEmpty) return const [];
+  final bare = q.replaceAll(_listFiller, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (bare.isEmpty || bare.toLowerCase() == q.toLowerCase()) return [q];
+  return [q, bare];
+}
+
+/// One list per URL across several autocomplete answers, albums first then
+/// playlists, keeping the order each answer ranked them in.
+List<SaavnList> mergeLists(Iterable<List<SaavnList>> batches) {
+  final seen = <String>{};
+  final out = <SaavnList>[];
+  for (final kind in const ['Album', 'Playlist']) {
+    for (final b in batches) {
+      for (final l in b) {
+        if (l.kind == kind && seen.add(l.url)) out.add(l);
+      }
+    }
+  }
+  return out;
 }

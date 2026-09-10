@@ -48,4 +48,22 @@ void main() {
     expect(JioSaavnService().parseLists(null), isEmpty);
     expect(JioSaavnService().parseLists({'albums': 'nope'}), isEmpty);
   });
+
+  test('fuzzy: filler words are stripped into a second query', () {
+    expect(listQueries('dhurandar songs'), ['dhurandar songs', 'dhurandar']);
+    expect(listQueries('Animal movie all songs'), ['Animal movie all songs', 'Animal']);
+    expect(listQueries('dhurandhar'), ['dhurandhar']);
+    expect(listQueries('songs'), ['songs']); // nothing left → only as typed
+    expect(listQueries('  '), isEmpty);
+  });
+
+  test('merge: one entry per URL, albums before playlists, ranks kept', () {
+    SaavnList l(String kind, String url) =>
+        (title: url, subtitle: null, image: null, url: url, kind: kind);
+    final merged = mergeLists([
+      [l('Playlist', 'p1'), l('Album', 'a1')],
+      [l('Album', 'a1'), l('Album', 'a2'), l('Playlist', 'p2')],
+    ]);
+    expect(merged.map((e) => e.url), ['a1', 'a2', 'p1', 'p2']);
+  });
 }

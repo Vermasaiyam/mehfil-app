@@ -15,6 +15,7 @@ import '../widgets/artist_row.dart' show ArtistAvatar;
 import '../widgets/song_menu.dart';
 import 'artist_screen.dart';
 import 'player_screen.dart';
+import 'playlist_detail_screen.dart';
 
 /// Shows YouTube matches for a plain search term so the listener picks which
 /// song to play — instead of the app guessing the first result. Dismiss the
@@ -106,6 +107,7 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
   List<Track>? _results;
   List<IndexedSong> _library = const [];
   List<SaavnList> _lists = const [];
+  String? _openingList; // URL of the album/playlist card being saved+opened
   int _token = 0; // guards against an older, slower search finishing last
 
   @override
@@ -193,14 +195,29 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     c.playSearchResult(t);
   }
 
-  /// Open an album/playlist hit: it goes through the ordinary link import, so it
-  /// plays AND is remembered in the library, exactly like a pasted JioSaavn link.
-  void _openList(SaavnList l) {
+  /// Open an album/playlist hit the way a library entry opens: SAVE it to the
+  /// library (resolved like a pasted JioSaavn link), then show its detail screen
+  /// — the songs, ready to play from there. A one-song "album" can't be a list,
+  /// so it plays directly instead.
+  Future<void> _openList(SaavnList l) async {
+    if (_openingList != null) return;
     final c = context.read<PlayerController>();
     FocusManager.instance.primaryFocus
         ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
-    widget.onBeforePlay?.call();
-    c.open(l.url, titleHint: l.title); // opens the player itself
+    setState(() => _openingList = l.url);
+    final err = await c.saveLink(l.url, titleHint: l.title);
+    if (!mounted) return;
+    setState(() => _openingList = null);
+    final saved = c.savedLists.where((e) => e.id == l.url.trim()).firstOrNull;
+    if (err == null && saved != null) {
+      pushOnce(context, PlaylistDetailScreen.route(saved));
+      return;
+    }
+    if (err != null && err.startsWith('That has only one song')) {
+      widget.onBeforePlay?.call();
+      return c.open(l.url, titleHint: l.title);
+    }
+    rootMessenger.showSnackBar(SnackBar(content: Text(err ?? 'Could not open that.')));
   }
 
   /// Keep an album/playlist without playing it.
@@ -234,7 +251,8 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
         // list — as cards: tap plays (and saves) the whole list; the bookmark
         // saves it for later.
         if (_lists.isNotEmpty)
-          _ListsStrip(lists: _lists, onOpen: _openList, onSave: _saveList),
+          _ListsStrip(
+              lists: _lists, busy: _openingList, onOpen: _openList, onSave: _saveList),
         // Your own songs (history / opened playlists) that match — shown
         // first, like Spotify surfaces your library above the catalogue.
         if (_library.isNotEmpty)
@@ -511,8 +529,11 @@ class _ArtistChips extends StatelessWidget {
 
 /// Album / playlist cards for a search, in a horizontal strip above the songs.
 class _ListsStrip extends StatelessWidget {
-  const _ListsStrip({required this.lists, required this.onOpen, required this.onSave});
+  const _ListsStrip(
+      {required this.lists, required this.busy, required this.onOpen, required this.onSave});
   final List<SaavnList> lists;
+  /// URL of the card being opened — shows a spinner over its cover.
+  final String? busy;
   final void Function(SaavnList) onOpen;
   final void Function(SaavnList) onSave;
 
@@ -566,6 +587,20 @@ class _ListsStrip extends StatelessWidget {
                                           Container(color: AppInk.c600)),
                             ),
                           ),
+                          if (l.url == busy)
+                            const Positioned.fill(
+                              child: ColoredBox(
+                                color: Colors.black54,
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2, color: Cream.c50),
+                                  ),
+                                ),
+                              ),
+                            ),
                           // Save for later — without playing it now.
                           Positioned(
                             top: 4,
