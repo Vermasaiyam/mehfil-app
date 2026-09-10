@@ -280,6 +280,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// pause the instant it opens. Cleared by an explicit pause and by restore().
   bool _intendPlaying = false;
 
+  /// Set by an explicit [stop] (notification swiped away, headset STOP, app
+  /// swiped out of recents, queue cleared) and cleared by the next [playAt].
+  /// Only then is the engine's idle reported as idle — which is what makes
+  /// audio_service tear the notification down. See [reportedState].
+  bool _stopped = false;
+
   /// A ceiling on any single `setUrl`. A JioSaavn CDN redirect (or a googlevideo
   /// URL) can connect and then deliver nothing — `setUrl` never returns, no error
   /// fires, and the track sits at 0:00 with `--:--` forever (the "waited minutes
@@ -736,6 +742,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       return;
     }
     _index = index;
+    _stopped = false;
     final token = ++_loadToken;
     final track = _queue[index];
     mlog('play', 'playAt($index) "${track.title}" videoId=${track.videoId} token=$token');
@@ -1640,6 +1647,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       refreshMediaState();
       return;
     }
+    // Nothing loaded (the source was dropped after a long pause, or the song
+    // never loaded) but a song is on deck: a lock-screen / notification play
+    // must reload it — `_player.play()` on an idle engine does nothing, which
+    // read as a dead play button. Mirrors PlayerController.toggle().
+    if (engineIdle && current != null) return playAt(_index);
     await _player.play();
   }
 
@@ -1673,7 +1685,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   @override
   Future<void> stop() async {
+    _stopped = true;
     await _player.stop();
+    _broadcastState(_player.playbackEvent); // report idle → notification down
     await super.stop();
   }
 
@@ -2020,20 +2034,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // notification is expanded. Like is here because the lock screen is where
       // people most want it — and it used to be hidden with only [1,2,3].
       androidCompactActionIndices: const [0, 2, 3],
-      processingState: switch (_player.processingState) {
-        // just_audio drops to idle for an instant between one setUrl and the
-        // next. Reported as idle, Android tears the media notification down and
-        // builds it again — which is the controls vanishing for a beat every
-        // time you skip from the notification itself. While we are knowingly
-        // loading the next track, say loading; idle is for when there is
-        // genuinely nothing to control.
-        ProcessingState.idle =>
-          _loading ? AudioProcessingState.loading : AudioProcessingState.idle,
-        ProcessingState.loading => AudioProcessingState.loading,
-        ProcessingState.buffering => AudioProcessingState.buffering,
-        ProcessingState.ready => AudioProcessingState.ready,
-        ProcessingState.completed => AudioProcessingState.completed,
-      },
+      processingState: reportedState(_player.processingState,
+          loading: _loading, hasSong: current != null, stopped: _stopped),
       playing: playing,
       // Idle = no source loaded; _player.position is the PREVIOUS song's stale
       // value (stop() doesn't zero it), so report 0 for the new/failed song.
@@ -2049,6 +2051,29 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     await _player.dispose();
     _resolver.dispose();
   }
+}
+
+/// What the MediaSession is told about the engine's state. Reported as idle,
+/// audio_service STOPS the service and Android tears the media notification
+/// down — so idle is reserved for when there is genuinely nothing to control:
+/// an empty queue, or an explicit stop. Every other idle engine is a song on
+/// deck that isn't loaded (just_audio drops to idle for an instant between one
+/// setUrl and the next; a long pause drops the stale source; a load failed) and
+/// is reported as loading / paused, so the notification and lock-screen
+/// controls stay up to resume from — `play` then reloads the song.
+AudioProcessingState reportedState(ProcessingState engine,
+    {required bool loading, required bool hasSong, required bool stopped}) {
+  return switch (engine) {
+    ProcessingState.idle => loading
+        ? AudioProcessingState.loading
+        : (hasSong && !stopped)
+            ? AudioProcessingState.ready
+            : AudioProcessingState.idle,
+    ProcessingState.loading => AudioProcessingState.loading,
+    ProcessingState.buffering => AudioProcessingState.buffering,
+    ProcessingState.ready => AudioProcessingState.ready,
+    ProcessingState.completed => AudioProcessingState.completed,
+  };
 }
 
 /// A shuffled copy of [tracks] with the song at [lead] kept first, so shuffle
