@@ -63,6 +63,13 @@ class SongMenu extends StatelessWidget {
     final inLists =
         c.savedLists.where((l) => l.tracks.any((t) => sameSong(t, track))).toList();
 
+    // Drop the search box's focus — and its place in the scope's history —
+    // BEFORE the sheet opens. Otherwise, when the sheet pops, focus is restored
+    // to the box and the keyboard slides up over "Add to queue" / "Add to liked"
+    // (the "keyboard opens on add to queue" report). Same disposition the tab
+    // switch uses, for the same reason.
+    FocusScope.of(context).unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+
     openOnce('songmenu', () => showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
