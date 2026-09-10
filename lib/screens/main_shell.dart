@@ -54,7 +54,9 @@ class _MainShellState extends State<MainShell> {
   final _pasteKey = GlobalKey();
   final _queueKey = GlobalKey();
   final _accountKey = GlobalKey();
-  final _searchKey = GlobalKey<_SearchTabState>();
+  var _searchKey = GlobalKey<_SearchTabState>();
+  // Bumped when a tab is re-tapped: a new key remounts that tab from scratch.
+  final _tabGen = <int>[0, 0, 0];
   // The three tabs live in a swipeable PageView (Home ↔ Search ↔ Library, like
   // WhatsApp/Instagram); the bottom bar animates it and a swipe drives the bar.
   final _pageController = PageController();
@@ -70,7 +72,18 @@ class _MainShellState extends State<MainShell> {
 
   /// Switch bottom tabs — animate the PageView; [_onPageChanged] syncs the rest.
   void _selectTab(int i) {
-    if (_index == i) return;
+    if (_index == i) {
+      // Re-tapping the tab you're on starts it over — scrolled to the top, a
+      // search cleared, its screens back to their first state — by REMOUNTING
+      // it (a fresh key = a fresh widget tree), the way Instagram / YouTube
+      // treat a tap on the current tab. The search tab's GlobalKey is renewed
+      // too, else Flutter would reparent the old state into the new tree.
+      setState(() {
+        _tabGen[i]++;
+        if (i == 1) _searchKey = GlobalKey<_SearchTabState>();
+      });
+      return;
+    }
     _pageController.animateToPage(i,
         duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }
@@ -383,14 +396,19 @@ class _MainShellState extends State<MainShell> {
                   // so scroll positions and the search box survive a tab change.
                   children: [
                     _KeepAlive(
+                      key: ValueKey('home${_tabGen[0]}'),
                       child: _HomeTab(
                           pasteKey: _pasteKey,
                           queueKey: _queueKey,
                           accountKey: _accountKey,
                           onSearchTap: _goToSearch),
                     ),
-                    _KeepAlive(child: _SearchTab(key: _searchKey)),
-                    _KeepAlive(child: _LibraryTab(active: _index == 2)),
+                    _KeepAlive(
+                        key: ValueKey('search${_tabGen[1]}'),
+                        child: _SearchTab(key: _searchKey)),
+                    _KeepAlive(
+                        key: ValueKey('library${_tabGen[2]}'),
+                        child: _LibraryTab(active: _index == 2)),
                   ],
                 ),
               ),
@@ -654,7 +672,7 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
 /// Keeps a PageView child alive when swiped off-screen (so a tab's scroll and
 /// state survive), matching the old IndexedStack's keep-everything behaviour.
 class _KeepAlive extends StatefulWidget {
-  const _KeepAlive({required this.child});
+  const _KeepAlive({super.key, required this.child});
   final Widget child;
   @override
   State<_KeepAlive> createState() => _KeepAliveState();
