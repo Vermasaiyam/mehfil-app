@@ -19,9 +19,9 @@ import '../models/track.dart';
 ///   3. Encrypted responses arrive as `{ "encrypted": true, "payload": b64 }`
 ///      where payload = iv‖ciphertext‖tag; decrypt with the AES key.
 ///
-/// Only used for the one thing the app cannot do well on-device: reading a
-/// Spotify / Apple Music / JioSaavn / Gaana / Deezer list. Everything else
-/// (YouTube resolve, audio) stays on the phone.
+/// Used for what the app cannot do well on-device — reading a non-YouTube list,
+/// a mix, a channel, a Spotify cover or artist name. Everything else (YouTube
+/// resolve, audio) stays on the phone. Every call here carries the handshake.
 class ApiClient {
   static const _ivLength = 12;
   static const _macBits = 128;
@@ -45,17 +45,25 @@ class ApiClient {
         if (AppConfig.apiKey.isNotEmpty) 'X-Mehfil-Key': AppConfig.apiKey,
       };
 
+  /// [_appHeader] plus the encryption handshake — what every backend call
+  /// sends (the public-key fetch itself excepted), so every answer comes back
+  /// as an encrypted envelope. The backend refuses a call without the key
+  /// (ENCRYPTION_REQUIRED) once its stable RSA pair is set — production.
+  Future<Map<String, String>> _encHeaders() async {
+    final header = await _encKeyHeader();
+    return {
+      ..._appHeader,
+      if (header != null) 'X-Enc-Key': header,
+      'Accept': 'application/json',
+    };
+  }
+
   /// Imports a playlist/album/song from a non-YouTube service into a track
   /// list. Throws [ImportException] with a listener-facing message on failure.
   Future<List<Track>> import(String url) async {
-    final header = await _encKeyHeader();
     final res = await http.get(
       Uri.parse('${AppConfig.backendUrl}/api/import?url=${Uri.encodeQueryComponent(url)}'),
-      headers: {
-        ..._appHeader,
-        if (header != null) 'X-Enc-Key': header,
-        'Accept': 'application/json',
-      },
+      headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
 
     final body = _plaintext(res.body);
@@ -102,7 +110,7 @@ class ApiClient {
     try {
       final res = await http
           .get(Uri.parse('${AppConfig.backendUrl}/api/spotify/art?ids=${ids.join(',')}'),
-              headers: _appHeader)
+              headers: await _encHeaders())
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return const {};
       final data = jsonDecode(_plaintext(res.body));
@@ -122,7 +130,7 @@ class ApiClient {
     try {
       final res = await http
           .get(Uri.parse('${AppConfig.backendUrl}/api/spotify/artist?id=$id'),
-              headers: _appHeader)
+              headers: await _encHeaders())
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final data = jsonDecode(_plaintext(res.body));
@@ -141,7 +149,7 @@ class ApiClient {
           .get(
               Uri.parse(
                   '${AppConfig.backendUrl}/api/spotify/resolve?u=${Uri.encodeQueryComponent(shortUrl)}'),
-              headers: _appHeader)
+              headers: await _encHeaders())
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final data = jsonDecode(_plaintext(res.body));
@@ -158,7 +166,7 @@ class ApiClient {
     try {
       final res = await http
           .get(Uri.parse('${AppConfig.backendUrl}/api/deezer/artist?id=$id'),
-              headers: _appHeader)
+              headers: await _encHeaders())
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final data = jsonDecode(_plaintext(res.body));
@@ -177,15 +185,10 @@ class ApiClient {
   /// real playlist page the scraper reads but youtube_explode can't enumerate,
   /// so those must come through here. Returns [] on any failure.
   Future<List<Track>> ytlist(String list) async {
-    final header = await _encKeyHeader();
     final res = await http.get(
       // A limit MUST be sent: the route reads Number(null)=0 as "1 song".
       Uri.parse('${AppConfig.backendUrl}/api/ytlist?list=${Uri.encodeQueryComponent(list)}&limit=200'),
-      headers: {
-        ..._appHeader,
-        if (header != null) 'X-Enc-Key': header,
-        'Accept': 'application/json',
-      },
+      headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) return const [];
     final json = jsonDecode(_plaintext(res.body));
@@ -204,15 +207,10 @@ class ApiClient {
   }
 
   Future<({String title, List<Track> tracks})> mix(String list, String seed) async {
-    final header = await _encKeyHeader();
     final res = await http.get(
       Uri.parse('${AppConfig.backendUrl}/api/ytmix?list='
           '${Uri.encodeQueryComponent(list)}&v=${Uri.encodeQueryComponent(seed)}'),
-      headers: {
-        ..._appHeader,
-        if (header != null) 'X-Enc-Key': header,
-        'Accept': 'application/json',
-      },
+      headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
 
     final json = jsonDecode(_plaintext(res.body));
@@ -244,15 +242,10 @@ class ApiClient {
   /// across" connector. Throws [ImportException] with a listener-facing message.
   Future<({String channel, List<ChannelPlaylist> playlists})> channelPlaylists(
       String channel) async {
-    final header = await _encKeyHeader();
     final res = await http.get(
       Uri.parse(
           '${AppConfig.backendUrl}/api/ytchannel?channel=${Uri.encodeQueryComponent(channel)}'),
-      headers: {
-        ..._appHeader,
-        if (header != null) 'X-Enc-Key': header,
-        'Accept': 'application/json',
-      },
+      headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
 
     final json = jsonDecode(_plaintext(res.body));
