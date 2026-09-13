@@ -7,6 +7,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/branded_footer.dart';
 import '../widgets/artist_row.dart';
+import '../widgets/auto_playlists.dart';
 import '../widgets/connectors.dart';
 import '../widgets/taste_shelf.dart';
 import '../widgets/song_search.dart';
@@ -166,6 +167,9 @@ class LibraryBody extends StatelessWidget {
         // The artist circles lead: habits first, then taste, then a genre
         // fallback, so some artists show even with nothing played.
         const ArtistRow(),
+        // The auto-made playlists — mixes per artist, playlists per genre.
+        const DailyMixesRow(),
+        const RecommendedPlaylistsRow(),
         const TasteShelf(),
         const ArtistShelves(),
         // The same sign-off the home feed ends on — the Library scrolls just as

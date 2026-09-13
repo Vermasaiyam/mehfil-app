@@ -129,11 +129,12 @@ Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) =>
 
 /// As [searchSeeds] but taking the controller directly, so a caller can await it
 /// after another await without touching a (possibly unmounted) BuildContext.
-Future<List<Track>> searchSeedsFor(PlayerController c, List<String> seeds) async {
+Future<List<Track>> searchSeedsFor(PlayerController c, List<String> seeds,
+    {int perSeed = 4, int take = 18}) async {
   final lists = await Future.wait(seeds.map((q) => c.searchJioSaavn(q)));
   final seen = <String>{};
   final out = <Track>[];
-  for (var i = 0; i < 4; i++) {
+  for (var i = 0; i < perSeed; i++) {
     for (final list in lists) {
       if (i >= list.length) continue;
       final t = list[i];
@@ -143,7 +144,7 @@ Future<List<Track>> searchSeedsFor(PlayerController c, List<String> seeds) async
       if (key.isNotEmpty && seen.add(key)) out.add(t);
     }
   }
-  final result = out.take(18).toList();
+  final result = out.take(take).toList();
   // Fold the recommended songs into the local index, so the on-device search
   // finds them too (Made for you / Popular / Because you listened / On Repeat
   // all flow through here). Deduped and capped inside; costs nothing on a repeat.

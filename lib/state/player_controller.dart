@@ -1527,6 +1527,37 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
+  /// The genres for the Recommended playlists row: the ones picked in
+  /// onboarding lead, the rest follow in seed order — so there is always a
+  /// full row. Mirrors the website's recGenreOrder.
+  List<Genre> recGenres(SettingsService s, {int limit = 8}) {
+    final picked = <Genre>[
+      for (final id in s.tasteGenres)
+        if (genreById(id) != null) genreById(id)!,
+    ];
+    final rest = kGenres.where((g) => !s.tasteGenres.contains(g.id));
+    return [...picked, ...rest].take(limit).toList();
+  }
+
+  /// A Recommended playlist as a playlist — "Best of Punjabi": the library's
+  /// copy when already saved (the listener's, with their edits), else a fresh,
+  /// UNSAVED entry built from [tracks] (the genre's lead artists searched side
+  /// by side — see RecommendedPlaylistsRow). Same open/save rules as a Daily
+  /// Mix: tapping opens the playlist screen, listening (or Save) keeps it.
+  SavedList? recPlaylistList(Genre g, List<Track> tracks) {
+    final saved = _saved(recPlaylistId(g.id));
+    if (saved != null) return saved;
+    if (tracks.length < 2) return null;
+    return SavedList(
+      id: recPlaylistId(g.id),
+      title: recPlaylistTitle(g.label),
+      tracks: tracks,
+      savedAt: DateTime.now().millisecondsSinceEpoch,
+      source: 'own',
+      artUrl: tracks.first.thumbnail,
+    );
+  }
+
   /// Keep a list WITHOUT playing it — the plain Save button on a Daily Mix
   /// tile or on an unsaved mix's playlist screen. Stored as-is (not counted as
   /// a play); a list already in the library is left alone.

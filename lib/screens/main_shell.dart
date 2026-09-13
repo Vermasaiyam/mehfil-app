@@ -22,6 +22,7 @@ import '../theme.dart';
 import '../widgets/branded_footer.dart';
 import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
+import '../widgets/auto_playlists.dart';
 import '../widgets/connectors.dart';
 import '../widgets/glass.dart';
 import '../widgets/taste_shelf.dart';
@@ -924,6 +925,10 @@ class _SearchTabState extends State<_SearchTab> {
           // "Browse all" — the colourful station grid Spotify fills its
           // Search page with. Hides itself when no stations are set.
           const BrowseAllGrid(),
+          // The auto-made playlists — mixes per artist, playlists per genre —
+          // so the Search page is a place to browse, never an empty box.
+          const DailyMixesRow(),
+          const RecommendedPlaylistsRow(limit: 6),
           // No second "Search your songs" box here — the bar at the top already
           // searches your songs live (its results show your library first), so a
           // duplicate field only ate space.

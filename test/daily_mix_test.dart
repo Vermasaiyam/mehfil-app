@@ -32,4 +32,14 @@ void main() {
     expect(today, isNot(dailyMixOrder(songs, 'Arijit Singh', 20001)));
     expect(today, isNot(dailyMixOrder(songs, 'Diljit Dosanjh', 20000)));
   });
+
+  test('recommended playlists: their own ids, told apart from mixes', () {
+    expect(recPlaylistId('punjabi'), 'mehfil:rec:punjabi');
+    expect(isRecPlaylist('mehfil:rec:punjabi'), isTrue);
+    expect(isRecPlaylist(dailyMixId('Punjabi')), isFalse);
+    expect(isAutoList('mehfil:rec:punjabi'), isTrue);
+    expect(isAutoList(dailyMixId('Punjabi')), isTrue);
+    expect(isAutoList('mehfil:mixes'), isFalse);
+    expect(recPlaylistTitle('Punjabi'), 'Best of Punjabi');
+  });
 }

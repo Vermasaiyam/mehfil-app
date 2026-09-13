@@ -45,3 +45,18 @@ int dayStamp([DateTime? now]) =>
 /// different tomorrow, and different from another artist's mix.
 List<T> dailyMixOrder<T>(List<T> tracks, String artist, int day) =>
     List.of(tracks)..shuffle(Random(day ^ fnv1a(artist)));
+
+/// Recommended playlists — the OTHER auto-made kind, one per genre ("Best of
+/// Punjabi"), built from that genre's artists. A different section from the
+/// per-artist Daily Mixes; same open / save / sync rules, own id prefix.
+/// Mirrors the website's REC_PREFIX / recPlaylistId / recPlaylistTitle.
+const String recPlaylistPrefix = 'mehfil:rec:';
+
+String recPlaylistId(String genreId) => recPlaylistPrefix + genreId;
+
+bool isRecPlaylist(String id) => id.startsWith(recPlaylistPrefix);
+
+String recPlaylistTitle(String genreLabel) => 'Best of ${genreLabel.trim()}';
+
+/// Whether a saved list is one of the auto-made kinds (a mix or a genre list).
+bool isAutoList(String id) => isDailyMix(id) || isRecPlaylist(id);

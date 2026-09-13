@@ -11,7 +11,6 @@ import '../services/settings_service.dart';
 import '../services/library_service.dart';
 import '../widgets/foreground_ticker.dart';
 import '../services/stations_service.dart';
-import '../services/daily_mix.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/branded_footer.dart';
@@ -19,6 +18,7 @@ import '../widgets/now_playing_shelf.dart';
 import '../widgets/downloads_card.dart';
 import '../widgets/taste_shelf.dart';
 import '../widgets/artist_row.dart';
+import '../widgets/auto_playlists.dart';
 import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
@@ -75,7 +75,8 @@ class HomeIntro extends StatelessWidget {
           const _OnRepeat(),
           // Daily Mixes — one per artist you play a lot, Spotify-style. Rotates
           // its order daily; hides until there are at least two.
-          const _DailyMixes(),
+          const DailyMixesRow(),
+          const RecommendedPlaylistsRow(),
           const SongCarousel(title: 'Jump back in', liked: false),
           const SongCarousel(title: 'Songs you love', liked: true),
           if (hasLists) const _SavedPlaylists(),
@@ -529,258 +530,6 @@ class _OnRepeatState extends State<_OnRepeat> {
 /// Daily Mixes — a horizontal row of per-artist mixes built from the listener's
 /// own history (the controller's [PlayerController.dailyMixes]). Each tile plays
 /// that artist's catalogue, day-shuffled. Hides until there are two mixes.
-class _DailyMixes extends StatefulWidget {
-  const _DailyMixes();
-  @override
-  State<_DailyMixes> createState() => _DailyMixesState();
-}
-
-/// Daily Mixes — auto-made playlists, one per artist, for EVERY listener (see
-/// PlayerController.dailyMixes). Tapping one opens it like any playlist;
-/// listening from there saves it to "Your playlists". A tick marks the mixes
-/// already yours.
-class _DailyMixesState extends State<_DailyMixes> {
-  List<({String name, String? art})> _mixes = const [];
-  int _loadedVersion = -1;
-  int _artistsVersion = -1;
-  String _tasteSig = '';
-  String? _busy;
-
-  Future<void> _load(SettingsService s) async {
-    final c = context.read<PlayerController>();
-    final base = await c.dailyMixes(s);
-    if (!mounted) return;
-    setState(() => _mixes = base); // monograms first…
-    final filled = await Future.wait(base.map((a) => withArtistArt(c, a)));
-    if (mounted) setState(() => _mixes = filled); // …then real covers
-  }
-
-  /// Open the mix's playlist detail screen — not play it. Listening from
-  /// there (Play, Shuffle, a song) is what saves it to "Your playlists".
-  Future<void> _open(PlayerController c, String artist) async {
-    if (_busy != null) return;
-    if (blockedOffline(context, 'Daily Mixes load fresh from the internet — connect to open one.')) {
-      return;
-    }
-    setState(() => _busy = artist);
-    try {
-      final list = await c.dailyMixList(artist);
-      if (!mounted) return;
-      if (list == null) {
-        rootMessenger.showSnackBar(
-            SnackBar(content: Text('Nothing to play for $artist right now.')));
-        return;
-      }
-      await Navigator.of(context).push(PlaylistDetailScreen.route(list));
-    } finally {
-      if (mounted) setState(() => _busy = null);
-    }
-  }
-
-  /// The plain Save on a tile: keep the mix without playing it.
-  Future<void> _save(PlayerController c, String artist) async {
-    if (_busy != null) return;
-    if (blockedOffline(context, 'Daily Mixes load fresh from the internet — connect to save one.')) {
-      return;
-    }
-    setState(() => _busy = artist);
-    try {
-      final list = await c.dailyMixList(artist);
-      if (list == null) {
-        rootMessenger.showSnackBar(
-            SnackBar(content: Text('Nothing to save for $artist right now.')));
-        return;
-      }
-      await c.keepList(list);
-      rootMessenger.showSnackBar(
-          SnackBar(content: Text('Saved “${list.label}” to your playlists.')));
-    } finally {
-      if (mounted) setState(() => _busy = null);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<SettingsService>();
-    // Rebuild when the recommendation source moves (a new song played, a
-    // cross-device warm), a searched artist is recorded, or the taste changes —
-    // the same triggers as the artist row, never every scroll tick.
-    final version = context.select<PlayerController, int>((c) => c.recVersion);
-    final av = context.select<PlayerController, int>((c) => c.artistsVersion);
-    final tasteSig = '${s.tasteArtists.join(",")}|${s.tasteGenres.join(",")}';
-    if (version != _loadedVersion || av != _artistsVersion || tasteSig != _tasteSig) {
-      _loadedVersion = version;
-      _artistsVersion = av;
-      _tasteSig = tasteSig;
-      _load(s);
-    }
-    if (_mixes.isEmpty) return const SizedBox.shrink();
-    final c = context.read<PlayerController>();
-    final saved = context.select<PlayerController, Set<String>>(
-        (c) => {for (final l in c.savedLists) l.id});
-    return Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 2, bottom: 10),
-            child: Text('Daily Mixes',
-                style: TextStyle(
-                    color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
-          ),
-          SizedBox(
-            height: 170,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.zero,
-              itemCount: _mixes.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, i) => _DailyMixTile(
-                mix: _mixes[i],
-                n: i + 1,
-                saved: saved.contains(dailyMixId(_mixes[i].name)),
-                busy: _busy == _mixes[i].name,
-                onTap: () => _open(c, _mixes[i].name),
-                onSave: () => _save(c, _mixes[i].name),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DailyMixTile extends StatelessWidget {
-  const _DailyMixTile(
-      {required this.mix,
-      required this.n,
-      required this.onTap,
-      required this.onSave,
-      this.saved = false,
-      this.busy = false});
-  final ({String name, String? art}) mix;
-  final int n;
-  final bool saved;
-  final bool busy;
-  final VoidCallback onTap;
-  /// The plain Save (+) in the corner — keep the mix without playing it.
-  final VoidCallback onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    final art = mix.art;
-    return Semantics(
-      button: true,
-      label: 'Open Daily Mix $n, ${mix.name}${saved ? ', in your playlists' : ''}',
-      child: GestureDetector(
-        onTap: onTap,
-        child: SizedBox(
-          width: 128,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Stack(
-                  children: [
-                    SizedBox(
-                      width: 128,
-                      height: 128,
-                      child: art == null || art.isEmpty
-                          ? Container(
-                              color: AppInk.c700,
-                              child: Center(
-                                child: Text(
-                                  mix.name.isNotEmpty ? mix.name[0].toUpperCase() : '?',
-                                  style: const TextStyle(
-                                      color: Cream.c400, fontSize: 34, fontWeight: FontWeight.w800),
-                                ),
-                              ),
-                            )
-                          : CachedNetworkImage(
-                              imageUrl: art,
-                              fit: BoxFit.cover,
-                              memCacheWidth: 256,
-                              placeholder: (_, __) => Container(color: AppInk.c700),
-                              errorWidget: (_, __, ___) => Container(color: AppInk.c700),
-                            ),
-                    ),
-                    Positioned(
-                      left: 6,
-                      bottom: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text('Daily Mix $n',
-                            style: const TextStyle(
-                                color: Cream.c50, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                    Positioned(
-                      right: 4,
-                      top: 4,
-                      child: saved
-                          ? Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.55),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.check_rounded, size: 15, color: Gold.c400),
-                            )
-                          : Semantics(
-                              button: true,
-                              label: 'Save Daily Mix $n, ${mix.name}, to your playlists',
-                              child: GestureDetector(
-                                onTap: busy ? null : onSave,
-                                child: Container(
-                                  width: 26,
-                                  height: 26,
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.55),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.add_rounded, size: 17, color: Cream.c50),
-                                ),
-                              ),
-                            ),
-                    ),
-                    if (busy)
-                      Positioned.fill(
-                        child: Container(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          child: const Center(
-                            child: SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Cream.c50),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(mix.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: Cream.c200, fontSize: 12.5, fontWeight: FontWeight.w600)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Shown on a fresh, empty landing — a quiet nudge toward the paste bar above,
 /// so the open space feels intentional instead of unfinished.
 class _EmptyHint extends StatelessWidget {
