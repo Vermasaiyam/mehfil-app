@@ -128,21 +128,44 @@ class AudioCache {
   }
 
   /// Keep the cache bounded: drop the oldest files past the ceiling.
+  ///
+  /// STAT EACH FILE ONCE, AND OFF THE UI THREAD. This used to sort with
+  /// `statSync()` inside the comparator, which is a filesystem syscall per
+  /// COMPARISON — at the 300-file ceiling that is ~2,500 comparisons, so about
+  /// five thousand blocking stats, and `markCached` runs this every time a song
+  /// finishes caching. On a phone that is a visible freeze in the middle of
+  /// listening, which is exactly what it felt like.
+  ///
+  /// Now: walk the directory as a stream, take each file's timestamp once, and
+  /// sort on the value already in hand — n stats instead of ~2n·log n, none of
+  /// them synchronous, and `await for` yields between entries so frames keep
+  /// being drawn while it works.
+  ///
+  /// The POLICY is untouched: same oldest-first order, same [evictionTargets],
+  /// same files deleted.
   Future<void> _evictIfNeeded() async {
     try {
       final dir = await _cacheDir();
-      final files = dir.listSync().whereType<File>().toList()
-        ..sort((a, b) => a.statSync().modified.compareTo(b.statSync().modified));
-      final targets =
-          evictionTargets(files.map((f) => f.uri.pathSegments.last).toList(), _pinned, _maxFiles)
-              .toSet();
+      final dated = <({File file, DateTime modified})>[];
+      await for (final entry in dir.list()) {
+        if (entry is! File) continue;
+        try {
+          dated.add((file: entry, modified: (await entry.stat()).modified));
+        } catch (_) {
+          // Vanished mid-walk (a concurrent clear) — it needs no eviction.
+        }
+      }
+      dated.sort((a, b) => a.modified.compareTo(b.modified));
+      final targets = evictionTargets(
+              dated.map((e) => e.file.uri.pathSegments.last).toList(), _pinned, _maxFiles)
+          .toSet();
       if (targets.isEmpty) return;
-      for (final f in files) {
-        final id = f.uri.pathSegments.last;
+      for (final e in dated) {
+        final id = e.file.uri.pathSegments.last;
         if (!targets.contains(id)) continue;
         _ids.remove(id);
         try {
-          await f.delete();
+          await e.file.delete();
         } catch (_) {}
       }
       await _persist();
@@ -160,10 +183,18 @@ class AudioCache {
     try {
       final dir = await _cacheDir();
       var tracked = 0, total = 0;
-      for (final f in dir.listSync().whereType<File>()) {
-        final size = f.statSync().size;
+      // Streamed and async: Settings opens straight onto this, and a sync walk
+      // of a full cache held the sheet's first frame.
+      await for (final entry in dir.list()) {
+        if (entry is! File) continue;
+        final int size;
+        try {
+          size = (await entry.stat()).size;
+        } catch (_) {
+          continue; // gone while we walked
+        }
         total += size;
-        final id = f.uri.pathSegments.last;
+        final id = entry.uri.pathSegments.last;
         if (_ids.contains(id) || _pinned.contains(id)) tracked += size;
       }
       return (tracked: tracked, total: total);
@@ -179,10 +210,11 @@ class AudioCache {
     await _ensure();
     try {
       final dir = await _cacheDir();
-      for (final f in dir.listSync().whereType<File>()) {
-        if (_pinned.contains(f.uri.pathSegments.last)) continue;
+      await for (final entry in dir.list()) {
+        if (entry is! File) continue;
+        if (_pinned.contains(entry.uri.pathSegments.last)) continue;
         try {
-          await f.delete();
+          await entry.delete();
         } catch (_) {}
       }
     } catch (_) {}
@@ -198,9 +230,10 @@ class AudioCache {
     await _ensure();
     try {
       final dir = await _cacheDir();
-      for (final f in dir.listSync().whereType<File>()) {
+      await for (final entry in dir.list()) {
+        if (entry is! File) continue;
         try {
-          await f.delete();
+          await entry.delete();
         } catch (_) {}
       }
     } catch (_) {}
