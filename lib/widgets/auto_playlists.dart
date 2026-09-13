@@ -96,8 +96,11 @@ class _DailyMixesRowState extends State<DailyMixesRow> {
 }
 
 class RecommendedPlaylistsRow extends StatefulWidget {
-  const RecommendedPlaylistsRow({super.key, this.limit = 8});
+  const RecommendedPlaylistsRow({super.key, this.limit = 8, this.vertical = false});
   final int limit;
+  /// A two-column grid that scrolls with the page (the home) instead of a
+  /// sideways row (Search, Library).
+  final bool vertical;
   @override
   State<RecommendedPlaylistsRow> createState() => _RecommendedPlaylistsRowState();
 }
@@ -130,6 +133,7 @@ class _RecommendedPlaylistsRowState extends State<RecommendedPlaylistsRow> {
     return _AutoRow(
       title: 'Recommended playlists',
       wide: true,
+      vertical: widget.vertical,
       tiles: [
         for (final g in genres)
           _AutoTileData(
@@ -162,11 +166,14 @@ class _AutoRow extends StatefulWidget {
     required this.tiles,
     required this.build,
     this.wide = false,
+    this.vertical = false,
   });
   final String title;
   final List<_AutoTileData> tiles;
   final Future<SavedList?> Function(_AutoTileData tile) build;
   final bool wide;
+  /// Stack the tiles in a two-column grid that scrolls with the page.
+  final bool vertical;
 
   @override
   State<_AutoRow> createState() => _AutoRowState();
@@ -225,27 +232,51 @@ class _AutoRowState extends State<_AutoRow> {
                 style: const TextStyle(
                     color: Cream.c50, fontSize: 16, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
           ),
-          SizedBox(
-            height: h + 42,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.zero,
-              itemCount: widget.tiles.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, i) {
-                final t = widget.tiles[i];
-                return _AutoTile(
-                  tile: t,
-                  width: w,
-                  height: h,
-                  saved: saved.contains(t.id),
-                  busy: _busy == t.id,
-                  onTap: () => _open(t),
-                  onSave: () => _save(t),
-                );
-              },
+          if (widget.vertical)
+            // Two columns, sized to the space given, scrolling with the page.
+            LayoutBuilder(builder: (context, box) {
+              const gap = 12.0;
+              final tw = (box.maxWidth - gap) / 2;
+              final th = tw * 0.62;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final t in widget.tiles)
+                    _AutoTile(
+                      tile: t,
+                      width: tw,
+                      height: th,
+                      saved: saved.contains(t.id),
+                      busy: _busy == t.id,
+                      onTap: () => _open(t),
+                      onSave: () => _save(t),
+                    ),
+                ],
+              );
+            })
+          else
+            SizedBox(
+              height: h + 42,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.zero,
+                itemCount: widget.tiles.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, i) {
+                  final t = widget.tiles[i];
+                  return _AutoTile(
+                    tile: t,
+                    width: w,
+                    height: h,
+                    saved: saved.contains(t.id),
+                    busy: _busy == t.id,
+                    onTap: () => _open(t),
+                    onSave: () => _save(t),
+                  );
+                },
+              ),
             ),
-          ),
         ],
       ),
     );

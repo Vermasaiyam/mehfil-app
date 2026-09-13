@@ -76,7 +76,9 @@ class HomeIntro extends StatelessWidget {
           // Daily Mixes — one per artist you play a lot, Spotify-style. Rotates
           // its order daily; hides until there are at least two.
           const DailyMixesRow(),
-          const RecommendedPlaylistsRow(),
+          // Stacked on the home — a grid that scrolls with the page — where
+          // Search and Library keep the sideways row.
+          const RecommendedPlaylistsRow(vertical: true),
           const SongCarousel(title: 'Jump back in', liked: false),
           const SongCarousel(title: 'Songs you love', liked: true),
           if (hasLists) const _SavedPlaylists(),
