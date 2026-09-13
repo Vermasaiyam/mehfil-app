@@ -303,6 +303,39 @@ class _SelectableSongsState extends State<SelectableSongs> {
   final Set<String> _removed = {};
   bool get _selecting => _sel.isNotEmpty;
 
+  @override
+  void didUpdateWidget(covariant SelectableSongs old) {
+    super.didUpdateWidget(old);
+    // Once the list itself no longer has a song, its hide is spent — so a song
+    // removed and later played again shows up like any other.
+    _removed.removeWhere((id) => !widget.songs.any((s) => s.videoId == id));
+  }
+
+  /// Remove from history with a 5-second Undo (menu item and swipe alike). The
+  /// row hides at once; the REAL removal — a tombstone that syncs to the
+  /// account — only happens when the snackbar closes without Undo, so undoing
+  /// costs nothing and needs no un-sync. A second removal commits the first:
+  /// Undo always means the latest one.
+  void _removeSoft(SongEntry s) {
+    final onRemove = widget.onRemoveFromHistory;
+    if (onRemove == null) return;
+    setState(() => _removed.add(s.videoId));
+    rootMessenger.hideCurrentSnackBar();
+    final bar = rootMessenger.showSnackBar(SnackBar(
+      content: Text('Removed from history', maxLines: 1, overflow: TextOverflow.ellipsis),
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(label: 'Undo', textColor: Gold.c400, onPressed: () {}),
+    ));
+    if (bar == null) return onRemove(s.videoId); // no messenger to wait on
+    bar.closed.then((reason) {
+      if (reason == SnackBarClosedReason.action) {
+        if (mounted) setState(() => _removed.remove(s.videoId));
+      } else {
+        onRemove(s.videoId);
+      }
+    });
+  }
+
   void _toggle(String id) => setState(() {
         _sel.contains(id) ? _sel.remove(id) : _sel.add(id);
       });
@@ -328,9 +361,7 @@ class _SelectableSongsState extends State<SelectableSongs> {
       selected: _sel.contains(s.videoId),
       onSelectToggle: () => _toggle(s.videoId),
       onLongPress: () => _toggle(s.videoId),
-      onRemoveFromHistory: widget.onRemoveFromHistory == null
-          ? null
-          : () => widget.onRemoveFromHistory!(s.videoId),
+      onRemoveFromHistory: widget.onRemoveFromHistory == null ? null : () => _removeSoft(s),
     );
     final onRemove = widget.onRemoveFromHistory;
     // History rows swipe left to remove (the menu's "Remove from history" stays
@@ -339,10 +370,7 @@ class _SelectableSongsState extends State<SelectableSongs> {
     return Dismissible(
       key: ValueKey('hist:${s.videoId}'),
       direction: DismissDirection.endToStart,
-      onDismissed: (_) {
-        setState(() => _removed.add(s.videoId)); // hide now, before the refetch
-        onRemove(s.videoId);
-      },
+      onDismissed: (_) => _removeSoft(s),
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 22),
