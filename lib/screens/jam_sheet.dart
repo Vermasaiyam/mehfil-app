@@ -11,6 +11,7 @@ import 'auth_sheet.dart';
 import '../services/jam.dart';
 import '../services/jam_service.dart';
 import '../theme.dart';
+import '../widgets/sheet_frame.dart';
 import 'jam_scan_screen.dart';
 import 'playlist_share_sheet.dart';
 
@@ -114,18 +115,9 @@ class _JamSheetState extends State<_JamSheet> {
     final jam = context.watch<JamService>();
     final signedIn = context.watch<AuthService>().user != null;
 
-    return SafeArea(
-      // Lift the whole sheet above the on-screen keyboard so the join-code field
-      // is never hidden behind it.
-      child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: Container(
-        decoration: const BoxDecoration(
-          color: AppInk.c800,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-        child: Column(
+    return SheetFrame(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -170,8 +162,6 @@ class _JamSheetState extends State<_JamSheet> {
               ..._startOrJoin(jam),
           ],
         ),
-        ),
-      ),
     );
   }
 

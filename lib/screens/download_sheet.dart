@@ -10,6 +10,7 @@ import '../models/track.dart';
 import '../nav.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/sheet_frame.dart';
 
 /// The whole download journey from a tap: pick a format, then a live list of
 /// every song being downloaded — each cancellable on its own, plus Cancel all —
@@ -452,26 +453,12 @@ class _FormatPickerState extends State<_FormatPicker> {
     final what = widget.count == 1 ? 'this song' : '${widget.count} songs';
     final audioBytes = _sizes?.audio;
     final video = _sizes?.video ?? const <({String label, int bytes})>[];
-    return SafeArea(
-      top: false,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppInk.c800,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-        child: Column(
+    return SheetFrame(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                      color: Colors.white24, borderRadius: BorderRadius.circular(2))),
-            ),
-            const SizedBox(height: 16),
             Text('Download $what',
                 style: const TextStyle(
                     color: Cream.c50, fontSize: 18, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
@@ -519,7 +506,6 @@ class _FormatPickerState extends State<_FormatPicker> {
               ],
           ],
         ),
-      ),
     );
   }
 }

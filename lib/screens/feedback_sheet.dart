@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/feedback_service.dart';
 import '../theme.dart';
+import '../widgets/sheet_frame.dart';
 import '../nav.dart';
 
 /// A word about Mehfil. A message, an optional rating, nothing on the side —
@@ -55,29 +56,12 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottom),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: AppInk.c800,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          child: Column(
+    return SheetFrame(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                      color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              const SizedBox(height: 18),
               const Text('Tell us what you think',
                   style: TextStyle(
                       color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
@@ -131,8 +115,6 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }

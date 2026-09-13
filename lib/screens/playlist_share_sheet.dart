@@ -17,6 +17,7 @@ import '../theme.dart';
 import 'home_intro.dart' show PlaylistCover;
 import '../widgets/artist_row.dart' show ArtistAvatar;
 import '../nav.dart';
+import '../widgets/sheet_frame.dart';
 
 /// The "Share this playlist" sheet — Spotify's beautiful share card. It shows a
 /// rendered card (cover collage, name, owner, first songs, the Mehfil wordmark)
@@ -317,9 +318,8 @@ class _ShareSheetState extends State<_ShareSheet> {
     // card + buttons need, and the card itself scales down to the width it has
     // (FittedBox) — captured at its own full size regardless, so the shared
     // image is never a scaled-down one.
-    final body = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, panel ? 6 : 10, 20, 20),
-      child: Column(
+    final pad = EdgeInsets.fromLTRB(20, panel ? 6 : 10, 20, 20);
+    final column = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (panel)
@@ -402,18 +402,14 @@ class _ShareSheetState extends State<_ShareSheet> {
               ),
             ],
           ],
-        ),
-    );
-    if (panel) return Material(color: AppInk.c800, child: body);
-    return SafeArea(
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppInk.c800,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-        ),
-        child: body,
-      ),
-    );
+        );
+    if (panel) {
+      return Material(
+          color: AppInk.c800, child: SingleChildScrollView(padding: pad, child: column));
+    }
+    // Capped and scrollable, with the frame's scrollbar and edge fade; the
+    // handle is the column's own (it doubles as the Card/Story header row).
+    return SheetFrame(handle: false, padding: pad, child: column);
   }
 }
 

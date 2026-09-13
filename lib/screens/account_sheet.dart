@@ -14,6 +14,7 @@ import 'playlist_share_sheet.dart' show showAppShareSheet;
 import '../services/greeting.dart';
 import '../services/stats_service.dart';
 import '../theme.dart';
+import '../widgets/sheet_frame.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
 import 'about_screen.dart';
@@ -32,29 +33,12 @@ class AccountSheet extends StatelessWidget {
     final user = auth.user;
     final hello = greetingFor(DateTime.now()).hello;
 
-    return SafeArea(
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppInk.c800,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        // Scrollable: with the guest pitch card added, the content can outrun a
-        // short screen. A bottom sheet won't scroll on its own.
-        child: SingleChildScrollView(
-          child: Column(
+    return SheetFrame(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                    color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 18),
             Text(user == null ? hello : '$hello, ${user.name}',
                 style: const TextStyle(
                     color: Cream.c50, fontSize: 20, fontFamily: 'Montserrat', fontWeight: FontWeight.w700)),
@@ -230,8 +214,6 @@ class AccountSheet extends StatelessWidget {
             ),
           ],
         ),
-        ),
-      ),
     );
   }
 

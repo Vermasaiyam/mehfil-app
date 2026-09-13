@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../services/settings_service.dart';
 import '../theme.dart';
+import '../widgets/sheet_frame.dart';
 
 /// A graphic equalizer (Android). Reads the device's band set from the audio
 /// engine, draws a vertical fader per band plus a bass-boost slider, and writes
@@ -59,14 +60,9 @@ class _EqualizerSheetState extends State<EqualizerSheet> {
   @override
   Widget build(BuildContext context) {
     final set = context.watch<SettingsService>();
-    return SafeArea(
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppInk.c800,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-        child: Column(
+    return SheetFrame(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -139,7 +135,6 @@ class _EqualizerSheetState extends State<EqualizerSheet> {
             ],
           ],
         ),
-      ),
     );
   }
 }
