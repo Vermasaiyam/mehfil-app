@@ -340,8 +340,21 @@ class _ActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
+    // An unsaved list (a Daily Mix opened to look at) gets a plain Save —
+    // keep it without playing. Gone once it is in the library.
+    final kept = c.savedLists.any((e) => e.id == list.id);
     return Row(
       children: [
+        if (!kept)
+          IconButton(
+            tooltip: 'Save to your playlists',
+            icon: const Icon(Icons.bookmark_add_outlined, color: Cream.c200, size: 22),
+            onPressed: () async {
+              await c.keepList(list);
+              rootMessenger.showSnackBar(
+                  SnackBar(content: Text('Saved “${list.label}” to your playlists.')));
+            },
+          ),
         PlaylistOfflineButton(list: list),
         IconButton(
           tooltip: 'Share',

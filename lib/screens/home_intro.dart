@@ -577,6 +577,28 @@ class _DailyMixesState extends State<_DailyMixes> {
     }
   }
 
+  /// The plain Save on a tile: keep the mix without playing it.
+  Future<void> _save(PlayerController c, String artist) async {
+    if (_busy != null) return;
+    if (blockedOffline(context, 'Daily Mixes load fresh from the internet — connect to save one.')) {
+      return;
+    }
+    setState(() => _busy = artist);
+    try {
+      final list = await c.dailyMixList(artist);
+      if (list == null) {
+        rootMessenger.showSnackBar(
+            SnackBar(content: Text('Nothing to save for $artist right now.')));
+        return;
+      }
+      await c.keepList(list);
+      rootMessenger.showSnackBar(
+          SnackBar(content: Text('Saved “${list.label}” to your playlists.')));
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<SettingsService>();
@@ -620,6 +642,7 @@ class _DailyMixesState extends State<_DailyMixes> {
                 saved: saved.contains(dailyMixId(_mixes[i].name)),
                 busy: _busy == _mixes[i].name,
                 onTap: () => _open(c, _mixes[i].name),
+                onSave: () => _save(c, _mixes[i].name),
               ),
             ),
           ),
@@ -634,6 +657,7 @@ class _DailyMixTile extends StatelessWidget {
       {required this.mix,
       required this.n,
       required this.onTap,
+      required this.onSave,
       this.saved = false,
       this.busy = false});
   final ({String name, String? art}) mix;
@@ -641,6 +665,8 @@ class _DailyMixTile extends StatelessWidget {
   final bool saved;
   final bool busy;
   final VoidCallback onTap;
+  /// The plain Save (+) in the corner — keep the mix without playing it.
+  final VoidCallback onSave;
 
   @override
   Widget build(BuildContext context) {
@@ -695,20 +721,36 @@ class _DailyMixTile extends StatelessWidget {
                                 color: Cream.c50, fontSize: 10.5, fontWeight: FontWeight.w700)),
                       ),
                     ),
-                    if (saved)
-                      Positioned(
-                        right: 6,
-                        top: 6,
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.check_rounded, size: 14, color: Gold.c400),
-                        ),
-                      ),
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      child: saved
+                          ? Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.check_rounded, size: 15, color: Gold.c400),
+                            )
+                          : Semantics(
+                              button: true,
+                              label: 'Save Daily Mix $n, ${mix.name}, to your playlists',
+                              child: GestureDetector(
+                                onTap: busy ? null : onSave,
+                                child: Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.55),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.add_rounded, size: 17, color: Cream.c50),
+                                ),
+                              ),
+                            ),
+                    ),
                     if (busy)
                       Positioned.fill(
                         child: Container(

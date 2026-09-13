@@ -1527,6 +1527,16 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
+  /// Keep a list WITHOUT playing it — the plain Save button on a Daily Mix
+  /// tile or on an unsaved mix's playlist screen. Stored as-is (not counted as
+  /// a play); a list already in the library is left alone.
+  Future<void> keepList(SavedList entry) async {
+    if (_saved(entry.id) != null) return;
+    await _library.save(entry);
+    await _loadLibrary();
+    _scheduleSync();
+  }
+
   /// The circular "artists" seed for the home + search screens, Spotify-style.
   /// Waterfall — the listener's habits, then taste, then a fallback:
   ///   1. Artists this device actually plays, recency-first, each with a cover
