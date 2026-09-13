@@ -8,6 +8,7 @@ import '../services/songs_service.dart';
 import '../services/stations_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/branded_footer.dart';
 import '../widgets/offline_dialog.dart';
 import 'playlist_share_sheet.dart' show showLikedShareSheet;
 import '../widgets/song_menu.dart';
@@ -101,6 +102,7 @@ class LikedSongsBody extends StatelessWidget {
             onShuffle: () =>
                 c.shuffle ? c.toggleShuffle() : c.playLikedShuffled(tracks()),
           ),
+          footer: const BrandedFooter(message: 'Every song you have hearted lives here.'),
         );
       },
     );
@@ -248,7 +250,10 @@ class HistoryBody extends StatelessWidget {
           );
         }
         return SelectableSongs(
-            songs: history, groupByDate: true, onRemoveFromHistory: c.removeFromHistory);
+            songs: history,
+            groupByDate: true,
+            onRemoveFromHistory: c.removeFromHistory,
+            footer: const BrandedFooter(message: 'Everything you have played, newest first.'));
       },
     );
   }
@@ -280,6 +285,7 @@ class SelectableSongs extends StatefulWidget {
       required this.songs,
       this.groupByDate = false,
       this.header,
+      this.footer,
       this.onRemoveFromHistory});
 
   /// When set (the History view), each row's menu offers "Remove from history".
@@ -289,6 +295,11 @@ class SelectableSongs extends StatefulWidget {
 
   /// An optional card that scrolls above the list (Liked Songs' gradient header).
   final Widget? header;
+
+  /// An optional block that scrolls BELOW the last song — the branded sign-off
+  /// in Liked and History. Opt-in, so the song lists that are embedded inside
+  /// other scrollables do not suddenly grow a footer.
+  final Widget? footer;
 
   @override
   State<SelectableSongs> createState() => _SelectableSongsState();
@@ -423,6 +434,7 @@ class _SelectableSongsState extends State<SelectableSongs> {
     } else {
       rows.addAll(songs.map(_tile));
     }
+    if (widget.footer != null) rows.add(widget.footer!);
 
     return Column(
       children: [

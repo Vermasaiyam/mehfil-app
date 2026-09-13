@@ -19,6 +19,7 @@ import '../services/jam_service.dart';
 import '../state/player_controller.dart';
 import '../services/perf.dart';
 import '../theme.dart';
+import '../widgets/branded_footer.dart';
 import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
 import '../widgets/connectors.dart';
@@ -935,6 +936,10 @@ class _SearchTabState extends State<_SearchTab> {
           // taste, then what you've been playing.
           const TasteShelf(),
           const ArtistShelves(),
+          // The same sign-off the home feed ends on, so a browse that scrolls
+          // this far finishes rather than just stopping. Browse only — under
+          // three live search hits it would read as noise, not an ending.
+          const BrandedFooter(message: 'The rest is a search away.'),
         ],
       );
 

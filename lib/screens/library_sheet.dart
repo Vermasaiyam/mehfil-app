@@ -5,6 +5,7 @@ import '../nav.dart';
 import '../services/library_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import '../widgets/branded_footer.dart';
 import '../widgets/artist_row.dart';
 import '../widgets/connectors.dart';
 import '../widgets/taste_shelf.dart';
@@ -167,6 +168,9 @@ class LibraryBody extends StatelessWidget {
         const ArtistRow(),
         const TasteShelf(),
         const ArtistShelves(),
+        // The same sign-off the home feed ends on — the Library scrolls just as
+        // far and used to stop on nothing, which reads as a list cut short.
+        const BrandedFooter(message: 'Everything you have saved, in one place.'),
       ],
     );
   }
