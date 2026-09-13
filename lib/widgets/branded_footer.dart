@@ -14,7 +14,10 @@ import '../theme.dart';
 /// Purely presentational: no state, no controller, safe to drop at the end of
 /// any scrollable.
 class BrandedFooter extends StatelessWidget {
-  const BrandedFooter({super.key, this.message = 'Your everyday music companion'});
+  const BrandedFooter({
+    super.key,
+    this.message = 'Your everyday music companion',
+  });
 
   /// The one line that changes between tabs.
   ///
@@ -27,18 +30,24 @@ class BrandedFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Full width, always: inside a parent Column that aligns its children to
+    // the start (Search, Library) this used to shrink to its widest line and
+    // sit against the left edge — centred within itself, not on the screen.
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 34, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            height: 1,
-            constraints: const BoxConstraints(maxWidth: 220),
-            margin: const EdgeInsets.only(bottom: 22),
-            color: Cream.c50.withValues(alpha: 0.06),
-          ),
-          Text('महफ़िल',
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 1,
+              constraints: const BoxConstraints(maxWidth: 220),
+              margin: const EdgeInsets.only(bottom: 22),
+              color: Cream.c50.withValues(alpha: 0.06),
+            ),
+            Text(
+              'महफ़िल',
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -48,37 +57,53 @@ class BrandedFooter extends StatelessWidget {
                 letterSpacing: -1.0,
                 height: 1.0,
                 color: Cream.c50.withValues(alpha: 0.16),
-              )),
-          const SizedBox(height: 10),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text('Crafted with ',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Crafted with ',
                   style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Cream.c200.withValues(alpha: 0.55))),
-              const Icon(Icons.favorite, size: 13, color: Color(0xFFE53935)),
-              Text(' in India',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Cream.c200.withValues(alpha: 0.55),
+                  ),
+                ),
+                const Icon(Icons.favorite, size: 13, color: Color(0xFFE53935)),
+                Text(
+                  ' in India',
                   style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Cream.c200.withValues(alpha: 0.55))),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Cream.c400.withValues(alpha: 0.55))),
-          const SizedBox(height: 10),
-          Text('© ${DateTime.now().year} महफ़िल',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Cream.c200.withValues(alpha: 0.55),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              message,
               textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 10.5,
-                  letterSpacing: 0.2,
-                  color: Cream.c400.withValues(alpha: 0.45))),
-        ],
+                fontSize: 11,
+                color: Cream.c400.withValues(alpha: 0.55),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '© ${DateTime.now().year} महफ़िल',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 10.5,
+                letterSpacing: 0.2,
+                color: Cream.c400.withValues(alpha: 0.45),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
