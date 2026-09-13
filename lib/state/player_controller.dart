@@ -1585,8 +1585,11 @@ class PlayerController extends ChangeNotifier {
       // Artists the listener just searched/opened come first, so a fresh search
       // shows in the row right away (then their played artists, taste, genres).
       for (final r in await recentArtists.all()) (name: r.name, art: r.art),
+      // A song's credit is often several names ("Anirudh Ravichander, Singer
+      // Prabha"); each becomes its own artist, or a Daily Mix tile would carry
+      // the whole credit and a search for it would find nothing.
       for (final e in await songs.history())
-        (name: e.artist ?? '', art: e.toTrack().thumbnail),
+        for (final n in artistNames(e.artist)) (name: n, art: e.toTrack().thumbnail),
       for (final a in s.tasteArtists) (name: a, art: null),
       for (final id in s.tasteGenres)
         for (final a in genreById(id)?.artists ?? const <String>[])
