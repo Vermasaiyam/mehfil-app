@@ -172,12 +172,26 @@ class AboutScreen extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 12),
+          // Both legal pages live on the website, so there is one copy of each
+          // to keep true rather than two that drift. Wrapped so they stack
+          // instead of overflowing at large text sizes.
           Center(
-            child: TextButton(
-              onPressed: () => launchUrl(Uri.parse('https://mehfilmusic.vercel.app/privacy'),
-                  mode: LaunchMode.externalApplication),
-              child: Text('Read the full privacy page',
-                  style: TextStyle(color: Gold.c400, fontSize: 13)),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: () => launchUrl(Uri.parse('https://mehfilmusic.vercel.app/privacy'),
+                      mode: LaunchMode.externalApplication),
+                  child: Text('Read the full privacy page',
+                      style: TextStyle(color: Gold.c400, fontSize: 13)),
+                ),
+                TextButton(
+                  onPressed: () => launchUrl(Uri.parse('https://mehfilmusic.vercel.app/terms'),
+                      mode: LaunchMode.externalApplication),
+                  child: Text('Terms of use',
+                      style: TextStyle(color: Gold.c400, fontSize: 13)),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 24),
