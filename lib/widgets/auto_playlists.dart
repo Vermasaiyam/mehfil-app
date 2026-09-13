@@ -112,9 +112,12 @@ class _RecommendedPlaylistsRowState extends State<RecommendedPlaylistsRow> {
   String _sig = '';
 
   Future<void> _covers(PlayerController c, List<Genre> genres) async {
-    for (final g in genres) {
-      if (g.artists.isEmpty || _art.containsKey(g.id)) continue;
-      final a = await withArtistArt(c, (name: g.artists.first, art: null));
+    // No two genres wear the same face (coverArtists).
+    final leads = coverArtists([for (final g in genres) g.artists]);
+    for (var i = 0; i < genres.length; i++) {
+      final g = genres[i];
+      if (leads[i].isEmpty || _art.containsKey(g.id)) continue;
+      final a = await withArtistArt(c, (name: leads[i], art: null));
       if (!mounted) return;
       setState(() => _art[g.id] = a.art);
     }

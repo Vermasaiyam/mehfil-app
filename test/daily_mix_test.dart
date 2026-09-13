@@ -42,4 +42,14 @@ void main() {
     expect(isAutoList('mehfil:mixes'), isFalse);
     expect(recPlaylistTitle('Punjabi'), 'Best of Punjabi');
   });
+
+  test('each genre fronts a different artist for its cover', () {
+    expect(
+        coverArtists([
+          ['Arijit Singh', 'Pritam'],
+          ['Arijit Singh', 'Atif Aslam'],
+          ['Arijit Singh'], // nothing else left — keeps its own lead
+        ]),
+        ['Arijit Singh', 'Atif Aslam', 'Arijit Singh']);
+  });
 }

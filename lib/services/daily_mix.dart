@@ -60,3 +60,20 @@ String recPlaylistTitle(String genreLabel) => 'Best of ${genreLabel.trim()}';
 
 /// Whether a saved list is one of the auto-made kinds (a mix or a genre list).
 bool isAutoList(String id) => isDailyMix(id) || isRecPlaylist(id);
+
+/// One cover artist per genre, no two the same: the first of a genre's artists
+/// not already fronting an earlier genre — Bollywood and Romance both lead with
+/// Arijit Singh, and two tiles wearing one face read as a duplicate. Mirrors
+/// the website's coverArtists. Takes the artist lists, one per genre.
+List<String> coverArtists(List<List<String>> genreArtists) {
+  final used = <String>{};
+  return [
+    for (final artists in genreArtists)
+      () {
+        final pick = artists.firstWhere((a) => !used.contains(a.toLowerCase()),
+            orElse: () => artists.isEmpty ? '' : artists.first);
+        used.add(pick.toLowerCase());
+        return pick;
+      }(),
+  ];
+}
