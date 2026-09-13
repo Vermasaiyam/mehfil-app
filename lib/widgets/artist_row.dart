@@ -20,14 +20,26 @@ class ArtistRow extends StatefulWidget {
   State<ArtistRow> createState() => _ArtistRowState();
 }
 
+/// A real cover for an artist that has none yet — a song's art stands in for
+/// the artist, from a quick JioSaavn search. Cached for the app's life, so the
+/// seed artists aren't refetched every recVersion bump. Shared by the artist
+/// row and the Daily Mixes tiles, which show the same artists.
+final Map<String, String?> _artCache = {};
+Future<({String name, String? art})> withArtistArt(
+    PlayerController c, ({String name, String? art}) a) async {
+  if (a.art != null) return a;
+  if (_artCache.containsKey(a.name)) return (name: a.name, art: _artCache[a.name]);
+  final hits = await c.searchJioSaavn(a.name);
+  final art = hits.isNotEmpty ? hits.first.thumbnail : null;
+  _artCache[a.name] = art;
+  return (name: a.name, art: art);
+}
+
 class _ArtistRowState extends State<ArtistRow> {
   List<({String name, String? art})> _artists = const [];
   int _loadedVersion = -1;
   int _artistsVersion = -1;
   String _tasteSig = '';
-  // A real cover per artist (a song's art stands in for the artist), cached
-  // across reloads so the seed artists aren't refetched every recVersion bump.
-  static final Map<String, String?> _artCache = {};
 
   Future<void> _reload(SettingsService s) async {
     final c = context.read<PlayerController>();
@@ -38,14 +50,7 @@ class _ArtistRowState extends State<ArtistRow> {
     // …then fill in a real image for each, so the row isn't all letter tiles.
     // A played artist already has a cover; a seed artist gets one from a quick
     // JioSaavn search (cached). Runs in parallel; hides the network latency.
-    final filled = await Future.wait(base.map((a) async {
-      if (a.art != null) return a;
-      if (_artCache.containsKey(a.name)) return (name: a.name, art: _artCache[a.name]);
-      final hits = await c.searchJioSaavn(a.name);
-      final art = hits.isNotEmpty ? hits.first.thumbnail : null;
-      _artCache[a.name] = art;
-      return (name: a.name, art: art);
-    }));
+    final filled = await Future.wait(base.map((a) => withArtistArt(c, a)));
     if (mounted) setState(() => _artists = filled);
   }
 

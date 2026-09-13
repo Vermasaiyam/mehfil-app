@@ -11,6 +11,7 @@ import '../services/settings_service.dart';
 import '../services/library_service.dart';
 import '../widgets/foreground_ticker.dart';
 import '../services/stations_service.dart';
+import '../services/daily_mix.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/branded_footer.dart';
@@ -534,26 +535,67 @@ class _DailyMixes extends StatefulWidget {
   State<_DailyMixes> createState() => _DailyMixesState();
 }
 
+/// Daily Mixes — auto-made playlists, one per artist, for EVERY listener (see
+/// PlayerController.dailyMixes). Tapping one opens it like any playlist;
+/// listening from there saves it to "Your playlists". A tick marks the mixes
+/// already yours.
 class _DailyMixesState extends State<_DailyMixes> {
-  List<({String artist, String? art, int count})> _mixes = const [];
-  int _seenVersion = -1;
+  List<({String name, String? art})> _mixes = const [];
+  int _loadedVersion = -1;
+  int _artistsVersion = -1;
+  String _tasteSig = '';
+  String? _busy;
 
-  Future<void> _load() async {
-    final m = await context.read<PlayerController>().dailyMixes();
-    if (mounted) setState(() => _mixes = m);
+  Future<void> _load(SettingsService s) async {
+    final c = context.read<PlayerController>();
+    final base = await c.dailyMixes(s);
+    if (!mounted) return;
+    setState(() => _mixes = base); // monograms first…
+    final filled = await Future.wait(base.map((a) => withArtistArt(c, a)));
+    if (mounted) setState(() => _mixes = filled); // …then real covers
+  }
+
+  /// Open the mix's playlist detail screen — not play it. Listening from
+  /// there (Play, Shuffle, a song) is what saves it to "Your playlists".
+  Future<void> _open(PlayerController c, String artist) async {
+    if (_busy != null) return;
+    if (blockedOffline(context, 'Daily Mixes load fresh from the internet — connect to open one.')) {
+      return;
+    }
+    setState(() => _busy = artist);
+    try {
+      final list = await c.dailyMixList(artist);
+      if (!mounted) return;
+      if (list == null) {
+        rootMessenger.showSnackBar(
+            SnackBar(content: Text('Nothing to play for $artist right now.')));
+        return;
+      }
+      await Navigator.of(context).push(PlaylistDetailScreen.route(list));
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Rebuild the mixes only when the source changes (a cross-device warm), not
-    // on every playback tick — same guard as On Repeat.
+    final s = context.watch<SettingsService>();
+    // Rebuild when the recommendation source moves (a new song played, a
+    // cross-device warm), a searched artist is recorded, or the taste changes —
+    // the same triggers as the artist row, never every scroll tick.
     final version = context.select<PlayerController, int>((c) => c.recVersion);
-    if (_seenVersion != version) {
-      _seenVersion = version;
-      _load();
+    final av = context.select<PlayerController, int>((c) => c.artistsVersion);
+    final tasteSig = '${s.tasteArtists.join(",")}|${s.tasteGenres.join(",")}';
+    if (version != _loadedVersion || av != _artistsVersion || tasteSig != _tasteSig) {
+      _loadedVersion = version;
+      _artistsVersion = av;
+      _tasteSig = tasteSig;
+      _load(s);
     }
-    if (_mixes.length < 2) return const SizedBox.shrink();
+    if (_mixes.isEmpty) return const SizedBox.shrink();
     final c = context.read<PlayerController>();
+    final saved = context.select<PlayerController, Set<String>>(
+        (c) => {for (final l in c.savedLists) l.id});
     return Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(
@@ -575,7 +617,9 @@ class _DailyMixesState extends State<_DailyMixes> {
               itemBuilder: (context, i) => _DailyMixTile(
                 mix: _mixes[i],
                 n: i + 1,
-                onTap: () => c.playDailyMix(_mixes[i].artist, i + 1),
+                saved: saved.contains(dailyMixId(_mixes[i].name)),
+                busy: _busy == _mixes[i].name,
+                onTap: () => _open(c, _mixes[i].name),
               ),
             ),
           ),
@@ -586,71 +630,109 @@ class _DailyMixesState extends State<_DailyMixes> {
 }
 
 class _DailyMixTile extends StatelessWidget {
-  const _DailyMixTile({required this.mix, required this.n, required this.onTap});
-  final ({String artist, String? art, int count}) mix;
+  const _DailyMixTile(
+      {required this.mix,
+      required this.n,
+      required this.onTap,
+      this.saved = false,
+      this.busy = false});
+  final ({String name, String? art}) mix;
   final int n;
+  final bool saved;
+  final bool busy;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final art = mix.art;
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 128,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                children: [
-                  SizedBox(
-                    width: 128,
-                    height: 128,
-                    child: art == null || art.isEmpty
-                        ? Container(
-                            color: AppInk.c700,
-                            child: Center(
-                              child: Text(
-                                mix.artist.isNotEmpty ? mix.artist[0].toUpperCase() : '?',
-                                style: const TextStyle(
-                                    color: Cream.c400, fontSize: 34, fontWeight: FontWeight.w800),
+    return Semantics(
+      button: true,
+      label: 'Open Daily Mix $n, ${mix.name}${saved ? ', in your playlists' : ''}',
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 128,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Stack(
+                  children: [
+                    SizedBox(
+                      width: 128,
+                      height: 128,
+                      child: art == null || art.isEmpty
+                          ? Container(
+                              color: AppInk.c700,
+                              child: Center(
+                                child: Text(
+                                  mix.name.isNotEmpty ? mix.name[0].toUpperCase() : '?',
+                                  style: const TextStyle(
+                                      color: Cream.c400, fontSize: 34, fontWeight: FontWeight.w800),
+                                ),
                               ),
+                            )
+                          : CachedNetworkImage(
+                              imageUrl: art,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 256,
+                              placeholder: (_, __) => Container(color: AppInk.c700),
+                              errorWidget: (_, __, ___) => Container(color: AppInk.c700),
                             ),
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: art,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 256,
-                            placeholder: (_, __) => Container(color: AppInk.c700),
-                            errorWidget: (_, __, ___) => Container(color: AppInk.c700),
-                          ),
-                  ),
-                  Positioned(
-                    left: 6,
-                    bottom: 6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text('Daily Mix $n',
-                          style: const TextStyle(
-                              color: Cream.c50, fontSize: 10.5, fontWeight: FontWeight.w700)),
                     ),
-                  ),
-                ],
+                    Positioned(
+                      left: 6,
+                      bottom: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text('Daily Mix $n',
+                            style: const TextStyle(
+                                color: Cream.c50, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    if (saved)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.check_rounded, size: 14, color: Gold.c400),
+                        ),
+                      ),
+                    if (busy)
+                      Positioned.fill(
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          child: const Center(
+                            child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Cream.c50),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(mix.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: Cream.c200, fontSize: 12.5, fontWeight: FontWeight.w600)),
-          ],
+              const SizedBox(height: 6),
+              Text(mix.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Cream.c200, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ],
+          ),
         ),
       ),
     );

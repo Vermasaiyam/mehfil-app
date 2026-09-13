@@ -1,0 +1,47 @@
+/// Daily Mixes — the auto-made playlists on the home screen, one per artist,
+/// for EVERY listener (see PlayerController.dailyMixes / artistCircles for who
+/// gets which artists). Playing one SAVES it as an own playlist under a stable
+/// id, so it sits in "Your playlists", syncs to the account, and can be
+/// renamed, pinned, edited or removed like any other.
+///
+/// Mirrors the website's lib/dailyMix.ts: the id rule is IDENTICAL on both
+/// platforms, so the phone and the site share one saved copy through sync.
+library;
+
+import 'dart:math';
+
+const String dailyMixPrefix = 'mehfil:mix:';
+
+/// FNV-1a over UTF-16 code units — the same on both platforms.
+int fnv1a(String s) {
+  var h = 2166136261;
+  for (final c in s.codeUnits) {
+    h ^= c;
+    h = (h * 16777619) & 0xffffffff;
+  }
+  return h;
+}
+
+/// The saved playlist's id for an artist's mix. ASCII names slug ("Arijit
+/// Singh" → arijit-singh); a name with no ASCII letters (Devanagari, say)
+/// hashes instead, so two such artists never collide on an empty slug.
+String dailyMixId(String artist) {
+  final lower = artist.trim().toLowerCase();
+  final slug = lower
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  return dailyMixPrefix + (slug.isNotEmpty ? slug : fnv1a(lower).toRadixString(36));
+}
+
+bool isDailyMix(String id) => id.startsWith(dailyMixPrefix);
+
+String dailyMixTitle(String artist) => 'Daily Mix · ${artist.trim()}';
+
+/// Whole days since the epoch — the seed that keeps a mix's order for a day.
+int dayStamp([DateTime? now]) =>
+    (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 86400000;
+
+/// The artist's songs in today's order for this artist: the same all day,
+/// different tomorrow, and different from another artist's mix.
+List<T> dailyMixOrder<T>(List<T> tracks, String artist, int day) =>
+    List.of(tracks)..shuffle(Random(day ^ fnv1a(artist)));

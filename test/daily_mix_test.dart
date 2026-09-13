@@ -1,0 +1,35 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mehfil_app/services/daily_mix.dart';
+
+/// Kept in step with the website's lib/dailyMix.test.mts — the id rule must
+/// match exactly, or the phone and the site save two copies of one mix.
+void main() {
+  test('a mix id is stable, readable, and never collides on an empty slug', () {
+    expect(dailyMixId('Arijit Singh'), 'mehfil:mix:arijit-singh');
+    expect(dailyMixId('  arijit  SINGH '), 'mehfil:mix:arijit-singh');
+    expect(dailyMixId('A.R. Rahman'), 'mehfil:mix:a-r-rahman');
+    final a = dailyMixId('अरिजीत सिंह');
+    final b = dailyMixId('श्रेया घोषाल');
+    expect(a.startsWith('mehfil:mix:'), isTrue);
+    expect(a.length, greaterThan('mehfil:mix:'.length));
+    expect(a, isNot(b));
+    expect(isDailyMix(a), isTrue);
+    expect(isDailyMix('mehfil:mixes'), isFalse);
+    expect(dailyMixTitle(' Arijit Singh '), 'Daily Mix · Arijit Singh');
+  });
+
+  test('fnv1a matches the website (same UTF-16 code units, same constants)', () {
+    // Values from the JS implementation: fnv1a('a') and fnv1a('Arijit Singh').
+    expect(fnv1a('a'), 0xe40c292c);
+    expect(fnv1a(''), 2166136261);
+  });
+
+  test('the order holds for a day, changes the next, and keeps every song', () {
+    final songs = List.generate(12, (i) => 's$i');
+    final today = dailyMixOrder(songs, 'Arijit Singh', 20000);
+    expect(today, dailyMixOrder(songs, 'Arijit Singh', 20000));
+    expect(List.of(today)..sort(), List.of(songs)..sort());
+    expect(today, isNot(dailyMixOrder(songs, 'Arijit Singh', 20001)));
+    expect(today, isNot(dailyMixOrder(songs, 'Diljit Dosanjh', 20000)));
+  });
+}

@@ -15,6 +15,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../config.dart';
 import '../data/taste_genres.dart';
+import '../services/daily_mix.dart';
 import '../models/track.dart';
 import '../services/api_client.dart';
 import '../services/audio_handler.dart';
@@ -961,7 +962,8 @@ class PlayerController extends ChangeNotifier {
     // current song (an auto-roll at queue-end must NOT re-insert a consumed one).
     if (fromUser) _reapplyManualQueue();
     if (fromUser) _openPlayer();
-    await _remember(entry.id, entry.title, fresh); // bump recency / play count
+    await _remember(entry.id, entry.title, fresh,
+        source: entry.source); // bump recency / play count; keeps a new list
     unawaited(songIndex.record(fresh, listTitle: entry.label, listId: entry.id));
     unawaited(_hydrateSpotifyArt()); // each song's own cover, not the list's
     notifyListeners();
@@ -1488,37 +1490,41 @@ class PlayerController extends ChangeNotifier {
     return picks.take(limit).toList();
   }
 
-  /// Spotify-style Daily Mixes from the listener's own history: one mix per
-  /// artist they play a lot, with a cover taken from a song they played. The
-  /// artist set is stable; [playDailyMix] rotates the order daily. The home hides
-  /// the row when there are fewer than two.
-  Future<List<({String artist, String? art, int count})>> dailyMixes(
-      {int limit = 6}) async {
-    final entries = await songs.history();
-    final titles = <String, Set<String>>{};
-    final art = <String, String?>{};
-    for (final e in entries) {
-      final a = e.artist?.trim();
-      if (a == null || a.isEmpty) continue;
-      (titles[a] ??= <String>{}).add(songTitleKey(e.title));
-      art[a] ??= e.toTrack().thumbnail;
-    }
-    final picks = titles.keys.where((a) => titles[a]!.length >= 3).toList()
-      ..sort((x, y) => titles[y]!.length.compareTo(titles[x]!.length));
-    return [
-      for (final a in picks.take(limit))
-        (artist: a, art: art[a], count: titles[a]!.length),
-    ];
-  }
+  /// Spotify-style Daily Mixes — one auto-made playlist per artist, for EVERY
+  /// listener: the same artist waterfall as the "Artists for you" row
+  /// ([artistCircles] — habits, then taste, then one lead artist per genre), so
+  /// a fresh install, a one-song listener and a regular all get a full row.
+  /// Tiles are free (a played song's cover, or a monogram); the songs are
+  /// fetched when a mix is tapped. Mirrors the website's DailyMixes.
+  Future<List<({String name, String? art})>> dailyMixes(SettingsService s,
+          {int limit = 6}) =>
+      artistCircles(s, limit: limit);
 
-  /// Play one Daily Mix: the artist's catalogue, shuffled with a day-stable seed
-  /// so the order is the same all day and fresh tomorrow.
-  Future<void> playDailyMix(String artist, int n) async {
-    final found = await searchArtistSongs(artist);
-    if (found.isEmpty) return;
-    final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
-    final tracks = List.of(found)..shuffle(Random(day ^ artist.hashCode));
-    await playTracks(tracks, title: 'Daily Mix $n · $artist', fromUser: true);
+  /// A Daily Mix as a playlist: the artist's catalogue in today's order
+  /// (daily_mix.dart), under the mix's stable id — the library's copy when the
+  /// mix is already saved (that one is the listener's, with their edits), else
+  /// a fresh, UNSAVED entry. Tapping a tile opens it in the playlist detail
+  /// screen; Play, Shuffle or a song there goes through [openSaved], whose
+  /// [_remember] is the moment the mix lands in "Your playlists" (and syncs).
+  /// Looking is free; listening keeps it. Null when the artist has fewer than
+  /// two songs.
+  Future<SavedList?> dailyMixList(String artist) async {
+    final name = artist.trim();
+    if (name.isEmpty) return null;
+    final id = dailyMixId(name);
+    final saved = _saved(id);
+    if (saved != null) return saved;
+    final found = await searchArtistSongs(name);
+    if (found.length < 2) return null; // one song is not a mix
+    final tracks = dailyMixOrder(found, name, dayStamp());
+    return SavedList(
+      id: id,
+      title: dailyMixTitle(name),
+      tracks: tracks,
+      savedAt: DateTime.now().millisecondsSinceEpoch,
+      source: 'own',
+      artUrl: tracks.first.thumbnail,
+    );
   }
 
   /// The circular "artists" seed for the home + search screens, Spotify-style.
@@ -2075,7 +2081,11 @@ class PlayerController extends ChangeNotifier {
   /// Auto-remember an opened PLAYLIST so it's saved on-device (and syncs). Single
   /// tracks aren't kept here — they live in the song index; the heart saves one
   /// explicitly. A typed name and a pin survive replays; play count/recency bump.
-  Future<void> _remember(String id, String title, List<Track> tracks) async {
+  /// [source] is the kind of a list being kept for the FIRST time — an own
+  /// list (a Daily Mix played from its detail screen) must be stored as 'own',
+  /// or it would be re-read as a link, which its id is not.
+  Future<void> _remember(String id, String title, List<Track> tracks,
+      {String? source}) async {
     if (tracks.length <= 1 || id.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     SavedList? existing;
@@ -2092,7 +2102,7 @@ class PlayerController extends ChangeNotifier {
       savedAt: existing?.savedAt ?? now,
       name: existing?.name,
       pinned: existing?.pinned ?? false,
-      source: existing?.source,
+      source: existing?.source ?? source,
       playedAt: now,
       plays: (existing?.plays ?? 0) + 1,
     ));
