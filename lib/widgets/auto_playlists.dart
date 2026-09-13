@@ -134,6 +134,8 @@ class _RecommendedPlaylistsRowState extends State<RecommendedPlaylistsRow> {
       title: 'Recommended playlists',
       wide: true,
       vertical: widget.vertical,
+      // Stacked: five, then "N more" that unfolds the rest.
+      collapsedCount: widget.vertical ? 5 : null,
       tiles: [
         for (final g in genres)
           _AutoTileData(
@@ -167,6 +169,7 @@ class _AutoRow extends StatefulWidget {
     required this.build,
     this.wide = false,
     this.vertical = false,
+    this.collapsedCount,
   });
   final String title;
   final List<_AutoTileData> tiles;
@@ -174,6 +177,9 @@ class _AutoRow extends StatefulWidget {
   final bool wide;
   /// Stack the tiles in a two-column grid that scrolls with the page.
   final bool vertical;
+  /// Vertical only: show this many, then an "N more" tile that unfolds the
+  /// rest, with a "Show less" to fold them back.
+  final int? collapsedCount;
 
   @override
   State<_AutoRow> createState() => _AutoRowState();
@@ -181,6 +187,7 @@ class _AutoRow extends StatefulWidget {
 
 class _AutoRowState extends State<_AutoRow> {
   String? _busy;
+  bool _expanded = false;
 
   Future<void> _run(_AutoTileData t, Future<void> Function(SavedList list) then,
       {required String verb}) async {
@@ -238,19 +245,45 @@ class _AutoRowState extends State<_AutoRow> {
               const gap = 12.0;
               final tw = (box.maxWidth - gap) / 2;
               final th = tw * 0.62;
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
+              // Folded: the first few and an "N more" tile in the next cell.
+              final cap = widget.collapsedCount;
+              final folding = cap != null && widget.tiles.length > cap;
+              final shown = folding && !_expanded ? widget.tiles.take(cap).toList() : widget.tiles;
+              final hidden = widget.tiles.length - shown.length;
+              return Column(
                 children: [
-                  for (final t in widget.tiles)
-                    _AutoTile(
-                      tile: t,
-                      width: tw,
-                      height: th,
-                      saved: saved.contains(t.id),
-                      busy: _busy == t.id,
-                      onTap: () => _open(t),
-                      onSave: () => _save(t),
+                  Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final t in shown)
+                        _AutoTile(
+                          tile: t,
+                          width: tw,
+                          height: th,
+                          saved: saved.contains(t.id),
+                          busy: _busy == t.id,
+                          onTap: () => _open(t),
+                          onSave: () => _save(t),
+                        ),
+                      if (folding && !_expanded)
+                        _MoreTile(
+                          count: hidden,
+                          width: tw,
+                          height: th,
+                          onTap: () => setState(() => _expanded = true),
+                        ),
+                    ],
+                  ),
+                  if (folding && _expanded)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: TextButton.icon(
+                        onPressed: () => setState(() => _expanded = false),
+                        icon: const Icon(Icons.expand_less_rounded, size: 18, color: Cream.c200),
+                        label: const Text('Show less',
+                            style: TextStyle(color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
                     ),
                 ],
               );
@@ -412,6 +445,64 @@ class _AutoTile extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(tile.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Cream.c200, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The "+N more" cell that unfolds the rest of a stacked grid.
+class _MoreTile extends StatelessWidget {
+  const _MoreTile(
+      {required this.count, required this.width, required this.height, required this.onTap});
+  final int count;
+  final double width;
+  final double height;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Show $count more',
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: width,
+                height: height,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('+$count',
+                        style: const TextStyle(
+                            color: Cream.c50, fontSize: 24, fontWeight: FontWeight.w800)),
+                    Text('MORE',
+                        style: TextStyle(
+                            color: Cream.c400,
+                            fontSize: 10.5,
+                            letterSpacing: 1.6,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text('$count more ${count == 1 ? 'playlist' : 'playlists'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
