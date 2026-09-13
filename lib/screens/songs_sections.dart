@@ -321,9 +321,19 @@ class _SelectableSongsState extends State<SelectableSongs> {
     if (onRemove == null) return;
     setState(() => _removed.add(s.videoId));
     rootMessenger.hideCurrentSnackBar();
+    const window = Duration(seconds: 5);
     final bar = rootMessenger.showSnackBar(SnackBar(
-      content: Text('Removed from history', maxLines: 1, overflow: TextOverflow.ellipsis),
-      duration: const Duration(seconds: 5),
+      content: const Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Removed from history', maxLines: 1, overflow: TextOverflow.ellipsis),
+          SizedBox(height: 8),
+          // How long Undo has left, draining as the seconds go.
+          _CountdownLine(window),
+        ],
+      ),
+      duration: window,
       action: SnackBarAction(label: 'Undo', textColor: Gold.c400, onPressed: () {}),
     ));
     if (bar == null) return onRemove(s.videoId); // no messenger to wait on
@@ -892,6 +902,30 @@ class _Empty extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Cream.c600, fontSize: 12.5, height: 1.5)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A thin white line that drains from full to empty over [duration] — the
+/// time left to press Undo, seen rather than guessed.
+class _CountdownLine extends StatelessWidget {
+  const _CountdownLine(this.duration);
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 0),
+      duration: duration,
+      builder: (_, left, __) => ClipRRect(
+        borderRadius: BorderRadius.circular(1),
+        child: LinearProgressIndicator(
+          value: left,
+          minHeight: 2,
+          color: Cream.c50,
+          backgroundColor: Colors.white12,
         ),
       ),
     );
