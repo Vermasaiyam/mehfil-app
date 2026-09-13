@@ -22,6 +22,7 @@ import 'screens/theater_screen.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/crash_triage.dart';
 import 'services/debug_log.dart';
 import 'services/device_id.dart';
 import 'services/network_quality.dart';
@@ -196,9 +197,15 @@ bool underTest = false;
 
 void _onZoneError(Object error, StackTrace stack) {
   if (kDebugMode) debugPrint('Mehfil uncaught: $error');
-  if (_crashReporting) {
-    unawaited(FirebaseCrashlytics.instance.recordError(error, stack, fatal: true));
-  }
+  if (!_crashReporting) return;
+  // Reaching here means the app SURVIVED — that is what runZonedGuarded does —
+  // so "fatal" is a claim to be earned, not the default. See crash_triage.dart:
+  // a superseded track load and a dropped stream are normal for a music player
+  // on mobile data, and filing them as crashes buried the real ones.
+  final report = triageZoneError(error);
+  if (report == CrashReport.ignore) return;
+  unawaited(FirebaseCrashlytics.instance
+      .recordError(error, stack, fatal: report == CrashReport.fatal));
 }
 
 void main() {

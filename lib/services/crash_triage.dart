@@ -1,0 +1,70 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+/// WHAT A ZONE ERROR ACTUALLY MEANS, before it is filed as a crash.
+///
+/// `runZonedGuarded` hands us every async error nothing else caught. Reporting
+/// all of them as fatal was wrong in the one way that matters: the app is still
+/// running — being caught here is the definition of having survived — so a
+/// stream that dropped during a song filed itself as a crash. That inflates
+/// nothing useful and costs three real things: crash-free-users stops meaning
+/// anything, the dashboard fills with network weather, and an actual crash is
+/// buried under it.
+///
+/// A music player over a mobile connection produces these constantly and by
+/// design. Two seen in the wild, both filed as fatal:
+///
+///  * `PlatformException(abort, Loading interrupted)` — just_audio throws this
+///    ITSELF, on purpose, when a load is superseded (just_audio.dart's
+///    `checkInterruption`). It fires every time someone taps Next before the
+///    last track finished loading, and every time the app skips an unplayable
+///    one. It is the library saying "that load is stale", not a failure.
+///  * `HttpException: No content even though contentLength was specified…` —
+///    a googlevideo range that ended short. The player already recovers from
+///    it: the source reports an error and the play chain skips or falls back.
+///
+/// Deliberately conservative: anything NOT recognised here stays fatal. The
+/// point is to stop lying about known playback weather, not to quieten the
+/// dashboard.
+enum CrashReport {
+  /// Not worth a report at all — normal operation, and frequent enough that
+  /// recording it would drown everything else.
+  ignore,
+
+  /// Real, worth seeing a trend of, but the app did not die.
+  nonFatal,
+
+  /// Unrecognised: report it as a crash, which is what it may well be.
+  fatal,
+}
+
+/// Classify an error that reached the zone handler.
+///
+/// Pure, so the rule can be tested without a device or a network — see
+/// test/crash_triage_test.dart.
+CrashReport triageZoneError(Object error) {
+  /// just_audio's supersede signal. `code` rather than the message, which is
+  /// prose and may be reworded; `abort` is the contract.
+  if (error is PlatformException && error.code == 'abort') {
+    return CrashReport.ignore;
+  }
+
+  /// The network, in its normal state of being unreliable. None of these is a
+  /// programming error and none of them stopped the app.
+  ///
+  /// `HttpException` covers the truncated-range case above; `ClientException`
+  /// is package:http's equivalent, which is what `_ProgressiveAudioSource`
+  /// speaks; `HandshakeException` is a captive portal or a broken middlebox.
+  if (error is HttpException ||
+      error is SocketException ||
+      error is HandshakeException ||
+      error is TimeoutException ||
+      error is http.ClientException) {
+    return CrashReport.nonFatal;
+  }
+
+  return CrashReport.fatal;
+}

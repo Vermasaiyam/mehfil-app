@@ -1,0 +1,84 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:mehfil_app/services/crash_triage.dart';
+
+/// The rule that decides whether a zone error is filed as a crash.
+///
+/// Wrong in either direction is expensive and silent: too eager and real
+/// crashes are dropped on the floor; too shy and crash-free-users means
+/// nothing because the dashboard is full of a phone being on a train.
+void main() {
+  group('playback weather is not a crash', () {
+    test('just_audio\'s supersede signal is not reported at all', () {
+      // Thrown by just_audio itself in checkInterruption when a load is
+      // replaced — i.e. every time someone taps Next quickly. Matching on the
+      // CODE, because the message is prose and may be reworded.
+      expect(
+        triageZoneError(
+            PlatformException(code: 'abort', message: 'Loading interrupted')),
+        CrashReport.ignore,
+      );
+      expect(
+        triageZoneError(PlatformException(code: 'abort')),
+        CrashReport.ignore,
+        reason: 'the message is not part of the contract',
+      );
+    });
+
+    test('a truncated range is real but not fatal', () {
+      // Verbatim from a report: a googlevideo range that ended short of the
+      // length it promised. The player already skips or falls back.
+      expect(
+        triageZoneError(const HttpException(
+            'No content even though contentLength was specified to be greater '
+            'than 0: 1576316.')),
+        CrashReport.nonFatal,
+      );
+    });
+
+    test('the usual network failures are non-fatal', () {
+      expect(triageZoneError(const SocketException('Connection reset')),
+          CrashReport.nonFatal);
+      expect(triageZoneError(TimeoutException('progressive read stalled')),
+          CrashReport.nonFatal);
+      expect(triageZoneError(http.ClientException('Connection closed')),
+          CrashReport.nonFatal);
+      expect(triageZoneError(const HandshakeException('bad certificate')),
+          CrashReport.nonFatal);
+    });
+  });
+
+  group('everything else is still a crash', () {
+    test('a platform exception that is NOT an abort stays fatal', () {
+      // A real failure from the platform side must not ride out on the
+      // just_audio exemption.
+      expect(
+        triageZoneError(
+            PlatformException(code: 'error', message: 'Source error')),
+        CrashReport.fatal,
+      );
+    });
+
+    test('ordinary programming errors stay fatal', () {
+      expect(triageZoneError(StateError('bad state')), CrashReport.fatal);
+      expect(triageZoneError(ArgumentError('null')), CrashReport.fatal);
+      expect(triageZoneError(Exception('something else')), CrashReport.fatal);
+    });
+
+    test('a null-check failure — the shape of a real bug — stays fatal', () {
+      Object? caught;
+      try {
+        // ignore: null_check_on_nullable_type_parameter
+        final String? nothing = null;
+        nothing!.length;
+      } catch (e) {
+        caught = e;
+      }
+      expect(triageZoneError(caught!), CrashReport.fatal);
+    });
+  });
+}
