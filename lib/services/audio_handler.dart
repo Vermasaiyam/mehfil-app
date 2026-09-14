@@ -238,8 +238,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// Every audio path here ends at just_audio, so anything that plays at all
   /// plays with the screen off — the app has no foreground-only source the way
   /// the website has the YouTube embed. The one place the music dies in the
-  /// background is the rate-limit pause below, and that is what this gates.
-  bool inForeground = true;
+  /// background is the rate-limit pause below, and that is what this gates —
+  /// and it decides whether a video-only song opens as VIDEO (a screen to show
+  /// it on) or plays its muxed sound through the audio engine (no screen).
+  ///
+  /// FALSE UNTIL THE SCREEN SAYS OTHERWISE. A media key or the home-screen
+  /// widget with the app closed starts the audio service HEADLESS: main() runs,
+  /// the widget tree builds, but nothing is on screen and no `resumed` ever
+  /// arrives. Born `true`, this handler took that for the foreground and sent a
+  /// video-only song to a Theater nobody could see — silence, where the
+  /// background path would have played its muxed audio. The observer flips it
+  /// to true the moment the app is genuinely in front.
+  bool inForeground = false;
 
   /// In a jam. Set by JamService, and it means one thing here: this device does
   /// not get to choose a different song from the rest of the room. The

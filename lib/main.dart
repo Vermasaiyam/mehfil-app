@@ -602,6 +602,13 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       }));
     }
     WidgetsBinding.instance.addObserver(this);
+    // The handler starts out "not on screen" (see MehfilAudioHandler.inForeground)
+    // and normally learns otherwise from the `resumed` event below — but the
+    // engine may have delivered its initial `resumed` before this observer
+    // existed, so read the current state once here. Headless (a widget or media
+    // key with the app closed) never reads as resumed, which is the point.
+    audioHandler.inForeground =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   }
 
   @override
