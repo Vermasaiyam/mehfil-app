@@ -593,7 +593,12 @@ class PlayerController extends ChangeNotifier {
   /// kind of list goes through [_remember], which has always left the pin
   /// alone; this now matches it. Never UNPINS — an already-pinned list stays
   /// pinned when it is opened again.
-  Future<String?> saveLink(String url, {String? titleHint, bool pin = true}) async {
+  /// Resolve a link and keep it in the library. [pin] is OFF by default:
+  /// keeping a list is not the same as putting it first, and the commoner call
+  /// — opening something to look at it — must not reorder a library somebody
+  /// arranged themselves. The save button asks for it. Never UNPINS: a list
+  /// already pinned stays pinned when it is opened again.
+  Future<String?> saveLink(String url, {String? titleHint, bool pin = false}) async {
     final id = url.trim();
     if (!online) return "You're offline — connect to save that.";
     final resolved = await _resolveInput(id);

@@ -221,7 +221,7 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     setState(() => _openingList = l.url);
     // Opening is browsing, not choosing: keep it like any opened list, but
     // leave the pin to the listener (the save button, or the heart). See saveLink.
-    final err = await c.saveLink(l.url, titleHint: l.title, pin: false);
+    final err = await c.saveLink(l.url, titleHint: l.title);
     if (!mounted) return;
     setState(() => _openingList = null);
     final saved = c.savedLists.where((e) => e.id == l.url.trim()).firstOrNull;
@@ -239,7 +239,10 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
   /// Keep an album/playlist without playing it.
   Future<void> _saveList(SaavnList l) async {
     _used();
-    final err = await context.read<PlayerController>().saveLink(l.url, titleHint: l.title);
+    // The listener choosing to keep it — that one pins it to the top.
+    final err = await context
+        .read<PlayerController>()
+        .saveLink(l.url, titleHint: l.title, pin: true);
     rootMessenger.showSnackBar(
         SnackBar(content: Text(err ?? 'Saved “${l.title}” to your library.')));
   }
