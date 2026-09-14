@@ -9,6 +9,19 @@ class LyricLine {
   final String text;
 }
 
+/// The line being sung at [pos]: the last line whose time has passed, skipping
+/// the blank / ♪ marker lines LRC files put over an intro or between verses
+/// (so the highlight does not crawl through a long instrumental). -1 before the
+/// first line. Callers add a small look-ahead so a line lights as it begins.
+int activeLyricLine(List<LyricLine> lines, Duration pos) {
+  var active = -1;
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].time > pos) break;
+    if (lines[i].text.trim().isNotEmpty) active = i;
+  }
+  return active;
+}
+
 class Lyrics {
   Lyrics({required this.synced, required this.lines, required this.plain});
 

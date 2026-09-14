@@ -20,7 +20,7 @@ import '../widgets/seek_overlay.dart';
 import 'add_to_playlist_sheet.dart';
 import 'download_sheet.dart';
 import 'library_sheet.dart';
-import 'lyrics_sheet.dart';
+import 'lyrics_screen.dart';
 import 'playlist_share_sheet.dart';
 import 'queue_sheet.dart';
 import 'theater_screen.dart';
@@ -86,7 +86,20 @@ class PlayerScreen extends StatelessWidget {
             onNext: c.next,
             onPrev: c.prev,
             onDismiss: () => Navigator.of(context).pop(),
-            child: Padding(
+            // The first screenful is the player exactly as it was; scrolling on
+            // reveals the lyrics card beneath (Spotify's layout). The list
+            // owns vertical drags now, so swipe-down-to-close lives in
+            // _DismissOnPullDown, which watches for a pull past the top.
+            child: LayoutBuilder(
+              builder: (context, box) => _DismissOnPullDown(
+                onDismiss: () => Navigator.of(context).pop(),
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: box.maxHeight,
+                        child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Column(
                 children: [
@@ -123,7 +136,7 @@ class PlayerScreen extends StatelessWidget {
                   ),
                   _TitleBlock(controller: c),
                   const SizedBox(height: 18),
-                  const _Seek(),
+                  const PlayerSeekBar(),
                   const SizedBox(height: 8),
                   _Transport(controller: c),
                   const SizedBox(height: 10),
@@ -134,9 +147,58 @@ class PlayerScreen extends StatelessWidget {
                 ],
               ),
             ),
+                      ),
+                      if (track != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(22, 2, 22, 28),
+                          child: LyricsCard(track: track),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Swipe down to close, on a screen that scrolls: the scroll view takes every
+/// vertical drag, so the old onVerticalDragEnd never fires. Instead, a pull
+/// PAST the top (an overscroll while already at offset 0) is the close gesture
+/// — which is also where Spotify closes its player — and it never triggers
+/// while scrolling back up through the lyrics.
+class _DismissOnPullDown extends StatefulWidget {
+  const _DismissOnPullDown({required this.child, required this.onDismiss});
+  final Widget child;
+  final VoidCallback onDismiss;
+  @override
+  State<_DismissOnPullDown> createState() => _DismissOnPullDownState();
+}
+
+class _DismissOnPullDownState extends State<_DismissOnPullDown> {
+  double _pull = 0;
+  bool _fired = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is OverscrollNotification && n.overscroll < 0 && n.metrics.pixels <= 0) {
+          _pull += -n.overscroll;
+          if (_pull > 90 && !_fired) {
+            _fired = true;
+            widget.onDismiss();
+          }
+        } else if (n is ScrollEndNotification || n is ScrollStartNotification) {
+          _pull = 0;
+          _fired = false;
+        }
+        return false;
+      },
+      child: widget.child,
     );
   }
 }
@@ -261,15 +323,7 @@ class _OverflowMenu extends StatelessWidget {
                   () => showAddToPlaylist(context, c.current!));
             }
           case 'lyrics':
-            openOnce('lyrics', () => showModalBottomSheet(
-                  context: context,
-                  backgroundColor: Colors.transparent,
-                  isScrollControlled: true,
-                  builder: (_) => SafeArea(
-                      top: false,
-                      child: ChangeNotifierProvider.value(
-                          value: c, child: const LyricsSheet())),
-                ));
+            openLyrics(context);
           case 'speed':
             openOnce('speed', () => showModalBottomSheet(
                   context: context,
@@ -473,13 +527,16 @@ class _TitleBlock extends StatelessWidget {
   }
 }
 
-class _Seek extends StatefulWidget {
-  const _Seek();
+/// The seek bar with its time labels. [tint] paints it for a coloured
+/// background (the lyrics screen); untinted it takes the theme's gold.
+class PlayerSeekBar extends StatefulWidget {
+  const PlayerSeekBar({super.key, this.tint});
+  final Color? tint;
   @override
-  State<_Seek> createState() => _SeekState();
+  State<PlayerSeekBar> createState() => _SeekState();
 }
 
-class _SeekState extends State<_Seek> {
+class _SeekState extends State<PlayerSeekBar> {
   double? _scrub;
   Duration _pos = Duration.zero;
   Duration? _dur;
@@ -587,6 +644,9 @@ class _SeekState extends State<_Seek> {
                 trackHeight: 3,
                 thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                activeTrackColor: widget.tint,
+                thumbColor: widget.tint,
+                inactiveTrackColor: widget.tint?.withValues(alpha: 0.3),
               ),
               child: Slider(
                 value: max <= 0 ? 0 : pos.clamp(0, max),
@@ -606,9 +666,9 @@ class _SeekState extends State<_Seek> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(_fmt(Duration(milliseconds: pos.toInt())),
-                      style: const TextStyle(color: Cream.c600, fontSize: 11)),
+                      style: TextStyle(color: widget.tint?.withValues(alpha: 0.7) ?? Cream.c600, fontSize: 11)),
                   Text(max <= 0 ? '--:--' : _fmt(dur),
-                      style: const TextStyle(color: Cream.c600, fontSize: 11)),
+                      style: TextStyle(color: widget.tint?.withValues(alpha: 0.7) ?? Cream.c600, fontSize: 11)),
                 ],
               ),
             ),
