@@ -735,7 +735,7 @@ class PlayerController extends ChangeNotifier {
         }
         return (
           tracks: res.tracks,
-          title: res.title.isEmpty ? 'YouTube Mix' : res.title,
+          title: res.title.isEmpty ? 'Mix' : res.title,
           error: null
         );
       }
@@ -750,7 +750,7 @@ class PlayerController extends ChangeNotifier {
         if (list.isEmpty) {
           return (tracks: <Track>[], title: '', error: 'That playlist could not be opened. It may be private.');
         }
-        return (tracks: list, title: 'YouTube playlist', error: null);
+        return (tracks: list, title: 'Playlist', error: null);
       }
 
       // A `list=` we recognise but couldn't seed as a mix — a curated YouTube
@@ -766,12 +766,12 @@ class PlayerController extends ChangeNotifier {
         var list = await _api.ytlist(radioList);
         if (list.isEmpty) list = await _resolver.playlistTracks(radioList);
         if (list.isNotEmpty) {
-          return (tracks: list, title: 'YouTube playlist', error: null);
+          return (tracks: list, title: 'Playlist', error: null);
         }
         return (
           tracks: <Track>[],
           title: '',
-          error: 'That looks like a personalised YouTube radio with no fixed track list. '
+          error: 'That looks like a personalised radio with no fixed track list. '
               'Open a normal playlist, or a song link, instead.'
         );
       }
@@ -3075,7 +3075,7 @@ class PlayerController extends ChangeNotifier {
   String _titleFromInput(String s) {
     if (s.contains('spotify')) return 'Spotify playlist';
     if (s.contains('apple')) return 'Apple Music';
-    if (s.contains('jiosaavn')) return 'JioSaavn';
+    if (s.contains('jiosaavn')) return 'Playlist';
     if (s.contains('gaana')) return 'Gaana';
     if (s.contains('deezer')) return 'Deezer';
     return 'Playlist';

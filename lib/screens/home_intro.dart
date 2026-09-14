@@ -551,7 +551,7 @@ class _EmptyHint extends StatelessWidget {
               style: const TextStyle(color: Cream.c200, fontSize: 14)),
           const SizedBox(height: 6),
           Text(
-            'Paste a YouTube or Spotify link above, or search a song —\nwhatever you play is saved for next time.',
+            'Paste a playlist link above, or search a song —\nwhatever you play is saved for next time.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Cream.c600, fontSize: 12, height: 1.5),
           ),

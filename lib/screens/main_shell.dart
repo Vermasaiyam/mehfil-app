@@ -305,7 +305,7 @@ class _MainShellState extends State<MainShell> {
       const TourStep(
         title: 'Welcome to Mehfil',
         body:
-            'Play any playlist — YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer — as audio or video, save it for offline, and listen together in a jam. A quick look around; leave any time.',
+            'Play any playlist — Spotify, Apple Music, Gaana, Deezer and more — as audio or video, save it for offline, and listen together in a jam. A quick look around; leave any time.',
       ),
       TourStep(
         target: _pasteKey,
@@ -328,7 +328,7 @@ class _MainShellState extends State<MainShell> {
       const TourStep(
         title: 'Search and Library',
         body:
-            'The tabs below: Search finds songs you have played and brings in a whole YouTube channel. Library keeps your playlists, pinned first.',
+            'The tabs below: Search finds songs you have played and brings in the playlists of a whole channel. Library keeps your playlists, pinned first.',
       ),
       const TourStep(
         title: 'The full player',

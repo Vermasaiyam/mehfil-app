@@ -187,7 +187,7 @@ class ApiClient {
   Future<List<Track>> ytlist(String list) async {
     final res = await http.get(
       // A limit MUST be sent: the route reads Number(null)=0 as "1 song".
-      Uri.parse('${AppConfig.backendUrl}/api/ytlist?list=${Uri.encodeQueryComponent(list)}&limit=200'),
+      Uri.parse('${AppConfig.backendUrl}/api/list?list=${Uri.encodeQueryComponent(list)}&limit=200'),
       headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) return const [];
@@ -208,7 +208,7 @@ class ApiClient {
 
   Future<({String title, List<Track> tracks})> mix(String list, String seed) async {
     final res = await http.get(
-      Uri.parse('${AppConfig.backendUrl}/api/ytmix?list='
+      Uri.parse('${AppConfig.backendUrl}/api/mix?list='
           '${Uri.encodeQueryComponent(list)}&v=${Uri.encodeQueryComponent(seed)}'),
       headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
@@ -235,7 +235,7 @@ class ApiClient {
           );
         })
         .toList();
-    return (title: (map['title'] as String?) ?? 'YouTube Mix', tracks: tracks);
+    return (title: (map['title'] as String?) ?? 'Mix', tracks: tracks);
   }
 
   /// Every public playlist on a YouTube channel — the "bring my playlists
@@ -244,7 +244,7 @@ class ApiClient {
       String channel) async {
     final res = await http.get(
       Uri.parse(
-          '${AppConfig.backendUrl}/api/ytchannel?channel=${Uri.encodeQueryComponent(channel)}'),
+          '${AppConfig.backendUrl}/api/channel?channel=${Uri.encodeQueryComponent(channel)}'),
       headers: await _encHeaders(),
     ).timeout(const Duration(seconds: 20));
 

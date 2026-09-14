@@ -13,7 +13,7 @@ class WhyMehfil extends StatelessWidget {
     (Icons.movie_outlined, 'Audio and video in one place'),
     (Icons.download_rounded, 'Download a whole playlist in one go'),
     (Icons.library_music_outlined,
-        'YouTube, Spotify, Apple, JioSaavn, Gaana & Deezer — one library'),
+        'Spotify, Apple Music, Gaana, Deezer & more — one library'),
     (Icons.groups_rounded, 'Jam with your friends, live'),
     (Icons.travel_explore_rounded, "Search the world's music"),
     (Icons.offline_pin_rounded, 'Offline backup — free'),

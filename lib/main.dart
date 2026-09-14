@@ -91,7 +91,7 @@ void _rateLimitedNote() {
   if (now.difference(_lastRateLimitNote).inSeconds < 8) return;
   _lastRateLimitNote = now;
   rootMessenger.showSnackBar(const SnackBar(
-      content: Text('YouTube is busy on this network right now. Wait a minute and tap play again.'),
+      content: Text('The music service is busy on this network right now. Wait a minute and tap play again.'),
       duration: Duration(seconds: 5)));
 }
 

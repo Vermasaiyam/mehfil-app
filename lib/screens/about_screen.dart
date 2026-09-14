@@ -19,7 +19,7 @@ class AboutScreen extends StatelessWidget {
 
   static const _cards = [
     ('Your playlist, start to finish',
-        'Paste a link from YouTube, Spotify, Apple Music, JioSaavn, Gaana or Deezer. It plays in order, all the way through — no suggestions, nothing pulling you off course.'),
+        'Paste a playlist link — Spotify, Apple Music, Gaana, Deezer and more. It plays in order, all the way through — no suggestions, nothing pulling you off course.'),
     ('One screen, and that is all',
         'No sign-up needed, nothing to pay, no feed to fall into. Just the song that is playing, the words if you want them, and the controls you actually reach for.'),
     ('Made for a patchy signal',
@@ -38,7 +38,7 @@ class AboutScreen extends StatelessWidget {
     ('Are there ads between songs?',
         'No — Mehfil plays one song straight into the next with nothing in between, and shows no advertising of its own. Most songs play from a plain audio file that carries no ads at all; only the few available solely as a video carry whatever that video carries.'),
     ('Can I listen to my Spotify or Apple Music playlists?',
-        'Yes — Spotify, Apple Music, JioSaavn, Gaana and Deezer. Paste the link and it plays your playlist start to finish. You do not need an account with any of them.'),
+        'Yes — Spotify, Apple Music, Gaana and Deezer. Paste the link and it plays your playlist start to finish. You do not need an account with any of them.'),
     ('Will it keep playing when I lock my phone?',
         'Yes. The song, artwork and controls appear on your lock screen, and your headphone buttons work. It holds playback for as long as something is playing, and lets go the moment you pause.'),
     ('Is there a limit to how many songs it plays?',
@@ -65,8 +65,8 @@ class AboutScreen extends StatelessWidget {
         'Saved playlists, downloads, where you stopped in a song and everything cached are stored on the phone itself. Nothing is copied anywhere unless you sign in, and uninstalling takes all of it with you.'),
     ('Signing in is optional',
         'Signed out, Mehfil has no idea who you are. Signed in, it stores your saved playlists, your listening totals, a name for each of your devices and your text-size setting — so your library appears on your other phone. That is the whole list.'),
-    ('Playing music means YouTube sees you',
-        'The music comes from YouTube, so Google receives the request, your IP address and which song. No player can honestly claim otherwise. Artwork and some audio load straight from Spotify, Apple, JioSaavn, Gaana or Deezer, so those companies see the same.'),
+    ('Playing music means those services see you',
+        'Mehfil hosts no music: audio and video come from third-party services, which receive the request, your IP address and which song. No player can honestly claim otherwise. Artwork loads straight from Spotify, Apple, Gaana or Deezer too, so those companies see the same.'),
     ('What the usage events contain',
         'Counts and category names — that a playlist of 42 songs loaded, that an import happened, that an error had a particular code. Never a song title, a search, or a link you pasted.'),
     ('The permissions, and why',
@@ -231,7 +231,7 @@ class AboutScreen extends StatelessWidget {
             ),
           const SizedBox(height: 24),
           Text(
-            'Mehfil plays playlists you already have. It is not connected to, or endorsed by, YouTube or Spotify.',
+            'Mehfil plays playlists you already have. It is not connected to, or endorsed by, any music service.',
             style: TextStyle(color: Cream.c600, fontSize: 11, height: 1.5),
           ),
           const SizedBox(height: 16),

@@ -52,7 +52,7 @@ class _ConnectorsState extends State<Connectors> {
     final text = _input.text.trim();
     if (text.isEmpty || _busy) return;
     if (blockedOffline(context,
-        'Bringing playlists across reads them from YouTube — connect to do it.')) {
+        'Bringing playlists across needs the internet — connect to do it.')) {
       return;
     }
     setState(() {
@@ -80,10 +80,10 @@ class _ConnectorsState extends State<Connectors> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Bring your YouTube playlists',
+        Text('Bring your playlists across',
             style: TextStyle(color: Cream.c200, fontSize: 13.5, fontWeight: FontWeight.w600)),
         const SizedBox(height: 2),
-        Text('Only public playlists can be read — Liked Songs and private ones stay on YouTube.',
+        Text('Only public playlists can be read — Liked Songs and private ones stay where they are.',
             style: TextStyle(color: Cream.c600, fontSize: 11, height: 1.35)),
         const SizedBox(height: 10),
         Row(
@@ -95,7 +95,7 @@ class _ConnectorsState extends State<Connectors> {
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => _find(),
                 decoration: InputDecoration(
-                  hintText: 'youtube.com/@yourname',
+                  hintText: 'your channel link',
                   hintStyle: const TextStyle(color: Cream.c600, fontSize: 13),
                   filled: true,
                   fillColor: AppInk.c700,
