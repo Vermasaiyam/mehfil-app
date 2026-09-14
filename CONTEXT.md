@@ -168,3 +168,12 @@ RSA-in-transit (Firebase Auth handles it), at-rest PII crypto + secure-storage
   "doesn't exist"); trust `flutter analyze`, not the inline squiggles.
 - `Ink` collides with a Flutter widget — the palette class is `AppInk`.
 - Video ids are filesystem-safe, so they're the cache filenames directly.
+- **Scheduled notifications need receivers in our own manifest.** Since
+  flutter_local_notifications v16 the plugin declares only `POST_NOTIFICATIONS`
+  and `VIBRATE`; `ScheduledNotificationReceiver`,
+  `ScheduledNotificationBootReceiver` and `ActionBroadcastReceiver` are the
+  app's job. Miss them and `zonedSchedule` still succeeds and the alarm still
+  fires — the broadcast just resolves to nothing, so nothing is ever shown and
+  nothing ever errors. `test/notification_receivers_test.dart` guards it.
+  `show()` is unaffected, which is why the download/update/jam notifications
+  worked throughout and only the scheduled ones were missing.

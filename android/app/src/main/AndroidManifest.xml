@@ -116,6 +116,51 @@
             </intent-filter>
         </receiver>
 
+        <!-- THE RECEIVERS THAT MAKE A SCHEDULED NOTIFICATION ACTUALLY FIRE.
+             Not optional, and not supplied by the plugin: from
+             flutter_local_notifications v16 its own manifest declares only
+             POST_NOTIFICATIONS and VIBRATE, so an app that schedules anything
+             MUST declare these itself. Without them every zonedSchedule call
+             still succeeds and still returns — AlarmManager holds the alarm,
+             fires it on time, and the broadcast resolves to nothing, silently.
+             That is why the come-back nudges, the daily morning/evening hellos,
+             the festival greetings and the guest nudge never arrived with the
+             app closed, while the download/update/jam notifications did: those
+             go through show(), which draws from inside the running process and
+             never touches an alarm at all.
+
+             The permission for the boot receiver was already declared above;
+             only the receiver it needs was missing, so a reboot dropped every
+             pending alarm too.
+
+             No exact-alarm permission is wanted here: the app schedules with
+             inexactAllowWhileIdle, which needs none. SCHEDULE_EXACT_ALARM /
+             USE_EXACT_ALARM would add a Play Store review question for a nudge
+             that does not care about the minute it lands on. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false"/>
+        <!-- Re-registers the pending alarms the OS throws away. BOOT_COMPLETED
+             for a restart, MY_PACKAGE_REPLACED because installing a new build
+             cancels them too (this app self-updates, so that path is routine),
+             and the two QUICKBOOT actions for HTC/older fast-boot devices. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+        <!-- The notification BUTTONS: "Open Mehfil", "Play On Repeat", "Let them
+             in", "Create account". Their taps are delivered here before reaching
+             the Dart callback, so without it the buttons did nothing. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
+            android:exported="false"/>
+
         <!-- Home-screen "now playing" widget. -->
         <receiver
             android:name=".MehfilWidgetProvider"
