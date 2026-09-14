@@ -151,11 +151,12 @@ class _RecommendedPlaylistsRowState extends State<RecommendedPlaylistsRow> {
       ],
       build: (t) async {
         final g = genres.firstWhere((g) => recPlaylistId(g.id) == t.id);
-        // The genre's lead artists searched side by side and interleaved, so
-        // the list is the genre's, not one artist's catalogue.
+        // The genre's OWN search terms (bhajan, qawwali, 90s hits…) side by
+        // side and interleaved — not its artists' names, whose searches return
+        // their popular film songs ("Best of Devotional" was Bollywood romance).
         final tracks = c.recPlaylistList(g, const []) != null
             ? const <Track>[] // already saved — the library copy is used
-            : await searchSeedsFor(c, g.artists.take(5).toList(), perSeed: 8, take: 30);
+            : await searchSeedsFor(c, genreQueries(g), perSeed: 8, take: 30);
         return c.recPlaylistList(g, tracks);
       },
     );
