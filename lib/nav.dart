@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 DateTime? _lastPushAt;
 String? _lastPushName;
@@ -206,12 +207,18 @@ class SnackHost extends StatelessWidget {
                   child: ValueListenableBuilder<int>(
                     valueListenable: _toastsUp,
                     // Nothing showing → invisible to touch (Material would
-                    // otherwise eat every tap). A toast/banner up → tappable.
+                    // otherwise eat every tap). A toast/banner up → ONLY the
+                    // toast is tappable; the rest of the screen still belongs
+                    // to the app (see _HitOnlyToasts).
                     builder: (_, up, host) => IgnorePointer(ignoring: up == 0, child: host),
-                    child: const Scaffold(
-                      backgroundColor: Colors.transparent,
-                      resizeToAvoidBottomInset: false,
-                      body: SizedBox.shrink(),
+                    child: _HitOnlyToasts(
+                      hostKey: _hostKey,
+                      child: Scaffold(
+                        key: _hostKey,
+                        backgroundColor: Colors.transparent,
+                        resizeToAvoidBottomInset: false,
+                        body: const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),
@@ -221,6 +228,63 @@ class SnackHost extends StatelessWidget {
         ),
       ),
     ]);
+  }
+}
+
+final GlobalKey _hostKey = GlobalKey(debugLabel: 'snackHost');
+
+/// LET THE APP SCROLL WHILE A TOAST IS UP.
+///
+/// The host Scaffold fills the screen, and its Material takes every hit, so the
+/// moment a toast appeared the whole screen went deaf: no scrolling, no taps,
+/// until the toast left ("when the snackbar comes, the scrolling does not
+/// occur"). Only the toast (or banner) itself should be tappable — its action,
+/// its swipe-to-dismiss — and everything around it should fall through to the
+/// app. So a hit is accepted only when it lands inside a SnackBar's or
+/// MaterialBanner's own box; elsewhere this render object reports no hit and
+/// the pointer reaches whatever is beneath.
+class _HitOnlyToasts extends SingleChildRenderObjectWidget {
+  const _HitOnlyToasts({required this.hostKey, super.child});
+  final GlobalKey hostKey;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderHitOnlyToasts(hostKey);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHitOnlyToasts renderObject) {
+    renderObject.hostKey = hostKey;
+  }
+}
+
+class _RenderHitOnlyToasts extends RenderProxyBox {
+  _RenderHitOnlyToasts(this.hostKey);
+  GlobalKey hostKey;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!_overToast(localToGlobal(position))) return false;
+    return super.hitTest(result, position: position);
+  }
+
+  /// Whether [global] lies inside any SnackBar / MaterialBanner the host shows.
+  /// Walks the host's (tiny) element tree — only while a toast is up.
+  bool _overToast(Offset global) {
+    final ctx = hostKey.currentContext;
+    if (ctx == null) return false;
+    var hit = false;
+    void visit(Element e) {
+      if (hit) return;
+      if (e.widget is SnackBar || e.widget is MaterialBanner) {
+        final box = e.renderObject;
+        if (box is RenderBox && box.hasSize && box.attached) {
+          hit = (box.localToGlobal(Offset.zero) & box.size).contains(global);
+        }
+        return;
+      }
+      e.visitChildElements(visit);
+    }
+    ctx.visitChildElements(visit);
+    return hit;
   }
 }
 
