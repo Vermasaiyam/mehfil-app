@@ -21,17 +21,26 @@ class ArtistRow extends StatefulWidget {
 }
 
 /// A real cover for an artist that has none yet — a song's art stands in for
-/// the artist, from a quick JioSaavn search. Cached for the app's life, so the
+/// the artist, from a quick catalogue search. Cached for the app's life, so the
 /// seed artists aren't refetched every recVersion bump. Shared by the artist
-/// row and the Daily Mixes tiles, which show the same artists.
-final Map<String, String?> _artCache = {};
+/// row, the Daily Mixes tiles and the Recommended playlists, which draw the
+/// same artists.
+///
+/// ONLY A REAL COVER IS REMEMBERED. A search that comes back empty — a blip on
+/// the train, a moment offline, the service saying no — used to be cached as
+/// "this artist has no picture", and every tile that asked afterwards got that
+/// answer for the rest of the app's life: the row sat on letters and emoji
+/// until the app was restarted. A miss is now simply not remembered, so the
+/// next tile that needs it asks again.
+final Map<String, String> _artCache = {};
 Future<({String name, String? art})> withArtistArt(
     PlayerController c, ({String name, String? art}) a) async {
   if (a.art != null) return a;
-  if (_artCache.containsKey(a.name)) return (name: a.name, art: _artCache[a.name]);
+  final hit = _artCache[a.name];
+  if (hit != null) return (name: a.name, art: hit);
   final hits = await c.searchJioSaavn(a.name);
   final art = hits.isNotEmpty ? hits.first.thumbnail : null;
-  _artCache[a.name] = art;
+  if (art != null && art.isNotEmpty) _artCache[a.name] = art;
   return (name: a.name, art: art);
 }
 

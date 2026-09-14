@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../data/taste_genres.dart';
 import '../models/track.dart';
+import '../services/daily_mix.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -130,8 +131,18 @@ Future<List<Track>> searchSeeds(BuildContext context, List<String> seeds) =>
 /// As [searchSeeds] but taking the controller directly, so a caller can await it
 /// after another await without touching a (possibly unmounted) BuildContext.
 Future<List<Track>> searchSeedsFor(PlayerController c, List<String> seeds,
-    {int perSeed = 4, int take = 18}) async {
-  final lists = await Future.wait(seeds.map((q) => c.searchJioSaavn(q)));
+    {int perSeed = 4, int take = 18, bool credited = false}) async {
+  var lists = await Future.wait(seeds.map((q) => c.searchJioSaavn(q)));
+  // [credited]: a seed that names an artist keeps only that artist's songs — a
+  // search matches titles too, so "BTS" otherwise brings back a song merely
+  // CALLED "BTS". Used by the per-genre playlists; the taste shelves want the
+  // looser search.
+  if (credited) {
+    lists = [
+      for (var i = 0; i < lists.length; i++)
+        creditedTo(lists[i], seeds[i], (t) => t.artist),
+    ];
+  }
   final seen = <String>{};
   final out = <Track>[];
   for (var i = 0; i < perSeed; i++) {

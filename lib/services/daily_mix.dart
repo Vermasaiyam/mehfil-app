@@ -77,3 +77,20 @@ List<String> coverArtists(List<List<String>> genreArtists) {
       }(),
   ];
 }
+
+/// The hits actually CREDITED to [seed], when the seed names an artist and at
+/// least one hit is theirs; otherwise the hits unchanged, because the seed was
+/// a phrase ("bhajan", "90s hindi hits") that no artist field will match.
+///
+/// A catalogue search matches titles as well as credits, so asking for "BTS"
+/// returns a song merely called "BTS" by somebody else, and "Twice" returns
+/// Christina Aguilera. Fine for a song search; wrong for "Best of K-Pop".
+/// Mirrors the website's creditedTo.
+List<T> creditedTo<T>(List<T> hits, String seed, String? Function(T) artistOf) {
+  final want = seed.trim().toLowerCase();
+  if (want.isEmpty) return hits;
+  final mine = hits
+      .where((h) => (artistOf(h) ?? '').toLowerCase().contains(want))
+      .toList();
+  return mine.isNotEmpty ? mine : hits;
+}

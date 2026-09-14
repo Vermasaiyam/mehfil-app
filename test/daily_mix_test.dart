@@ -52,4 +52,18 @@ void main() {
         ]),
         ['Arijit Singh', 'Atif Aslam', 'Arijit Singh']);
   });
+
+  test("an artist seed keeps that artist's songs; a phrase seed keeps everything", () {
+    final hits = [
+      (t: 'BTS', a: 'Harkirat Sangha'),
+      (t: 'Dynamite', a: 'BTS'),
+      (t: 'Butter', a: 'BTS'),
+    ];
+    String? artist(({String t, String a}) h) => h.a;
+    expect(creditedTo(hits, 'BTS', artist).map((h) => h.t), ['Dynamite', 'Butter']);
+    // A phrase matches no credit — keep the search as it came.
+    expect(creditedTo(hits, 'bhajan', artist).length, 3);
+    // An artist nobody here is credited to — keep them rather than nothing.
+    expect(creditedTo(hits, 'Adele', artist).length, 3);
+  });
 }

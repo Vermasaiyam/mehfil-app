@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/taste_genres.dart';
-import '../models/track.dart';
 import '../nav.dart';
 import '../screens/playlist_detail_screen.dart';
 import '../services/daily_mix.dart';
@@ -151,12 +150,19 @@ class _RecommendedPlaylistsRowState extends State<RecommendedPlaylistsRow> {
       ],
       build: (t) async {
         final g = genres.firstWhere((g) => recPlaylistId(g.id) == t.id);
+        if (c.recPlaylistList(g, const []) != null) {
+          return c.recPlaylistList(g, const []); // already saved — that copy is the listener's
+        }
         // The genre's OWN search terms (bhajan, qawwali, 90s hits…) side by
         // side and interleaved — not its artists' names, whose searches return
         // their popular film songs ("Best of Devotional" was Bollywood romance).
-        final tracks = c.recPlaylistList(g, const []) != null
-            ? const <Track>[] // already saved — the library copy is used
-            : await searchSeedsFor(c, genreQueries(g), perSeed: 8, take: 30);
+        var tracks = await searchSeedsFor(c, genreQueries(g), perSeed: 8, take: 30, credited: true);
+        // Nothing came back — usually a blip rather than an empty catalogue. Ask
+        // again by the genre's artists before giving up, so one bad moment does
+        // not leave a tile saying there is nothing to play.
+        if (tracks.length < 2 && g.artists.isNotEmpty) {
+          tracks = await searchSeedsFor(c, g.artists.take(5).toList(), perSeed: 8, take: 30, credited: true);
+        }
         return c.recPlaylistList(g, tracks);
       },
     );
@@ -204,8 +210,8 @@ class _AutoRowState extends State<_AutoRow> {
       final list = await widget.build(t);
       if (!mounted) return;
       if (list == null) {
-        rootMessenger.showSnackBar(
-            SnackBar(content: Text('Nothing to play in ${t.name} right now.')));
+        rootMessenger.showSnackBar(SnackBar(
+            content: Text('Could not load ${t.name} just now — check your connection and try again.')));
         return;
       }
       await then(list);
