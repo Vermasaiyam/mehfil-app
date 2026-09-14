@@ -219,7 +219,9 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
     FocusManager.instance.primaryFocus
         ?.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
     setState(() => _openingList = l.url);
-    final err = await c.saveLink(l.url, titleHint: l.title);
+    // Opening is browsing, not choosing: keep it like any opened list, but
+    // leave the pin to the listener (the save button, or the heart). See saveLink.
+    final err = await c.saveLink(l.url, titleHint: l.title, pin: false);
     if (!mounted) return;
     setState(() => _openingList = null);
     final saved = c.savedLists.where((e) => e.id == l.url.trim()).firstOrNull;
