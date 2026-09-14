@@ -172,9 +172,22 @@ class PlayerController extends ChangeNotifier {
   /// UI repaints on pure position ticks. See the playbackState listener.
   String _lastStateSig = '';
 
+  /// Listening seconds counted since this device's slot last went up. Every
+  /// [_pushEvery] of play the slot (and history/likes) is pushed, so a long
+  /// session — or a phone about to be wiped — is never more than half an hour
+  /// behind the account. Both pushers skip themselves when nothing changed.
+  int _sinceStatsPush = 0;
+  static const _pushEvery = 30 * 60;
+
   void _countListening() {
     if (!_audible) return;
     stats.addSeconds(15);
+    _sinceStatsPush += 15;
+    if (_sinceStatsPush >= _pushEvery) {
+      _sinceStatsPush = 0;
+      unawaited(sync?.pushDeviceStats());
+      unawaited(sync?.pushSongs());
+    }
     final t = current;
     final id = t?.videoId;
     if (id != null) {

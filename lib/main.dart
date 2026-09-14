@@ -624,7 +624,13 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // A text box left focused with its keyboard already dismissed would bring
     // the keyboard back on resume — see dropStaleFocusOnLeave.
     if (state == AppLifecycleState.inactive) dropStaleFocusOnLeave();
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // detached: the engine is being torn down (swiped from recents, killed).
+      // Usually too late for a network write to finish, but Firestore queues
+      // it and the periodic push while listening has already covered all but
+      // the last half hour — so this is the last, cheap, best-effort send.
       _pausedAt = DateTime.now();
       unawaited(_controller.pushToAccount());
     } else if (state == AppLifecycleState.resumed) {

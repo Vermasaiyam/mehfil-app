@@ -1,3 +1,4 @@
+import 'dart:async' show TimeoutException;
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
@@ -491,6 +492,29 @@ class SyncService {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getString(_deviceStatsPushedKey(uid)) == print) return false;
 
+      // THE WRITE MUST REACH THE SERVER, NOT JUST THE PHONE'S OWN CACHE.
+      //
+      // Firestore keeps working offline: a set() is applied to the local cache
+      // at once and queued for the server, and a get() answers from that cache
+      // when the server cannot be reached. So a phone whose connection to
+      // Firestore is broken for weeks looks perfectly synced to itself — its
+      // Insights show the account WITH its own unsent listening — while the
+      // account never hears a word. Uninstalling then throws the queue away,
+      // and the listening with it (a listener saw 29 hours become 6 this way).
+      //
+      // Two guards. First, if earlier writes are still waiting for the server,
+      // do not stack another copy of this (large) document behind them; note
+      // the backlog instead, so the account sheet can warn. Second, count a
+      // push as done only once the server has acknowledged it — a write still
+      // in the queue after the timeout leaves the fingerprint unrecorded, so
+      // it is retried, and marks the backlog.
+      final db = FirebaseFirestore.instance;
+      try {
+        await db.waitForPendingWrites().timeout(const Duration(seconds: 10));
+      } on TimeoutException {
+        await _noteBacklog(uid, true);
+        return false;
+      }
       await _ensureBaseline(uid, s);
       await _devices(uid).doc(await DeviceId.get()).set({
         'dSeconds': dSeconds,
@@ -501,12 +525,56 @@ class SyncService {
         'version': pkg.version,
         'build': pkg.buildNumber,
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      }).timeout(const Duration(seconds: 30));
       await prefs.setString(_deviceStatsPushedKey(uid), print);
+      await prefs.setInt(_lastAckKey(uid), DateTime.now().millisecondsSinceEpoch);
+      await _noteBacklog(uid, false);
       return true;
+    } on TimeoutException {
+      // Queued on the phone, not yet on the server. It may still land; the
+      // fingerprint stays unrecorded so the next push tries again.
+      await _noteBacklog(uid, true);
+      return false;
     } catch (e) {
       if (kDebugMode) debugPrint("Mehfil: could not send this device's listening: $e");
       return false;
+    }
+  }
+
+  // ── sync health: has this phone's listening actually reached the account? ──
+  static String _lastAckKey(String uid) => 'mehfil.deviceStats.ackAt.$uid';
+  static String _backlogKey(String uid) => 'mehfil.deviceStats.backlog.$uid';
+
+  Future<void> _noteBacklog(String uid, bool stuck) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (stuck) {
+        if (!prefs.containsKey(_backlogKey(uid))) {
+          await prefs.setInt(_backlogKey(uid), DateTime.now().millisecondsSinceEpoch);
+        }
+      } else {
+        await prefs.remove(_backlogKey(uid));
+      }
+    } catch (_) {}
+  }
+
+  /// When the server last acknowledged this phone's listening, and — if writes
+  /// have been stuck in the phone's queue — since when. Null ack = never yet on
+  /// this install. The account sheet shows this, so nobody uninstalls a phone
+  /// whose listening has not left it.
+  Future<({DateTime? ackAt, DateTime? stuckSince})> syncHealth() async {
+    final uid = _uid;
+    if (uid == null) return (ackAt: null, stuckSince: null);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ack = prefs.getInt(_lastAckKey(uid));
+      final stuck = prefs.getInt(_backlogKey(uid));
+      return (
+        ackAt: ack == null ? null : DateTime.fromMillisecondsSinceEpoch(ack),
+        stuckSince: stuck == null ? null : DateTime.fromMillisecondsSinceEpoch(stuck),
+      );
+    } catch (_) {
+      return (ackAt: null, stuckSince: null);
     }
   }
 
@@ -518,8 +586,25 @@ class SyncService {
     if (!FirebaseService.enabled || uid == null) return null;
     try {
       final db = FirebaseFirestore.instance;
-      final userSnap = await db.collection('users').doc(uid).get();
-      final devSnap = await _devices(uid).get();
+      // THE SERVER'S ANSWER, when it can be had. A plain get() falls back to the
+      // phone's cache without saying so — and the cache includes this phone's
+      // own UNSENT writes, so a phone cut off from Firestore would show an
+      // account total the account had never received (see pushDeviceStats).
+      // Ask the server first; only when it is unreachable read the cache, and
+      // let the caller fall back to this device's own figures when even that
+      // fails. What shows is then the truth when online, and clearly local
+      // when not.
+      DocumentSnapshot<Map<String, dynamic>> userSnap;
+      QuerySnapshot<Map<String, dynamic>> devSnap;
+      try {
+        const server = GetOptions(source: Source.server);
+        userSnap = await db.collection('users').doc(uid).get(server).timeout(const Duration(seconds: 12));
+        devSnap = await _devices(uid).get(server).timeout(const Duration(seconds: 12));
+      } catch (_) {
+        const cache = GetOptions(source: Source.cache);
+        userSnap = await db.collection('users').doc(uid).get(cache);
+        devSnap = await _devices(uid).get(cache);
+      }
       final b = userSnap.data()?['baseline'];
       final DeviceBaseline baseline;
       if (b is Map) {

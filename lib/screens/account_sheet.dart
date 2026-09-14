@@ -242,6 +242,7 @@ class _CombinedStatsCard extends StatefulWidget {
 
 class _CombinedStatsCardState extends State<_CombinedStatsCard> {
   Stats? _combined;
+  ({DateTime? ackAt, DateTime? stuckSince})? _health;
 
   @override
   void initState() {
@@ -250,16 +251,59 @@ class _CombinedStatsCardState extends State<_CombinedStatsCard> {
       syncService.fetchCombinedInsights().then((c) {
         if (mounted && c != null) setState(() => _combined = c.stats);
       });
+      syncService.syncHealth().then((h) {
+        if (mounted) setState(() => _health = h);
+      });
     }
+  }
+
+  /// "Saved to your account 12 min ago" — or a warning when this phone's
+  /// listening has been stuck on the phone. The one line that would have said,
+  /// before an uninstall, that 23 hours had never left the device.
+  Widget _healthLine() {
+    final h = _health;
+    if (h == null) return const SizedBox.shrink();
+    final stuck = h.stuckSince;
+    final String text;
+    final Color color;
+    if (stuck != null) {
+      text = 'Your listening has not reached your account since ${_ago(stuck)} — '
+          'check your connection before signing out or removing the app.';
+      color = const Color(0xFFE8A46A);
+    } else if (h.ackAt != null) {
+      text = 'Saved to your account ${_ago(h.ackAt!)}.';
+      color = Cream.c600;
+    } else {
+      text = 'Not saved to your account yet — it goes up as you listen.';
+      color = Cream.c600;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+      child: Text(text, style: TextStyle(color: color, fontSize: 11.5, height: 1.35)),
+    );
+  }
+
+  static String _ago(DateTime t) {
+    final d = DateTime.now().difference(t);
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+    if (d.inHours < 24) return '${d.inHours} h ago';
+    return '${d.inDays} day${d.inDays == 1 ? '' : 's'} ago';
   }
 
   @override
   Widget build(BuildContext context) {
     final s = _combined ?? widget.local;
-    return _StatsCard(
-      songs: s.songs,
-      time: StatsService.humanTime(s.seconds),
-      days: s.days,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _StatsCard(
+          songs: s.songs,
+          time: StatsService.humanTime(s.seconds),
+          days: s.days,
+        ),
+        _healthLine(),
+      ],
     );
   }
 }
