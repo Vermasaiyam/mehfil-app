@@ -43,4 +43,46 @@ void main() {
       isTrue,
     );
   });
+
+  group('a credit that lists several people', () {
+    // The real failure: an imported playlist carries the WHOLE credit, and no
+    // video title names every session artist. These are verbatim from a
+    // 36-song Spotify import whose offline backup saved only a handful.
+    test('one credited name in the title is enough', () {
+      expect(
+        titleNamesArtist('Tum Prem Ho (Reprise) | Bharat Kamal',
+            'Mohit Lalwani, Bharat Kamal'),
+        isTrue,
+        reason: 'Bharat Kamal is credited and named — that is the song',
+      );
+      expect(
+        titleNamesArtist(
+            'Kar Do Kar Do Beda Paar | Gaurav Krishan Goswami',
+            'Vipul, Shradey gaurav krishna goswami, Gaurav Krishan Goswami'),
+        isTrue,
+      );
+    });
+
+    test('naming NONE of them is still a rejection', () {
+      // The wrong-song guard has to survive the fix.
+      expect(
+        titleNamesArtist('Tum Prem Ho - Cover by Someone Else',
+            'Mohit Lalwani, Bharat Kamal'),
+        isFalse,
+      );
+    });
+
+    test('half a name does not count — the surname guard still holds', () {
+      // "Kamal" alone must not qualify: within one name it is still every word.
+      expect(
+        titleNamesArtist('Tum Prem Ho | Kamal Haasan', 'Mohit Lalwani, Bharat Kamal'),
+        isFalse,
+      );
+    });
+
+    test('a single plain credit behaves exactly as before', () {
+      expect(titleNamesArtist('Long Time No See - Taimour Baig', 'Taimour Baig'), isTrue);
+      expect(titleNamesArtist('Long Time No See - MC Square', 'Taimour Baig'), isFalse);
+    });
+  });
 }

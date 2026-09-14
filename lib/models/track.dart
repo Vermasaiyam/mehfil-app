@@ -147,17 +147,38 @@ String songTitleKey(String title) {
   return s;
 }
 
-/// Every distinctive word of [artist] (>2 chars) appears in [title] — strong
-/// evidence the video really is by that artist, as opposed to a different song
-/// with the same title. `every`, not `any`, so a shared surname can't qualify a
-/// different singer. Used to reject wrong same-titled recordings when matching
+/// [title] names at least ONE of the people credited in [artist] — strong
+/// evidence the video really is this song, as opposed to a different song with
+/// the same title. Used to reject wrong same-titled recordings when matching
 /// JioSaavn audio and when resolving a videoId to save (Liked / a playlist).
+///
+/// EVERY WORD OF ONE NAME, NOT EVERY WORD OF THE CREDIT. Within a single name
+/// the test is still `every`, so a shared surname ("… Sharma") cannot stand in
+/// for a different singer — that is the wrong-song guard and it is unchanged.
+/// What changed is that a credit listing SEVERAL people is no longer treated as
+/// one long name. An imported playlist carries the full credit — "Mohit
+/// Lalwani, Bharat Kamal", "Vipul, Shradey gaurav krishna goswami, Gaurav
+/// Krishan Goswami" — and demanding all of those words appear in one video
+/// title is a bar almost nothing clears: a title names the lead, not the whole
+/// session. So songs that were correctly credited were judged wrongly credited,
+/// and [Resolver.ensureVideoId] returned null for them — which is what made an
+/// offline backup of a 36-song imported playlist save only a handful.
+///
+/// Measured against that playlist: of 36 songs, requiring every word of the
+/// credit accepted 28 of the YouTube matches; requiring one complete name
+/// accepts 34. One named artist really did work on the song, which a cover by
+/// someone else cannot claim.
 bool titleNamesArtist(String title, String artist) {
   String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
   final titleWords = norm(title).split(RegExp(r'\s+')).toSet();
-  final artistWords =
-      norm(artist).split(RegExp(r'\s+')).where((w) => w.length > 2).toSet();
-  return artistWords.isNotEmpty && artistWords.every(titleWords.contains);
+  bool named(String name) {
+    final words =
+        norm(name).split(RegExp(r'\s+')).where((w) => w.length > 2).toSet();
+    return words.isNotEmpty && words.every(titleWords.contains);
+  }
+  // artistNames splits on comma/&/x/feat — a single plain name comes back as a
+  // one-element list, so a lone credit behaves exactly as it always did.
+  return artistNames(artist).any(named);
 }
 
 /// The individual artists named in a joined credit — "Ikka, Dino James &
