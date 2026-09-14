@@ -580,11 +580,20 @@ class PlayerController extends ChangeNotifier {
       handler.jioSaavnLists(query);
 
   /// Save a playlist/album LINK to the library WITHOUT playing it — the search
-  /// results' save button. Resolved exactly as [open] resolves it, kept the way
-  /// [_remember] keeps an opened list (saved on-device, synced), and pinned so
-  /// it sits with the playlists the listener chose — but not counted as a play.
-  /// Returns an error sentence, or null when saved.
-  Future<String?> saveLink(String url, {String? titleHint}) async {
+  /// results' save button. Resolved exactly as [open] resolves it and kept the
+  /// way [_remember] keeps an opened list (saved on-device, synced), but not
+  /// counted as a play. Returns an error sentence, or null when saved.
+  ///
+  /// [pin] SEPARATES KEEPING FROM PINNING. A pinned list sorts above every
+  /// other in the library, so pinning is the listener saying "this one first" —
+  /// and only they can mean it. This method is also what OPENS a search result
+  /// (the card resolves and saves before showing its songs), and that is a
+  /// browse, not a choice: pinning there pushed a playlist someone merely
+  /// looked at above the ones they had deliberately pinned. Opening any other
+  /// kind of list goes through [_remember], which has always left the pin
+  /// alone; this now matches it. Never UNPINS — an already-pinned list stays
+  /// pinned when it is opened again.
+  Future<String?> saveLink(String url, {String? titleHint, bool pin = true}) async {
     final id = url.trim();
     if (!online) return "You're offline — connect to save that.";
     final resolved = await _resolveInput(id);
@@ -603,7 +612,7 @@ class PlayerController extends ChangeNotifier {
       tracks: resolved.tracks,
       savedAt: existing?.savedAt ?? DateTime.now().millisecondsSinceEpoch,
       name: existing?.name,
-      pinned: true,
+      pinned: pin || (existing?.pinned ?? false),
       source: existing?.source,
       playedAt: existing?.playedAt,
       plays: existing?.plays,
@@ -2385,6 +2394,15 @@ class PlayerController extends ChangeNotifier {
     final who = (track.artist ?? '').isNotEmpty ? ' by ${track.artist}' : '';
     await SharePlus.instance.share(ShareParams(
         text: '${track.title}$who — playing on Mehfil. ${linkForTrack(track)}',
+        files: imagePath != null ? [XFile(imagePath)] : null));
+  }
+
+  /// Share LYRICS — the picked lines, the song, and the link, with the Mehfil
+  /// card as the image.
+  Future<void> shareLyrics(Track track, List<String> lines, {String? imagePath}) async {
+    final who = (track.artist ?? '').isNotEmpty ? ' — ${track.artist}' : '';
+    await SharePlus.instance.share(ShareParams(
+        text: '${lines.join('\n')}\n\n${track.title}$who\nListen on Mehfil — ${linkForTrack(track)}',
         files: imagePath != null ? [XFile(imagePath)] : null));
   }
 

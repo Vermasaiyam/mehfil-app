@@ -1,12 +1,6 @@
-import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../main.dart' show audioHandler;
 import '../models/track.dart';
@@ -14,9 +8,8 @@ import '../nav.dart';
 import '../services/art_color.dart';
 import '../services/lyrics_service.dart';
 import '../state/player_controller.dart';
-import '../theme.dart';
+import 'playlist_share_sheet.dart' show showLyricsShareSheet;
 import '../widgets/artwork.dart';
-import '../widgets/sheet_frame.dart';
 import 'player_screen.dart' show PlayerSeekBar;
 
 /// LYRICS, THE WAY SPOTIFY DOES THEM.
@@ -289,7 +282,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
     if (t == null || _picked.isEmpty) return;
     final texts = _texts;
     final lines = (_picked.toList()..sort()).map((i) => texts[i].trim()).where((s) => s.isNotEmpty).toList();
-    showLyricsShareSheet(context, c, t, lines, _color);
+    showLyricsShareSheet(context, t, lines);
   }
 
   @override
@@ -526,172 +519,6 @@ class _LyricsScreenState extends State<LyricsScreen> {
           const SizedBox(width: 48),
         ]),
       ]),
-    );
-  }
-}
-
-// ── the share sheet ──────────────────────────────────────────────────────────
-
-Future<void> showLyricsShareSheet(
-    BuildContext context, PlayerController c, Track track, List<String> lines, Color color) {
-  return openOnce(
-      'lyricsShare',
-      () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            backgroundColor: Colors.transparent,
-            builder: (_) => ChangeNotifierProvider.value(
-                value: c, child: _LyricsShareSheet(track: track, lines: lines, color: color)),
-          ));
-}
-
-class _LyricsShareSheet extends StatefulWidget {
-  const _LyricsShareSheet({required this.track, required this.lines, required this.color});
-  final Track track;
-  final List<String> lines;
-  final Color color;
-
-  @override
-  State<_LyricsShareSheet> createState() => _LyricsShareSheetState();
-}
-
-class _LyricsShareSheetState extends State<_LyricsShareSheet> {
-  final _cardKey = GlobalKey();
-  bool _sharing = false;
-
-  String get _text {
-    final who = (widget.track.artist ?? '').isNotEmpty ? ' — ${widget.track.artist}' : '';
-    return '${widget.lines.join('\n')}\n\n${widget.track.title}$who';
-  }
-
-  Future<void> _share() async {
-    if (_sharing) return;
-    setState(() => _sharing = true);
-    final c = context.read<PlayerController>();
-    String? path;
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      final obj = _cardKey.currentContext?.findRenderObject();
-      if (obj is RenderRepaintBoundary) {
-        final image = await obj.toImage(pixelRatio: 3.0);
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        if (bytes != null) {
-          final dir = await getTemporaryDirectory();
-          final file = File('${dir.path}/mehfil-lyrics.png');
-          await file.writeAsBytes(bytes.buffer.asUint8List());
-          path = file.path;
-        }
-      }
-    } catch (_) {/* best-effort — the text still goes */}
-    final link = await c.linkForCurrent();
-    if (mounted) Navigator.of(context).maybePop();
-    await SharePlus.instance.share(ShareParams(
-      text: '$_text\nListen on Mehfil — $link',
-      files: path != null ? [XFile(path)] : null,
-    ));
-  }
-
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _text));
-    if (mounted) Navigator.of(context).maybePop();
-    rootMessenger.showSnackBar(const SnackBar(content: Text('Lyrics copied.')));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SheetFrame(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('Share lyrics',
-              style: TextStyle(color: Cream.c50, fontSize: 16, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 14),
-          // Captured at its own full width regardless of the screen (FittedBox).
-          FittedBox(
-            child: RepaintBoundary(
-              key: _cardKey,
-              child: Container(
-                width: 340,
-                padding: const EdgeInsets.all(22),
-                decoration:
-                    BoxDecoration(color: widget.color, borderRadius: BorderRadius.circular(16)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: Artwork(track: widget.track, size: 52)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(widget.track.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
-                        if ((widget.track.artist ?? '').isNotEmpty)
-                          Text(widget.track.artist!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.7), fontSize: 12)),
-                      ]),
-                    ),
-                  ]),
-                  const SizedBox(height: 18),
-                  for (final l in widget.lines)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(l,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 19,
-                              height: 1.25,
-                              fontWeight: FontWeight.w800)),
-                    ),
-                  const SizedBox(height: 14),
-                  Row(children: [
-                    const Icon(Icons.graphic_eq_rounded, size: 14, color: Colors.white),
-                    const SizedBox(width: 6),
-                    Text('Mehfil',
-                        style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700)),
-                  ]),
-                ]),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _sharing ? null : _share,
-                style: FilledButton.styleFrom(
-                    backgroundColor: Cream.c50,
-                    foregroundColor: AppInk.c900,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: const StadiumBorder()),
-                icon: const Icon(Icons.ios_share_rounded, size: 18),
-                label: Text(_sharing ? 'Preparing…' : 'Share'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _copy,
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: Cream.c200,
-                    side: const BorderSide(color: Colors.white24),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: const StadiumBorder()),
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                label: const Text('Copy text'),
-              ),
-            ),
-          ]),
-        ],
-      ),
     );
   }
 }

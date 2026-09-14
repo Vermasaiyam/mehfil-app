@@ -100,6 +100,21 @@ _ShareSheet _songShareSheet(Track track, {bool panel = false, VoidCallback? onCl
       onClose: onClose,
     );
 
+/// The same card, for LYRICS — the cover, the song and the lines somebody
+/// picked, in Mehfil's own colours (every share wears one theme, the way
+/// Spotify's do). Card or Story, like the rest.
+Future<void> showLyricsShareSheet(BuildContext context, Track track, List<String> lines) {
+  return _openShareSheet(
+    context,
+    fileName: 'mehfil-lyrics',
+    card: (_) => _LyricsShareCard(track: track, lines: lines),
+    storyCard: (_) => _LyricsStoryCard(track: track, lines: lines),
+    images: [track.thumbnail],
+    copyLink: (c) async => c.linkForTrack(track),
+    onShare: (c, path) => c.shareLyrics(track, lines, imagePath: path),
+  );
+}
+
 /// And for Mehfil itself — a branded card people can post to bring others in.
 Future<void> showAppShareSheet(BuildContext context) {
   return _openShareSheet(
@@ -702,6 +717,174 @@ class _SongShareCard extends StatelessWidget {
           ],
           const SizedBox(height: 16),
           const _Wordmark(right: 'Now playing'),
+        ],
+      ),
+    );
+  }
+}
+
+/// The share card for LYRICS — the cover and song up top, the picked lines
+/// large beneath, the wordmark below. Same width, frame and gradient as every
+/// other card, so a shared lyric is recognisably Mehfil.
+class _LyricsShareCard extends StatelessWidget {
+  const _LyricsShareCard({required this.track, required this.lines});
+  final Track track;
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 320,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: CachedNetworkImage(
+                  imageUrl: track.thumbnail,
+                  width: 52,
+                  height: 52,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => _coverFallback(52),
+                  errorWidget: (_, __, ___) => _coverFallback(52),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(track.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontFamily: 'Montserrat',
+                            fontWeight: FontWeight.w700,
+                            height: 1.2)),
+                    if ((track.artist ?? '').isNotEmpty)
+                      Text(track.artist!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72), fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Text(l,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      height: 1.3,
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w700)),
+            ),
+          const SizedBox(height: 14),
+          const _Wordmark(right: 'Lyrics'),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 9:16 story version of the lyrics card — the lines are the hero, with a
+/// small cover and the song above them. Same gradient and wordmark as every
+/// other story.
+class _LyricsStoryCard extends StatelessWidget {
+  const _LyricsStoryCard({required this.track, required this.lines});
+  final Track track;
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 300,
+      height: 533, // 9:16
+      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 40),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2A2350), Color(0xFF120E20)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: CachedNetworkImage(
+                  imageUrl: track.thumbnail,
+                  width: 46,
+                  height: 46,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => _coverFallback(46),
+                  errorWidget: (_, __, ___) => _coverFallback(46),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(track.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontFamily: 'Montserrat',
+                            fontWeight: FontWeight.w700,
+                            height: 1.2)),
+                    if ((track.artist ?? '').isNotEmpty)
+                      Text(track.artist!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.7), fontSize: 11)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(l,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 21,
+                      height: 1.3,
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w800)),
+            ),
+          const Spacer(),
+          const _Wordmark(right: 'Lyrics'),
         ],
       ),
     );
