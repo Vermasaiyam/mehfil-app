@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:provider/provider.dart';
 
 import '../main.dart' show audioHandler;
@@ -8,6 +9,7 @@ import '../nav.dart';
 import '../services/art_color.dart';
 import '../services/lyrics_service.dart';
 import '../state/player_controller.dart';
+import '../theme.dart';
 import 'playlist_share_sheet.dart' show showLyricsShareSheet;
 import '../widgets/artwork.dart';
 import 'player_screen.dart' show PlayerSeekBar;
@@ -38,6 +40,54 @@ Future<Lyrics?> lyricsFor(PlayerController c, Track track) => c.lyrics.forSong(
 /// A beat of look-ahead so a line lights as it begins, not a beat late.
 const _lookAhead = Duration(milliseconds: 250);
 
+/// Put the line being sung on screen — including when it has not been BUILT.
+///
+/// A list builds only what is visible, so a line deep into a song has no
+/// context to scroll to, and asking to scroll to it does nothing at all: coming
+/// back to the lyrics halfway through a song left them at the first line, which
+/// is the one place the listener is not. So jump first to roughly where that
+/// line lives (its share of the song, against the scrollable length), and once
+/// THAT frame is built — by which time the real line exists — ease it exactly
+/// into place. [animate] false for arriving on a screen, true for following
+/// along, where a jump would be a lurch.
+void showLyricLine(
+  ScrollController scroll,
+  GlobalKey key,
+  int index,
+  int total, {
+  bool animate = true,
+  double alignment = 0.25,
+}) {
+  if (!scroll.hasClients || index < 0 || total <= 0) return;
+  final pos = scroll.position;
+  final render = key.currentContext?.findRenderObject();
+  if (render == null || !render.attached) {
+    // Not built: land roughly where the line lives, then refine next frame.
+    final max = pos.maxScrollExtent;
+    if (max <= 0) return;
+    scroll.jumpTo(
+        (max * (index / total) - pos.viewportDimension * alignment).clamp(0.0, max));
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => showLyricLine(scroll, key, index, total, animate: false, alignment: alignment));
+    return;
+  }
+  // THIS LIST, AND NOTHING ABOVE IT. Scrollable.ensureVisible scrolls every
+  // enclosing scrollable, and on the song screen the lyrics sit inside the page
+  // — so following the song dragged the whole player up out of sight. Asking
+  // the nearest viewport for the offset and moving our own controller keeps the
+  // page exactly where the listener left it.
+  final target = RenderAbstractViewport.of(render)
+      .getOffsetToReveal(render, alignment)
+      .offset
+      .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+  if (animate) {
+    scroll.animateTo(target,
+        duration: const Duration(milliseconds: 420), curve: Curves.easeOut);
+  } else {
+    scroll.jumpTo(target);
+  }
+}
+
 // ── the card on the player screen ────────────────────────────────────────────
 
 class LyricsCard extends StatefulWidget {
@@ -53,13 +103,30 @@ class _LyricsCardState extends State<LyricsCard> {
   Future<Color>? _color;
   String _for = '';
 
+  // The lyrics scroll INSIDE the card, not down the page. A page long enough to
+  // hold a whole song buries the player and puts the pull-past-the-top that
+  // closes this screen a hundred lines away — so the words get their own panel
+  // that follows the song, the way every music app shows them, and the screen
+  // under it keeps the height and the gestures it had.
+  final _scroll = ScrollController();
+  final _activeKey = GlobalKey();
+  int _followed = -1;
+
   void _load(PlayerController c) {
     final key = '${widget.track.artist}|${widget.track.title}|${widget.track.thumbnail}';
     if (key == _for) return;
     _for = key;
     _lyrics = lyricsFor(c, widget.track);
     _color = ArtColor.forUrl(widget.track.thumbnail);
+    _followed = -1;
   }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -69,42 +136,88 @@ class _LyricsCardState extends State<LyricsCard> {
       future: _lyrics,
       builder: (context, snap) {
         final lyrics = snap.data;
-        // Nothing to show → nothing at all: no empty box under the controls.
-        if (lyrics == null || lyrics.isEmpty) return const SizedBox.shrink();
+        final waiting = snap.connectionState != ConnectionState.done;
         return FutureBuilder<Color>(
           future: _color,
           builder: (context, cs) {
             final color = cs.data ?? ArtColor.fallback;
+            // STILL LOOKING, and NOTHING FOUND, both say so. A song whose lyrics
+            // nobody has written is the commonest case there is, and showing
+            // nothing at all for it left the player looking like the lyrics had
+            // failed to load — or like the feature was missing on this song.
+            if (waiting) return _panel(color, child: _note('Looking for the lyrics…'));
+            if (lyrics == null || lyrics.isEmpty) {
+              return _panel(color,
+                  child: _note('No lyrics for this song yet.',
+                      detail: 'Lyrics are written by listeners, so covers, remixes and '
+                          'very new songs often have none.'));
+            }
+            // THE WHOLE SONG, not a glimpse of it. The card used to show five
+            // lines and hide the rest behind a tap; the words are the reason
+            // this card exists, so they are all here, and the screen this sits
+            // on scrolls through them. Tap anywhere for the full-screen player,
+            // where a line can be tapped to jump to it.
             return GestureDetector(
               onTap: () => openLyrics(context),
-              child: Container(
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              child: _panel(
+                color,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('LYRICS',
-                        style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.8),
-                            fontSize: 10,
-                            letterSpacing: 2.4,
-                            fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 10),
-                    if (lyrics.synced)
-                      StreamBuilder<Duration>(
-                        stream: audioHandler.player.positionStream,
-                        builder: (context, ps) {
-                          final active = activeLyricLine(
-                              lyrics.lines, (ps.data ?? Duration.zero) + _lookAhead);
-                          return _preview(lyrics.lines, active);
-                        },
-                      )
-                    else
-                      _plainPreview(lyrics.plain ?? ''),
-                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Text('LYRICS',
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.8),
+                                fontSize: 10,
+                                letterSpacing: 2.4,
+                                fontWeight: FontWeight.w700)),
+                        const Spacer(),
+                        _Pill(
+                          icon: Icons.open_in_full_rounded,
+                          label: 'FULL SCREEN',
+                          onTap: () => openLyrics(context),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      // Tall enough to read a verse at a time, never so tall it
+                      // swallows the screen on a small phone.
+                      height:
+                          (MediaQuery.sizeOf(context).height * 0.42).clamp(240.0, 420.0),
+                      child: lyrics.synced
+                          ? StreamBuilder<int>(
+                              // Only when the SUNG LINE CHANGES, not on every
+                              // tick of the clock: rebuilding every line five
+                              // times a second to move one highlight is work
+                              // nobody sees.
+                              stream: audioHandler.player.positionStream
+                                  .map((p) => activeLyricLine(lyrics.lines, p + _lookAhead))
+                                  .distinct(),
+                              builder: (context, ps) {
+                                final active = ps.data ?? -1;
+                                if (active >= 0 && active != _followed) {
+                                  final arriving = _followed < 0;
+                                  _followed = active;
+                                  WidgetsBinding.instance.addPostFrameCallback((_) =>
+                                      showLyricLine(_scroll, _activeKey, active,
+                                          lyrics.lines.length,
+                                          animate: !arriving));
+                                }
+                                return _allLines(lyrics.lines, active);
+                              },
+                            )
+                          : _plainLines(lyrics.plain ?? ''),
+                    ),
+                    const SizedBox(height: 12),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: _SharePill(onTap: () => openLyrics(context, select: true)),
+                      child: _Pill(
+                        icon: Icons.ios_share_rounded,
+                        label: 'SHARE',
+                        onTap: () => openLyrics(context, select: true),
+                      ),
                     ),
                   ],
                 ),
@@ -116,59 +229,92 @@ class _LyricsCardState extends State<LyricsCard> {
     );
   }
 
-  /// The line being sung and the four after it; before the first line, the
-  /// opening lines — so the card is never blank over an intro.
-  Widget _preview(List<LyricLine> lines, int active) {
-    final sung = lines.where((l) => l.text.trim().isNotEmpty).toList();
-    if (sung.isEmpty) return const SizedBox.shrink();
-    // Position within the sung-only list, so ♪ markers never take a row.
-    final activeLine = active < 0 ? null : lines[active];
-    final start = activeLine == null ? 0 : sung.indexOf(activeLine).clamp(0, sung.length - 1);
-    final shown = sung.skip(start).take(5).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < shown.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(shown[i].text,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: i == 0 && activeLine != null ? 1 : 0.72),
-                  fontSize: 17,
-                  height: 1.3,
-                  fontWeight: FontWeight.w700,
-                )),
-          ),
-      ],
-    );
-  }
+  Widget _panel(Color color, {required Widget child}) => Container(
+        width: double.infinity,
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: child,
+      );
 
-  Widget _plainPreview(String plain) {
-    final lines = plain.split('\n').where((l) => l.trim().isNotEmpty).take(5).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final l in lines)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(l,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+  /// The quiet states: looking, and nothing to find.
+  Widget _note(String title, {String? detail}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('LYRICS',
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  fontSize: 10,
+                  letterSpacing: 2.4,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Text(title,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  fontSize: 15,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700)),
+          if (detail != null) ...[
+            const SizedBox(height: 4),
+            Text(detail,
                 style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    fontSize: 17,
-                    height: 1.3,
-                    fontWeight: FontWeight.w700)),
-          ),
-      ],
+                    color: Colors.white.withValues(alpha: 0.62), fontSize: 12.5, height: 1.4)),
+          ],
+        ],
+      );
+
+  /// Every line of a synced song. The one being sung is bright, the rest are
+  /// dim — the same reading as the full screen, without taking the screen over.
+  Widget _allLines(List<LyricLine> lines, int active) => ListView.builder(
+        controller: _scroll,
+        padding: EdgeInsets.zero,
+        itemCount: lines.length,
+        itemBuilder: (context, i) {
+          final blank = lines[i].text.trim().isEmpty;
+          return Padding(
+            key: i == active ? _activeKey : null,
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              blank ? '♪' : lines[i].text,
+              style: TextStyle(
+                color:
+                    Colors.white.withValues(alpha: active < 0 ? 0.8 : (i == active ? 1 : 0.55)),
+                fontSize: blank ? 14 : 17,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          );
+        },
+      );
+
+  /// A song with words but no timings: all of them, evenly lit.
+  Widget _plainLines(String plain) {
+    final lines = plain.split('\n');
+    return ListView.builder(
+      controller: _scroll,
+      padding: EdgeInsets.zero,
+      itemCount: lines.length,
+      itemBuilder: (context, i) {
+        final blank = lines[i].trim().isEmpty;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(blank ? '♪' : lines[i],
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: blank ? 14 : 17,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700)),
+        );
+      },
     );
   }
 }
 
-class _SharePill extends StatelessWidget {
-  const _SharePill({required this.onTap});
+/// A small outlined chip — "FULL SCREEN" and "SHARE" on the lyrics card.
+class _Pill extends StatelessWidget {
+  const _Pill({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => GestureDetector(
@@ -180,11 +326,14 @@ class _SharePill extends StatelessWidget {
             border: Border.all(color: Colors.white.withValues(alpha: 0.7)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.ios_share_rounded, size: 12, color: Colors.white),
+            Icon(icon, size: 12, color: Colors.white),
             const SizedBox(width: 5),
-            Text('SHARE',
-                style: TextStyle(
-                    color: Colors.white, fontSize: 10.5, letterSpacing: 1.4, fontWeight: FontWeight.w700)),
+            Text(label,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10.5,
+                    letterSpacing: 1.4,
+                    fontWeight: FontWeight.w700)),
           ]),
         ),
       );
@@ -235,6 +384,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
     setState(() {
       _loading = true;
       _picked.clear();
+      // A new song starts a new follow: the next highlight lands rather than
+      // eases from wherever the last song had got to.
+      _activeLine = -1;
     });
     final color = ArtColor.forUrl(t.thumbnail);
     final lyrics = await lyricsFor(c, t);
@@ -442,19 +594,17 @@ class _LyricsScreenState extends State<LyricsScreen> {
       builder: (context, snap) {
         final active = activeLyricLine(lyrics.lines, (snap.data ?? Duration.zero) + _lookAhead);
         if (active != _activeLine && active >= 0) {
+          // Opening mid-song lands ON the line being sung rather than at the
+          // top; after that it eases from line to line.
+          final arriving = _activeLine < 0;
           _activeLine = active;
-          WidgetsBinding.instance.addPostFrameCallback((_) => _center());
+          WidgetsBinding.instance.addPostFrameCallback((_) => showLyricLine(
+              _scroll, _activeKey, active, texts.length,
+              animate: !arriving, alignment: 0.32));
         }
         return lines(active);
       },
     );
-  }
-
-  void _center() {
-    final ctx = _activeKey.currentContext;
-    if (ctx == null || !mounted) return;
-    Scrollable.ensureVisible(ctx,
-        alignment: 0.4, duration: const Duration(milliseconds: 420), curve: Curves.easeOut);
   }
 
   Widget _footer(PlayerController c, Color text) {
@@ -496,6 +646,14 @@ class _LyricsScreenState extends State<LyricsScreen> {
                   )
                 : null,
           ),
+          // PREVIOUS AND NEXT, so the song can be changed from here. Reading
+          // the words is exactly where somebody decides this is not the one,
+          // and until now that meant closing the lyrics to reach the player.
+          IconButton(
+            tooltip: 'Previous',
+            icon: Icon(Icons.skip_previous_rounded, color: text, size: 30),
+            onPressed: c.prev,
+          ),
           Expanded(
             child: Center(
               child: GestureDetector(
@@ -516,7 +674,25 @@ class _LyricsScreenState extends State<LyricsScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 48),
+          IconButton(
+            tooltip: 'Next',
+            icon: Icon(Icons.skip_next_rounded, color: text, size: 30),
+            onPressed: c.next,
+          ),
+          // LIKE, where the song is. Reading the words is exactly when someone
+          // decides they love a song, and until now the only heart was back on
+          // the player screen behind a close.
+          SizedBox(
+            width: 48,
+            child: IconButton(
+              tooltip: c.isCurrentLiked ? 'Remove from liked' : 'Add to liked',
+              icon: Icon(
+                c.isCurrentLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                color: c.isCurrentLiked ? Gold.c400 : text,
+              ),
+              onPressed: c.toggleLikeCurrent,
+            ),
+          ),
         ]),
       ]),
     );

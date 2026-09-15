@@ -98,7 +98,13 @@ class PlayerScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       SizedBox(
-                        height: box.maxHeight,
+                        // A SLIVER OF THE LYRICS SHOWS. The player used to fill
+                        // the screen exactly, so the lyrics beneath it were
+                        // invisible until somebody happened to scroll — and
+                        // nothing said they were there. Leaving the top of the
+                        // card in view is the whole hint: words on the artwork's
+                        // colour, asking to be pulled up.
+                        height: (box.maxHeight - 58).clamp(320.0, box.maxHeight),
                         child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Column(

@@ -27,4 +27,32 @@ void main() {
       expect(lines.single.text, 'real');
     });
   });
+
+  group('nothing to read counts as no lyrics', () {
+    Lyrics of(List<String> texts, {String? plain}) => Lyrics(
+          synced: texts.isNotEmpty,
+          lines: [
+            for (var i = 0; i < texts.length; i++)
+              LyricLine(Duration(seconds: i), texts[i]),
+          ],
+          plain: plain,
+        );
+
+    test('no lines and no text', () {
+      expect(of(const []).isEmpty, isTrue);
+    });
+
+    test('lines that are all blank — a column of nothing is not lyrics', () {
+      expect(of(const ['', '  ', '\t']).isEmpty, isTrue);
+    });
+
+    test('plain text of only whitespace', () {
+      expect(of(const [], plain: '   \n  ').isEmpty, isTrue);
+    });
+
+    test('one real line is enough', () {
+      expect(of(const ['', 'a word', '']).isEmpty, isFalse);
+      expect(of(const [], plain: 'a word').isEmpty, isFalse);
+    });
+  });
 }

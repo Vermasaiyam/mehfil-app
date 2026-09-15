@@ -32,7 +32,12 @@ class Lyrics {
   /// Whole plain text, for songs LRCLIB has words but no timings for.
   final String? plain;
 
-  bool get isEmpty => lines.isEmpty && (plain == null || plain!.isEmpty);
+  /// Nothing a listener could read. Blank lines and ♪ markers do not count:
+  /// an entry made only of those renders as a column of nothing, which reads
+  /// exactly like a song with no lyrics and must be treated as one.
+  bool get isEmpty =>
+      !lines.any((l) => l.text.trim().isNotEmpty) &&
+      (plain == null || plain!.trim().isEmpty);
 }
 
 /// Lyrics from LRCLIB (https://lrclib.net) — a free, key-less, open lyrics
