@@ -80,16 +80,15 @@ class PlayerScreen extends StatelessWidget {
         child: SafeArea(
           child: _SwipeToChange(
             // The WHOLE screen changes songs on a horizontal swipe (right→left
-            // next, left→right previous) and closes on a downward swipe. The
-            // Slider keeps its own horizontal drag (it wins in its own strip), and
-            // the artwork's double-tap-seek is taps, so neither is disturbed.
+            // next, left→right previous). The Slider keeps its own horizontal
+            // drag (it wins in its own strip), and the artwork's double-tap-seek
+            // is taps, so neither is disturbed.
             onNext: c.next,
             onPrev: c.prev,
-            onDismiss: () => Navigator.of(context).pop(),
             // The first screenful is the player exactly as it was; scrolling on
-            // reveals the lyrics card beneath (Spotify's layout). The list
-            // owns vertical drags now, so swipe-down-to-close lives in
-            // _DismissOnPullDown, which watches for a pull past the top.
+            // reveals the lyrics card beneath (Spotify's layout). Closing is
+            // _DismissOnPullDown's: a pull that begins at the top and goes past
+            // it — never a drag that merely ends up there.
             child: LayoutBuilder(
               builder: (context, box) => _DismissOnPullDown(
                 onDismiss: () => Navigator.of(context).pop(),
@@ -185,23 +184,28 @@ class _DismissOnPullDown extends StatefulWidget {
 }
 
 class _DismissOnPullDownState extends State<_DismissOnPullDown> {
-  double _pull = 0;
-  bool _fired = false;
+  final _pull = PullToClose();
 
   @override
   Widget build(BuildContext context) {
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n is OverscrollNotification && n.overscroll < 0 && n.metrics.pixels <= 0) {
-          _pull += -n.overscroll;
-          if (_pull > 90 && !_fired) {
-            _fired = true;
-            widget.onDismiss();
-          }
-        } else if (n is ScrollEndNotification || n is ScrollStartNotification) {
-          _pull = 0;
-          _fired = false;
-        }
+        // THIS scroll view only. The lyrics list inside the card sends its own
+        // notifications up through here, so pulling the lyrics down used to
+        // close the player underneath them. `depth` counts the scrollables a
+        // notification has bubbled through: the page's own are 0.
+        if (n.depth != 0) return false;
+        final fired = switch (n) {
+          ScrollStartNotification() => _pull.accept(PullEvent.start,
+              dragging: n.dragDetails != null, pixels: n.metrics.pixels),
+          OverscrollNotification() => _pull.accept(PullEvent.overscroll,
+              dragging: n.dragDetails != null,
+              pixels: n.metrics.pixels,
+              overscroll: n.overscroll),
+          ScrollEndNotification() => _pull.accept(PullEvent.end),
+          _ => false,
+        };
+        if (fired) widget.onDismiss();
         return false;
       },
       child: widget.child,
@@ -209,23 +213,79 @@ class _DismissOnPullDownState extends State<_DismissOnPullDown> {
   }
 }
 
+/// What a scroll can tell [PullToClose] about.
+enum PullEvent { start, overscroll, end }
+
+/// WHEN A PULL PAST THE TOP MEANS "CLOSE", AND WHEN IT MEANS NOTHING.
+///
+/// Two ways this got it wrong, both the same mistake — taking any overscroll at
+/// the top as a request to leave:
+///
+///  * READING THE LYRICS AND COMING BACK. Scroll down to the words, then drag
+///    back up: the drag runs out of page, spills past the top, and the player
+///    shut itself. Returning to the top of a screen is the opposite of asking
+///    to leave it. A pull now only counts when the FINGER WENT DOWN while
+///    already at the top — one gesture, begun there, deliberately.
+///  * A FLICK THAT LANDS ON THE TOP. The momentum afterwards overscrolls too,
+///    with nobody touching the screen. Only a real drag counts.
+///
+/// Pure, so the rule can be checked without a finger — see
+/// test/pull_to_close_test.dart.
+@visibleForTesting
+class PullToClose {
+  PullToClose({this.distance = 90});
+
+  /// How far past the top the pull must go — far enough not to fire on a nudge.
+  final double distance;
+
+  double _pulled = 0;
+  bool _fired = false;
+  bool _fromTop = false;
+
+  /// True exactly once per gesture, at the moment it becomes a close.
+  bool accept(
+    PullEvent kind, {
+    bool dragging = false,
+    double pixels = 0,
+    double overscroll = 0,
+  }) {
+    switch (kind) {
+      case PullEvent.start:
+        _pulled = 0;
+        _fired = false;
+        _fromTop = dragging && pixels <= 0;
+      case PullEvent.end:
+        _pulled = 0;
+        _fired = false;
+        _fromTop = false;
+      case PullEvent.overscroll:
+        if (!_fromTop || _fired || !dragging) return false;
+        if (overscroll >= 0 || pixels > 0) return false; // only past the TOP
+        _pulled += -overscroll;
+        if (_pulled > distance) {
+          _fired = true;
+          return true;
+        }
+    }
+    return false;
+  }
+}
+
 /// The whole-screen swipe on the player: right→left plays next, left→right
-/// plays previous, a downward swipe closes it. Stateful (not a plain
-/// GestureDetector) so it can measure how FAR you dragged — the screen rebuilds
-/// on every position tick, which would reset a distance kept in the parent. A
-/// switch fires on a quick flick (velocity) OR a decisive drag (distance), so it
-/// works whether you flick fast or drag slowly.
+/// plays previous. Stateful (not a plain GestureDetector) so it can measure how
+/// FAR you dragged — the screen rebuilds on every position tick, which would
+/// reset a distance kept in the parent. A switch fires on a quick flick
+/// (velocity) OR a decisive drag (distance), so it works whether you flick fast
+/// or drag slowly. Closing the screen is NOT here: see PullToClose.
 class _SwipeToChange extends StatefulWidget {
   const _SwipeToChange({
     required this.child,
     required this.onNext,
     required this.onPrev,
-    required this.onDismiss,
   });
   final Widget child;
   final VoidCallback onNext;
   final VoidCallback onPrev;
-  final VoidCallback onDismiss;
 
   @override
   State<_SwipeToChange> createState() => _SwipeToChangeState();
@@ -254,9 +314,12 @@ class _SwipeToChangeState extends State<_SwipeToChange> {
         }
         _dx = 0;
       },
-      onVerticalDragEnd: (d) {
-        if ((d.primaryVelocity ?? 0) > 300) widget.onDismiss();
-      },
+      // NO VERTICAL DISMISS HERE. A quick downward drag used to close the
+      // player wherever it happened — including the flick back up out of the
+      // lyrics, which is a downward drag by the hand and a "take me back to the
+      // player" by the listener. Closing now belongs entirely to PullToClose,
+      // which can see where the page actually is: only a pull that BEGINS at
+      // the top, and goes past it, means leave.
       child: widget.child,
     );
   }
