@@ -29,6 +29,19 @@ void main() {
       );
     });
 
+    test('a native player left behind is a failed song, not a crash', () {
+      expect(
+        triageZoneError(PlatformException(
+            code: 'Platform player befd63ad-76b2-40d6-bceb-a701e8859115 already exists')),
+        CrashReport.nonFatal,
+      );
+      // An unrecognised platform error is still filed as a crash.
+      expect(
+        triageZoneError(PlatformException(code: 'something new')),
+        CrashReport.fatal,
+      );
+    });
+
     test('a truncated range is real but not fatal', () {
       // Verbatim from a report: a googlevideo range that ended short of the
       // length it promised. The player already skips or falls back.

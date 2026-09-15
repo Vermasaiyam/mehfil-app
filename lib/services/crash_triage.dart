@@ -22,6 +22,9 @@ import 'package:http/http.dart' as http;
 ///    `checkInterruption`). It fires every time someone taps Next before the
 ///    last track finished loading, and every time the app skips an unplayable
 ///    one. It is the library saying "that load is stale", not a failure.
+///  * `PlatformException(Platform player … already exists)` — the audio engine
+///    asked for a native player before the previous one had finished being
+///    taken down. The song reports a failed load and the app plays on.
 ///  * `HttpException: No content even though contentLength was specified…` —
 ///    a googlevideo range that ended short. The player already recovers from
 ///    it: the source reports an error and the play chain skips or falls back.
@@ -50,6 +53,15 @@ CrashReport triageZoneError(Object error) {
   /// prose and may be reworded; `abort` is the contract.
   if (error is PlatformException && error.code == 'abort') {
     return CrashReport.ignore;
+  }
+
+  /// The native player was still registered when just_audio went to build one
+  /// again under the same id. A song switch no longer tears the player down
+  /// (see AudioHandler.playAt), but a deliberate stop whose teardown the system
+  /// delayed can still leave it behind. The app is running and the play chain
+  /// reports the failed load — worth a trend, not a crash.
+  if (error is PlatformException && error.code.contains('already exists')) {
+    return CrashReport.nonFatal;
   }
 
   /// The network, in its normal state of being unreliable. None of these is a

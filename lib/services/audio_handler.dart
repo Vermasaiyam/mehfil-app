@@ -780,18 +780,28 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // kept playing and its timeline kept ticking (worst on an unplayable track,
     // which resolves for a beat before it skips, and on any switch for as long
     // as the resolve takes — the "took 2 seconds and didn't reset" report).
-    // stop() detaches it so the new track starts from clean silence at 0.
-    // _loading is set first so the momentary idle doesn't tear down the media
-    // notification (see _broadcastState).
+    //
+    // PAUSED AND REWOUND, NOT STOPPED. stop() does more than silence the song:
+    // just_audio takes the engine to idle and DESTROYS the native player, and
+    // the next song has to build one again under the same id. When the teardown
+    // was slow or failed — a phone under load, a system that delayed the call —
+    // the rebuild was refused ("Platform player … already exists") and the song
+    // simply never loaded. Pausing silences the outgoing track just as well and
+    // a seek to zero resets its clock, without destroying a player we are about
+    // to use again a moment later. While [_loading] is set the broadcast
+    // reports position/length as the new song's anyway (see _broadcastState).
     _loading = true;
     _intendPlaying = true; // a tap/skip/auto-advance opens the song to PLAY
     _videoPos = Duration.zero; // reset the video clock so the timeline restarts
     _cancelStall(); // a new load supersedes any pending stall check
     _broadcastState(_player.playbackEvent); // flip the button to pause at once
-    await _player.stop();
+    await _player.pause();
+    try {
+      await _player.seek(Duration.zero);
+    } catch (_) {/* nothing loaded yet — there is no clock to rewind */}
     if (token != _loadToken) {
-      mlog('SWITCH', 'SUPERSEDED during stop token=$token — aborting (a newer tap won)');
-      return; // a newer tap superseded us during stop()
+      mlog('SWITCH', 'SUPERSEDED during reset token=$token — aborting (a newer tap won)');
+      return; // a newer tap superseded us while the old song was being silenced
     }
 
     _setMediaItem(track, buffering: true);
@@ -2010,47 +2020,50 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     final item = mediaItem.value;
     // In video mode the video's own length is the truth (pushed via
     // updateVideoProgress); don't overwrite it with the audio track's figure.
+    // While a switch is loading, the engine still holds the PREVIOUS song's
+    // source (it is paused, not torn down), so its length would be published
+    // against the new song for as long as the resolve takes. The queue's own
+    // figure stands in until the new source reports its own.
     final knownDur = vid
         ? null
-        : (_player.duration ??
+        : ((_loading ? null : _player.duration) ??
             (current?.seconds != null ? Duration(seconds: current!.seconds!) : null));
     if (item != null && knownDur != null && knownDur > Duration.zero &&
         item.duration != knownDur) {
       mediaItem.add(item.copyWith(duration: knownDur));
     }
     final liked = isCurrentLiked?.call() ?? false;
+    final controls = <MediaControl>[
+      MediaControl.custom(
+        androidIcon: liked ? 'drawable/ic_liked' : 'drawable/ic_like',
+        label: liked ? 'Unlike' : 'Like',
+        name: 'like',
+      ),
+      MediaControl.skipToPrevious,
+      if (playing) MediaControl.pause else MediaControl.play,
+      MediaControl.skipToNext,
+      MediaControl.custom(androidIcon: _repeatIcon, label: 'Repeat', name: 'repeat'),
+    ];
     playbackState.add(playbackState.value.copyWith(
       // Like on the left, repeat on the right, transport in the middle — the
-      // Spotify layout. Compact view keeps ONLY the transport (indices 1-3), so
-      // the collapsed notification is unchanged; like/repeat show when expanded.
-      controls: [
-        MediaControl.custom(
-          androidIcon: liked ? 'drawable/ic_liked' : 'drawable/ic_like',
-          label: liked ? 'Unlike' : 'Like',
-          name: 'like',
-        ),
-        MediaControl.skipToPrevious,
-        if (playing) MediaControl.pause else MediaControl.play,
-        MediaControl.skipToNext,
-        MediaControl.custom(androidIcon: _repeatIcon, label: 'Repeat', name: 'repeat'),
-      ],
+      // Spotify layout. Like and repeat reach the media session as custom
+      // actions (see compactIndices).
+      controls: controls,
       systemActions: const {
         MediaAction.seek,
         MediaAction.seekForward,
         MediaAction.seekBackward,
       },
-      // The compact/lock-screen view shows only three buttons: Like, Play/Pause,
-      // Next (indices 0, 2, 3). Previous and Repeat still appear when the
-      // notification is expanded. Like is here because the lock screen is where
-      // people most want it — and it used to be hidden with only [1,2,3].
-      androidCompactActionIndices: const [0, 2, 3],
+      androidCompactActionIndices: compactIndices(controls),
       processingState: reportedState(_player.processingState,
           loading: _loading, hasSong: current != null, stopped: _stopped),
       playing: playing,
       // Idle = no source loaded; _player.position is the PREVIOUS song's stale
       // value (stop() doesn't zero it), so report 0 for the new/failed song.
-      updatePosition: vid ? _videoPos : (engineIdle ? Duration.zero : _player.position),
-      bufferedPosition: engineIdle ? Duration.zero : _player.bufferedPosition,
+      updatePosition:
+          vid ? _videoPos : (_loading || engineIdle ? Duration.zero : _player.position),
+      bufferedPosition:
+          _loading || engineIdle ? Duration.zero : _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _index,
     ));
@@ -2061,6 +2074,27 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     await _player.dispose();
     _resolver.dispose();
   }
+}
+
+/// Which buttons the COLLAPSED notification shows, as indices Android will
+/// accept.
+///
+/// THIS IS WHY THE APP USED TO CLOSE ITSELF MID-SONG. The indices count the
+/// notification's own buttons, and a CUSTOM control is not one of them:
+/// audio_service sends it to the media session as a custom action instead, so
+/// our five controls — like, previous, play/pause, next, repeat — become three
+/// notification buttons. A fixed `[0, 2, 3]` therefore asked for a fourth
+/// button that does not exist, and Android does not shrug that off: it refuses
+/// the notification and KILLS THE APP ("Bad notification … Couldn't inflate
+/// contentViews … Index 3 out of bounds for length 3"), which is the app
+/// vanishing the moment a song changed. Android 13 and later ignore these
+/// indices entirely, which is why only older phones died.
+///
+/// Counting only the controls that really become buttons cannot overflow, and
+/// three is all Android shows collapsed.
+List<int> compactIndices(List<MediaControl> controls) {
+  final buttons = controls.where((c) => c.customAction == null).length;
+  return [for (var i = 0; i < buttons && i < 3; i++) i];
 }
 
 /// What the MediaSession is told about the engine's state. Reported as idle,
