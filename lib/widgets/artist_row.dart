@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../nav.dart';
 import '../screens/artist_screen.dart';
@@ -21,26 +25,127 @@ class ArtistRow extends StatefulWidget {
 }
 
 /// A real cover for an artist that has none yet — a song's art stands in for
-/// the artist, from a quick catalogue search. Cached for the app's life, so the
-/// seed artists aren't refetched every recVersion bump. Shared by the artist
-/// row, the Daily Mixes tiles and the Recommended playlists, which draw the
-/// same artists.
+/// the artist, from a quick catalogue search. Shared by the artist row, the
+/// Daily Mixes tiles and the Recommended playlists, which draw the same
+/// artists.
+///
+/// KEPT ON DISK, not just for the app's life. A cover used to be re-searched on
+/// every cold start, so the home screen's faces depended on forty searches all
+/// landing at once, every launch: on a slow or flaky connection enough of them
+/// timed out that the rows sat on letters and emoji, and nothing the listener
+/// did brought them back. Once an artist's cover is known it is remembered
+/// across launches and shown instantly; only an artist never seen before costs
+/// a search.
 ///
 /// ONLY A REAL COVER IS REMEMBERED. A search that comes back empty — a blip on
 /// the train, a moment offline, the service saying no — used to be cached as
 /// "this artist has no picture", and every tile that asked afterwards got that
-/// answer for the rest of the app's life: the row sat on letters and emoji
-/// until the app was restarted. A miss is now simply not remembered, so the
-/// next tile that needs it asks again.
+/// answer for the rest of the app's life. A miss is simply not remembered, so
+/// the next tile that needs it asks again.
+const _artPrefsKey = 'mehfil.artistArt.v1';
+const _artCacheMax = 300; // artists, oldest dropped — a few KB of JSON
+
 final Map<String, String> _artCache = {};
+Future<void>? _artLoaded;
+Timer? _artSaveTimer;
+
+/// The stored map, ignoring blanks and anything that isn't a string — a
+/// half-written or hand-edited value must not crash the home screen.
+@visibleForTesting
+Map<String, String> decodeArtCache(String? raw) {
+  if (raw == null || raw.isEmpty) return {};
+  try {
+    final j = jsonDecode(raw);
+    if (j is! Map) return {};
+    return {
+      for (final e in j.entries)
+        if (e.value is String && (e.value as String).isNotEmpty)
+          e.key.toString(): e.value as String,
+    };
+  } catch (_) {
+    return {};
+  }
+}
+
+/// What to store: the most recent [_artCacheMax] entries (a Dart map keeps
+/// insertion order), so a long-running app can't grow this without bound.
+@visibleForTesting
+String encodeArtCache(Map<String, String> m) {
+  final keep = m.length <= _artCacheMax
+      ? m
+      : Map.fromEntries(m.entries.skip(m.length - _artCacheMax));
+  return jsonEncode(keep);
+}
+
+Future<void> _loadArtCache() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    decodeArtCache(prefs.getString(_artPrefsKey))
+        .forEach((k, v) => _artCache.putIfAbsent(k, () => v));
+  } catch (_) {/* no cache is only a slower first screen */}
+}
+
+/// Write soon, not on every lookup — a home screen fills in a dozen covers
+/// within a second and that is one write, not a dozen.
+void _saveArtCacheSoon() {
+  _artSaveTimer?.cancel();
+  _artSaveTimer = Timer(const Duration(seconds: 2), () async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_artPrefsKey, encodeArtCache(_artCache));
+    } catch (_) {/* best-effort */}
+  });
+}
+
+// One search per artist even when several rows ask at the same moment, and at
+// most [_artGate] searches in flight at once. The home screen asks for forty
+// covers the instant it builds — artist circles, Daily Mixes and every
+// Recommended genre — and forty simultaneous requests on a phone's connection
+// is how they time out (6s) and come back empty.
+const _artGate = 6;
+final Map<String, Future<String?>> _artInFlight = {};
+int _artBusy = 0;
+final List<Completer<void>> _artWaiting = [];
+
+Future<void> _artTurn() async {
+  if (_artBusy < _artGate) {
+    _artBusy++;
+    return;
+  }
+  final c = Completer<void>();
+  _artWaiting.add(c);
+  await c.future;
+}
+
+void _artDone() {
+  if (_artWaiting.isNotEmpty) {
+    _artWaiting.removeAt(0).complete();
+  } else {
+    _artBusy--;
+  }
+}
+
 Future<({String name, String? art})> withArtistArt(
     PlayerController c, ({String name, String? art}) a) async {
   if (a.art != null) return a;
+  await (_artLoaded ??= _loadArtCache());
   final hit = _artCache[a.name];
   if (hit != null) return (name: a.name, art: hit);
-  final hits = await c.searchJioSaavn(a.name);
-  final art = hits.isNotEmpty ? hits.first.thumbnail : null;
-  if (art != null && art.isNotEmpty) _artCache[a.name] = art;
+  final art = await (_artInFlight[a.name] ??= () async {
+    await _artTurn();
+    try {
+      final hits = await c.searchJioSaavn(a.name);
+      final found = hits.isNotEmpty ? hits.first.thumbnail : null;
+      if (found != null && found.isNotEmpty) {
+        _artCache[a.name] = found;
+        _saveArtCacheSoon();
+      }
+      return found;
+    } finally {
+      _artDone();
+      _artInFlight.remove(a.name);
+    }
+  }());
   return (name: a.name, art: art);
 }
 
