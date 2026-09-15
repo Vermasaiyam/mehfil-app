@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -261,7 +263,11 @@ class _VersionLine extends StatelessWidget {
       ]),
       builder: (context, snap) {
         final v = snap.data;
-        final text = v == null ? 'Mehfil' : 'Mehfil v${v[0]} · device ${v[1].substring(0, 8)}';
+        // Only the first 8 characters of the device id, and only as many as
+        // there are — a short id must not take the About screen down with it.
+        final id = v == null ? '' : v[1];
+        final text =
+            v == null ? 'Mehfil' : 'Mehfil v${v[0]} · device ${id.substring(0, min(8, id.length))}';
         return Text(text,
             style: TextStyle(color: Cream.c600.withValues(alpha: 0.7), fontSize: 11));
       },

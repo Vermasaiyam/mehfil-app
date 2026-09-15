@@ -1946,8 +1946,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
     }
     // Repeat-all with only the current track playable (e.g. a one-song queue)
-    // loops it, rather than falling through to the next saved playlist.
-    if (_playableNow(_queue[_index])) return _index;
+    // loops it, rather than falling through to the next saved playlist. Bounds
+    // checked: this is also read as [nextPlayableIndex] from the pre-warm, which
+    // can fire in the instant after the queue was cleared — and an index into an
+    // empty queue is a crash, not a missing song.
+    if (_index >= 0 && _index < _queue.length && _playableNow(_queue[_index])) {
+      return _index;
+    }
     return null;
   }
 
