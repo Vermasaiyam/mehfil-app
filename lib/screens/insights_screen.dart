@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -120,7 +122,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 _overviewGrid(data),
                 const SizedBox(height: 28),
                 if (data.plays?.hasData == true) ...[
-                  _patternCard(data.plays!),
+                  _patternCard(data.plays!, data.allTimeSeconds),
                   const SizedBox(height: 28),
                   if (data.plays!.topSongs.isNotEmpty) ...[
                     _sectionTitle('Top songs', data.range.label),
@@ -370,11 +372,21 @@ class _InsightsScreenState extends State<InsightsScreen> {
     return '${_days[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}';
   }
 
-  Widget _patternCard(PlayStats p) {
+  /// [allTimeSeconds] is the MEASURED listening total — the big number at the
+  /// top of this screen. The figures in this card are ESTIMATES, worked out from
+  /// the gaps between plays (see insights.dart), so on a short history they can
+  /// overshoot it and the card then contradicted the number right above it
+  /// ("you have listened for 22 min" over "your biggest day: 26 min"). Nothing
+  /// here can be longer than everything ever listened to, so nothing here is
+  /// allowed to claim it is.
+  Widget _patternCard(PlayStats p, int allTimeSeconds) {
+    final capMin = allTimeSeconds ~/ 60;
+    final dayMin = min(p.longestDayMinutes, capMin);
+    final sessionMin = min(p.longestSessionMin, capMin);
     final chips = <(String, String)>[
       ('${p.plays}', 'plays'),
       ('${p.sessions}', p.sessions == 1 ? 'session' : 'sessions'),
-      if (p.longestSessionMin > 0) ('${p.longestSessionMin}m', 'longest'),
+      if (sessionMin > 0) ('${sessionMin}m', 'longest'),
       if (p.discoveries > 0) ('${p.discoveries}', 'new songs'),
     ];
     return Container(
@@ -387,17 +399,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
             'You listen most on ${_days[p.favoriteWeekday]}s, around ${_hourLabel(p.favoriteHour)}.',
             style: TextStyle(color: Cream.c50, fontSize: 14.5, fontWeight: FontWeight.w600),
           ),
-          if (p.longestDayMs > 0) ...[
+          if (p.longestDayMs > 0 && dayMin > 0) ...[
             const SizedBox(height: 6),
             Text(
-              '📅 Your biggest day: ${_dayLabel(p.longestDayMs)} · ${p.longestDayMinutes} min of music',
+              '📅 Your biggest day: ${_dayLabel(p.longestDayMs)} · $dayMin min of music',
               style: TextStyle(color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
-          if (p.topByMinutes.isNotEmpty && p.topByMinutes.first.seconds >= 60) ...[
+          if (p.topByMinutes.isNotEmpty &&
+              p.topByMinutes.first.seconds >= 60 &&
+              capMin > 0) ...[
             const SizedBox(height: 6),
             Text(
-              '🎧 Most time on one song: "${p.topByMinutes.first.title ?? 'a song'}" · ${(p.topByMinutes.first.seconds / 60).round()} min',
+              '🎧 Most time on one song: "${p.topByMinutes.first.title ?? 'a song'}" · ${min((p.topByMinutes.first.seconds / 60).round(), capMin)} min',
               style: TextStyle(color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w600),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
