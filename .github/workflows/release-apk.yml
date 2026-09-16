@@ -310,7 +310,16 @@ jobs:
           git push origin "$TAG"
           echo "::notice::Tagged $TAG"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mehfil-apk
-          path: mehfil*.apk
+      # NO upload-artifact HERE, DELIBERATELY.
+      #
+      # There used to be one, and it was the whole of a "100% of Actions
+      # storage" bill. Both APKs are already published above as release assets
+      # on the PUBLIC mehfil-releases repo, where they live permanently and cost
+      # nothing — that is what the app's updater and the website download from.
+      # The artifact was a second copy of those same two files, kept for the
+      # default 90 days, and Actions storage is billed against the repo the
+      # WORKFLOW RAN IN (mehfil-app, private) rather than wherever the release
+      # landed. So it was rent on a duplicate nobody read.
+      #
+      # If you ever need the APK straight off a run, take it from the release:
+      #   gh release download latest --repo <owner>/mehfil-releases
