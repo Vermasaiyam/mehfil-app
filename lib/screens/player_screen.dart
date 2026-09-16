@@ -170,11 +170,10 @@ class PlayerScreen extends StatelessWidget {
   }
 }
 
-/// Swipe down to close, on a screen that scrolls: the scroll view takes every
-/// vertical drag, so the old onVerticalDragEnd never fires. Instead, a pull
-/// PAST the top (an overscroll while already at offset 0) is the close gesture
-/// — which is also where Spotify closes its player — and it never triggers
-/// while scrolling back up through the lyrics.
+/// Swipe down to close, on a screen that scrolls. The only way out by gesture:
+/// a pull PAST the top, begun there, which is where Spotify closes its player
+/// too — and which cannot fire on the way back up out of the lyrics. See
+/// [PullToClose] for what that rule had to learn.
 class _DismissOnPullDown extends StatefulWidget {
   const _DismissOnPullDown({required this.child, required this.onDismiss});
   final Widget child;
