@@ -71,14 +71,7 @@ class SongTile extends StatelessWidget {
                   size: 22),
               const SizedBox(width: 12),
             ],
-            // isNotEmpty, not `??`: a blank artUrl ("") isn't null, so it would
-            // stick and show no cover — fall through to the videoId thumbnail.
-            _Art(
-                url: (song.artUrl != null && song.artUrl!.isNotEmpty)
-                    ? song.artUrl!
-                    : _thumb(song.videoId),
-                active: active,
-                playing: c.playing),
+            _Art(url: song.art, active: active, playing: c.playing),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -115,8 +108,6 @@ class SongTile extends StatelessWidget {
     ),
     );
   }
-
-  static String _thumb(String id) => 'https://i.ytimg.com/vi/$id/mqdefault.jpg';
 }
 
 class _Art extends StatelessWidget {

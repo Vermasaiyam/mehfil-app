@@ -704,7 +704,7 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    final url = song.artUrl ?? 'https://i.ytimg.com/vi/${song.videoId}/mqdefault.jpg';
+    final url = song.art;
     // The song playing now: gold ring + title, a Pause over the art, and a tap
     // toggles rather than restarting.
     final active = c.current?.videoId == song.videoId;

@@ -215,7 +215,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     // watch so the heart fills the moment a like resolves + records.
     final c = context.watch<PlayerController>();
-    final liked = c.isSongLiked(track.videoId);
+    final liked = c.isTrackLiked(track);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),

@@ -454,7 +454,7 @@ class _SongRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<PlayerController>();
-    final liked = c.isSongLiked(track.videoId);
+    final liked = c.isTrackLiked(track);
     // The song playing right now — highlighted, with a play/pause badge on its
     // art and a gold title, the same "now playing" cue the other song lists use.
     // sameSong (not videoId ==): an artist row may not carry a videoId until it

@@ -54,4 +54,55 @@ void main() {
     final liked = await s.liked();
     expect(liked.map((e) => e.videoId).toSet(), {'a', 'b'}); // both likes present
   });
+
+  // The bug this guards: a catalogue song plays with no videoId (the YouTube
+  // search that would give it one is routinely refused), and both the play and
+  // the like were dropped on the floor. They file under the song's NAME now.
+  group('a song with no videoId', () {
+    Track named(String title, [String? artist]) => Track(title: title, artist: artist);
+
+    test('still reaches history, and is liked', () async {
+      final s = SongsService();
+      await s.record(named('Kesariya', 'Arijit Singh'), at: 100);
+      expect((await s.history()).map((e) => e.title), ['Kesariya']);
+
+      expect(await s.toggleLike(named('Kesariya', 'Arijit Singh')), true);
+      expect((await s.liked()).map((e) => e.title), ['Kesariya']);
+      // The key is a name, never something a player could be handed.
+      expect((await s.liked()).first.toTrack().videoId, isNull);
+    });
+
+    test('does not split in two when a videoId turns up later', () async {
+      final s = SongsService();
+      await s.toggleLike(named('Kesariya', 'Arijit Singh'));
+      // The same song, played once the YouTube match finally resolved.
+      await s.record(
+          Track(videoId: 'abc', title: 'Kesariya', artist: 'Arijit Singh'),
+          at: 100);
+
+      final history = await s.history();
+      expect(history.length, 1);
+      expect(history.first.liked, true); // the earlier like is still on it
+    });
+
+    test('finds the entry an earlier, luckier play filed under an id', () async {
+      final s = SongsService();
+      await s.record(
+          Track(videoId: 'abc', title: 'Kesariya', artist: 'Arijit Singh'),
+          at: 100);
+      // The next play resolved nothing — same song all the same.
+      expect(await s.toggleLike(named('Kesariya', 'Arijit Singh')), true);
+
+      final liked = await s.liked();
+      expect(liked.length, 1);
+      expect(liked.first.videoId, 'abc');
+    });
+
+    test('two different songs that share a title stay apart', () async {
+      final s = SongsService();
+      await s.record(named('Bekhayali', 'Sachet Tandon'), at: 100);
+      await s.record(named('Bekhayali', 'Arijit Singh'), at: 200);
+      expect((await s.history()).length, 2);
+    });
+  });
 }

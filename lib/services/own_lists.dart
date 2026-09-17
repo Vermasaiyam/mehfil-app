@@ -20,6 +20,38 @@ const int ownTrackMax = 500;
 String _bare(String? s) =>
     (s ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
 
+/// Where a song's history/like entry lives.
+///
+/// A YouTube video id when one is known — but a like and a play are the
+/// LISTENER'S, not YouTube's. Most songs now play from the catalogue and only
+/// ever get a video id from a separate on-device YouTube search, which is
+/// routinely refused (PO-token / IP limits) or declines to name a match. Those
+/// songs used to have no key at all, so the play was never written to history
+/// and the heart did nothing — the intermittent "like doesn't work / the song
+/// isn't in history" report. They file under their NAME instead, which needs no
+/// network and works offline.
+///
+/// The `q:` prefix keeps a name key apart from a video id (11 characters, never
+/// a colon) so a name key is never handed to a player or a thumbnail URL — see
+/// [isNameKey]. Null only when there is no title either, which is nothing.
+String? songKey(Track t) {
+  final id = t.videoId;
+  if (id != null && id.isNotEmpty) return id;
+  return nameKey(t.title, t.artist);
+}
+
+/// [songKey]'s name half, for a stored entry that has no Track around it.
+String? nameKey(String title, String? artist) {
+  final t = _bare(title);
+  if (t.isEmpty) return null;
+  final a = _bare(artist);
+  return a.isEmpty ? 'q:$t' : 'q:$t|$a';
+}
+
+/// True for a [songKey] that is a name, not a YouTube video id — so callers
+/// know not to play it, fetch a thumbnail for it, or send it to YouTube.
+bool isNameKey(String? key) => key != null && key.startsWith('q:');
+
 /// THE SAME SONG, TWICE, IS THE WHOLE PROBLEM HERE.
 ///
 /// A song arrives from several places and does not look the same in each. From

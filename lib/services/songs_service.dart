@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track.dart';
+import 'own_lists.dart';
 
 /// One song this device knows personally: played at least once (history), liked,
 /// or both. Keyed by videoId, so the two lists share one store — and so "history
@@ -44,8 +45,29 @@ class SongEntry {
 
   bool get liked => (likedAt ?? 0) > 0;
 
-  Track toTrack() =>
-      Track(videoId: videoId, title: title, artist: artist, artUrl: artUrl);
+  /// The cover to show: the song's own art, else the YouTube thumbnail.
+  ///
+  /// Empty — not a thumbnail URL — when the entry is filed under a NAME key,
+  /// which is not a video id and would only load a broken image.
+  ///
+  /// isNotEmpty, not `??`: a blank artUrl ("") isn't null, so `??` kept it and
+  /// the row showed no cover; falling through to the thumbnail is right.
+  String get art => (artUrl != null && artUrl!.isNotEmpty)
+      ? artUrl!
+      : (isNameKey(videoId) ? '' : 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg');
+
+  /// This entry as a playable track.
+  ///
+  /// A NAME key is not a video id, so it is dropped rather than passed on: the
+  /// track then plays by name (title + artist), exactly as an imported song
+  /// that has not resolved yet does. Handing `q:…` to the player would ask
+  /// YouTube for a video that cannot exist.
+  Track toTrack() => Track(
+        videoId: isNameKey(videoId) ? null : videoId,
+        title: title,
+        artist: artist,
+        artUrl: artUrl,
+      );
 
   SongEntry copyWith({int? playedAt, int? likedAt, int? removedAt, bool clearLike = false}) =>
       SongEntry(
@@ -112,6 +134,7 @@ class SongsService {
     } catch (_) {
       _byId.clear();
     }
+    _names = null;
   }
 
   Future<void> _write() async {
@@ -144,6 +167,7 @@ class SongsService {
     _byId
       ..clear()
       ..addAll(keep);
+    _names = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
@@ -153,11 +177,47 @@ class SongsService {
 
   // ── history ────────────────────────────────────────────────────────────────
 
+  /// Which entry this track is — its video id when one is known, else its name
+  /// (see [songKey]).
+  ///
+  /// A song can arrive either way on different plays: the YouTube match that
+  /// gives it an id resolves sometimes and is refused other times. So when
+  /// nothing is filed under the key this play produced, the OTHER kind of key
+  /// for the same song is used if it already has an entry — otherwise one song
+  /// would show up twice in history, with the like on only one of them.
+  String? keyFor(Track t) {
+    final key = songKey(t);
+    if (key == null || _byId.containsKey(key)) return key;
+    final name = nameKey(t.title, t.artist);
+    if (name == null) return key;
+    if (t.videoId != null) return _byId.containsKey(name) ? name : key;
+    // No id this time: the same song may be filed under the id a luckier play
+    // resolved. Only reachable when the name key itself has no entry, and only
+    // for a track with no id of its own to tell two recordings apart.
+    return _nameIndex[name] ?? key;
+  }
+
+  Map<String, String>? _names;
+
+  /// name key → the key that song's entry actually lives under. Built once per
+  /// change to the store: [keyFor] is asked on every repaint of every liked
+  /// heart, and a scan of the whole store there would be felt in a scroll.
+  Map<String, String> get _nameIndex {
+    final built = _names;
+    if (built != null) return built;
+    final m = <String, String>{};
+    for (final e in _byId.values) {
+      final n = nameKey(e.title, e.artist);
+      if (n != null) m.putIfAbsent(n, () => e.videoId);
+    }
+    return _names = m;
+  }
+
   /// Record a play. De-dupes by song (bumps its date), so History reads like
   /// Spotify's "recently played": each song once, at its latest play.
   Future<void> record(Track t, {int? at}) async {
     await _ensure();
-    final id = t.videoId;
+    final id = keyFor(t);
     if (id == null || id.isEmpty) return;
     final now = at ?? DateTime.now().millisecondsSinceEpoch;
     final existing = _byId[id];
@@ -197,16 +257,16 @@ class SongsService {
 
   // ── likes ────────────────────────────────────────────────────────────────
 
-  Future<bool> isLiked(String? videoId) async {
-    if (videoId == null) return false;
+  Future<bool> isLiked(String? key) async {
+    if (key == null) return false;
     await _ensure();
-    return _byId[videoId]?.liked ?? false;
+    return _byId[key]?.liked ?? false;
   }
 
   /// Like an unliked song / unlike a liked one. Returns the new liked state.
   Future<bool> toggleLike(Track t) async {
     await _ensure();
-    final id = t.videoId;
+    final id = keyFor(t);
     if (id == null || id.isEmpty) return false;
     final now = DateTime.now().millisecondsSinceEpoch;
     final existing = _byId[id];
@@ -288,6 +348,7 @@ class SongsService {
 
   Future<void> clear() async {
     _byId.clear();
+    _names = null;
     _loaded = true;
     try {
       final prefs = await SharedPreferences.getInstance();

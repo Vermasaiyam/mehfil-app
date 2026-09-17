@@ -41,11 +41,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
     return (songs, events, totals);
   }
 
-  // isNotEmpty, not `??`: a blank artUrl ("") isn't null, so `??` kept it and
-  // the row showed no cover — fall through to the videoId thumbnail instead.
-  static String _thumb(SongEntry s) => (s.artUrl != null && s.artUrl!.isNotEmpty)
-      ? s.artUrl!
-      : 'https://i.ytimg.com/vi/${s.videoId}/mqdefault.jpg';
+  static String _thumb(SongEntry s) => s.art;
 
   @override
   Widget build(BuildContext context) {

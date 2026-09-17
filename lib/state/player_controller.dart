@@ -1957,8 +1957,6 @@ class PlayerController extends ChangeNotifier {
   Track? _lastPrewarmTrack; // dedup prewarm by the CURRENT track, not its index —
   // a new queue starting at the same index must still prewarm its 2nd song.
   Track? _resolvingId; // the null-videoId track we're resolving an id for
-  Track? _pendingLike; // a like tapped before its videoId resolved — applied on resolve
-
   Future<void> _loadLikedCache() async {
     final liked = await songs.liked();
     _likedIds
@@ -1976,9 +1974,10 @@ class PlayerController extends ChangeNotifier {
     if (t == null) return;
 
     // Pre-warm the NEXT song the moment THIS one is playing, so the queue
-    // advances without the resolve lag. Done BEFORE the videoId gate below:
+    // advances without the resolve lag. Done BEFORE anything that can return:
     // JioSaavn/imported songs play with a null videoId, and prewarming used to
-    // sit past that gate, so those queues paid the full resolve on every skip.
+    // sit past a gate on that, so those queues paid the full resolve on every
+    // skip.
     // Deduped by the current TRACK (not its index) so it fires once per song and
     // still fires for a NEW queue that happens to start at the same index.
     // Pre-warm the EXACT next song the queue would advance to — the one a tap on
@@ -1995,19 +1994,18 @@ class PlayerController extends ChangeNotifier {
       unawaited(handler.prewarmNext());
     }
 
-    // History + Mixes are keyed by videoId (the sync/dedup key). A recommendation
-    // / JioSaavn track plays with no videoId, so it can't be recorded or liked —
-    // resolve one in the background (once per track); the next tick then records
-    // it via the path below, exactly as an imported track that resolves does.
-    final id = t.videoId;
-    if (id == null) {
-      if (online && !identical(t, _resolvingId)) {
-        _resolvingId = t;
-        unawaited(_resolveVideoId(t));
-      }
-      return;
+    // A JioSaavn/recommendation track plays with no videoId until a separate
+    // YouTube search finds one — a search that is often refused outright. That
+    // used to STOP here, so the song never reached history and could not be
+    // liked. It is recorded under its name instead (see songKey), immediately
+    // and offline; the id resolve still runs in the background, for the
+    // metadata and so the entry files under the id if one turns up.
+    if (t.videoId == null && online && !identical(t, _resolvingId)) {
+      _resolvingId = t;
+      unawaited(_resolveVideoId(t));
     }
-    if (id == _lastHistoryId) return;
+    final id = songs.keyFor(t);
+    if (id == null || id == _lastHistoryId) return;
     _lastHistoryId = id;
     unawaited(songs.record(t));
     // A new song entered history — refresh the recommendation shelves (On Repeat
@@ -2030,8 +2028,13 @@ class PlayerController extends ChangeNotifier {
     if (!fromList) unawaited(addToMixes(t));
   }
 
-  bool isSongLiked(String? videoId) =>
-      videoId != null && _likedIds.contains(videoId);
+  /// True when the song filed under this KEY is liked — a stored entry's own
+  /// key (see SongsService.keyFor), not necessarily a YouTube video id.
+  bool isSongLiked(String? key) => key != null && _likedIds.contains(key);
+
+  /// True when this track is liked — by video id where it has one, by name
+  /// where it doesn't, so the heart is right for a catalogue song too.
+  bool isTrackLiked(Track t) => isSongLiked(songs.keyFor(t));
 
   /// How many songs are liked — changes the instant a like/unlike lands, so a
   /// liked shelf can refetch immediately (and only then), not on every tick.
@@ -2041,24 +2044,23 @@ class PlayerController extends ChangeNotifier {
   /// shelf keys its refetch on this so an equal-count swap still refreshes.
   int get likedVersion => _likedVersion;
 
-  bool get isCurrentLiked => isSongLiked(current?.videoId);
-  bool get canLike => current?.videoId != null;
+  bool get isCurrentLiked {
+    final t = current;
+    return t != null && isTrackLiked(t);
+  }
 
   Future<void> toggleLike(Track track) async {
-    final nowLiked = await songs.toggleLike(track);
-    final id = track.videoId;
-    if (id != null) {
-      nowLiked ? _likedIds.add(id) : _likedIds.remove(id);
-    }
-    _likedVersion++; // the liked SET changed — the home shelf refetches off this
-    notifyListeners();
+    await songs.toggleLike(track);
+    // Re-read rather than patching the set by hand: the store decides which key
+    // the like landed on (id or name), and only it knows.
+    await _loadLikedCache();
     handler.refreshMediaState(); // update the notification's like button
     _scheduleSync(); // a like now reaches the account (debounced), not only at 3am
   }
 
   Future<void> toggleLikeCurrent() async {
     final t = current;
-    if (t != null) await likeResolving(t);
+    if (t != null) await toggleLike(t);
   }
 
   /// Remove a played song from history. The removal is a tombstone that syncs to
@@ -2069,32 +2071,15 @@ class PlayerController extends ChangeNotifier {
     _scheduleSync(); // the removal tombstone reaches the account (debounced)
   }
 
-  /// Like/unlike any track, resolving a videoId first when it has none (a
-  /// recommendation / JioSaavn hit) — likes are keyed by videoId, so without one
-  /// the like has nothing to stick to. Used by the recommendation rows' hearts.
-  Future<void> likeResolving(Track t) async {
-    if (t.videoId != null) {
-      await toggleLike(t);
-      return;
-    }
-    // No videoId yet — a JioSaavn/imported song still resolving one, or one whose
-    // resolve failed while YouTube was rate-limited/offline. Likes are keyed by
-    // videoId, so the tap can't land until an id exists. Remember the intent and
-    // resolve one now; the like is applied the moment an id arrives — here, or via
-    // the background _resolveVideoId once the rate limit clears — so a tap made
-    // before the id resolves is honoured instead of silently dropped (the
-    // intermittent "notification like works sometimes" bug).
-    _pendingLike = t;
-    if (online) {
-      try {
-        await _resolver.ensureVideoId(t);
-      } catch (_) {}
-    }
-    if (t.videoId != null && identical(_pendingLike, t)) {
-      _pendingLike = null;
-      await toggleLike(t);
-    }
-  }
+  /// Like/unlike any track.
+  ///
+  /// Kept as its own name because every heart in the app calls it, but it no
+  /// longer WAITS for anything: a song with no videoId is liked under its name
+  /// (see songKey), so the tap lands at once, offline, and whether or not
+  /// YouTube ever answers. It used to hold the like until a videoId resolved
+  /// and drop it silently when the resolve failed — which is what made the
+  /// heart work only sometimes.
+  Future<void> likeResolving(Track t) => toggleLike(t);
 
   /// Resolve a playing track's videoId in the background so history + likes (both
   /// videoId-keyed) can hold it. Repaints so the like button reflects it.
@@ -2102,12 +2087,6 @@ class PlayerController extends ChangeNotifier {
     try {
       await _resolver.ensureVideoId(t);
       if (t.videoId != null) {
-        // A like tapped before this id resolved (see likeResolving) lands now, so
-        // it isn't lost — toggleLike repaints the notification's heart itself.
-        if (identical(_pendingLike, t)) {
-          _pendingLike = null;
-          await toggleLike(t);
-        }
         notifyListeners();
         handler.refreshMediaState();
       }
@@ -2117,12 +2096,14 @@ class PlayerController extends ChangeNotifier {
   /// Play a liked / history song straight off — jump to it if it's already in
   /// the queue, otherwise start it as a fresh one-song queue.
   Future<void> playSong(SongEntry song) async {
-    final at = tracks.indexWhere((t) => t.videoId == song.videoId);
+    final t = song.toTrack();
+    // sameSong, not an id match: an entry filed under its NAME has no video id
+    // to compare, and the copy of it in the queue may not have one either.
+    final at = tracks.indexWhere((q) => sameSong(q, t));
     if (at >= 0) {
       await playAt(at);
       return;
     }
-    final t = song.toTrack();
     _sourceInput = t.videoId;
     _listTitle = t.title;
     await handler.setQueue([t]);
