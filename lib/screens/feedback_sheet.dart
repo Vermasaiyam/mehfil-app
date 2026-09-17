@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
 import '../services/feedback_service.dart';
+import '../services/review_prompt.dart';
 import '../theme.dart';
 import '../widgets/sheet_frame.dart';
 import '../nav.dart';
@@ -46,6 +47,9 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     setState(() => _busy = false);
     final messenger = rootMessenger;
     if (error == null) {
+      // They have said their piece — the review ask never comes again.
+      await ReviewPrompt().markDone();
+      if (!mounted) return;
       Navigator.of(context).pop();
       messenger.showSnackBar(
           const SnackBar(content: Text('Thank you — that reached us.')));

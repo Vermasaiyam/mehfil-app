@@ -37,6 +37,8 @@ import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
 import 'search_results_sheet.dart';
 import 'settings_sheet.dart';
+import 'feedback_sheet.dart';
+import '../services/review_prompt.dart';
 import 'auth_sheet.dart';
 import 'onboarding_screen.dart';
 import 'songs_sections.dart';
@@ -196,7 +198,52 @@ class _MainShellState extends State<MainShell> {
     if (!settings.tourSeen && mounted) {
       settings.markTourSeen();
       _startTour();
+      return; // the tour owns this launch; the review ask waits for the next
     }
+    if (mounted) await _maybeAskForReview();
+  }
+
+  /// The ask for a word about Mehfil, once it has actually played something for
+  /// them (see ReviewPrompt for the whole rule).
+  ///
+  /// A banner and not a dialog: a review is a favour, and a favour is asked
+  /// from the side of the room. It also means it can share a launch with
+  /// anything else that came first without stacking on top of it.
+  Future<void> _maybeAskForReview() async {
+    // Straight off the disk, not statsService.stats: the totals load
+    // asynchronously at boot and may not have arrived by this point in the
+    // flow, which would read as "never listened to anything" every time.
+    final songs = (await statsService.read()).songs;
+    if (!await ReviewPrompt().claim(songs: songs)) return;
+    if (!mounted) return;
+    const m = rootMessenger;
+    m.showMaterialBanner(MaterialBanner(
+      backgroundColor: AppInk.c600,
+      leading: const Icon(Icons.star_rounded, color: Gold.c400),
+      content: const Text(
+        'Enjoying Mehfil? A word about it goes further than you would think.',
+        style: TextStyle(color: Cream.c50),
+      ),
+      actions: [
+        TextButton(
+          onPressed: m.hideCurrentMaterialBanner,
+          child: const Text('Not now', style: TextStyle(color: Cream.c400)),
+        ),
+        TextButton(
+          onPressed: () {
+            m.hideCurrentMaterialBanner();
+            showModalBottomSheet(
+              context: context,
+              backgroundColor: Colors.transparent,
+              isScrollControlled: true,
+              builder: (_) => const FeedbackSheet(),
+            );
+          },
+          child: const Text('Rate it',
+              style: TextStyle(color: Gold.c400, fontWeight: FontWeight.w800)),
+        ),
+      ],
+    ));
   }
 
   /// The one-time first-run nudge. Returns true if the listener chose to sign in.
