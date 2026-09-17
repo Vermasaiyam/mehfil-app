@@ -55,6 +55,13 @@ its Firebase project.
 - `services/library_service.dart` — `SavedList` + shared_preferences; auto-saved
   playlists, pinned-first, rename/pin.
 - `services/song_index.dart` — every played song, for offline search.
+- `services/songs_service.dart` — history + liked, one synced store. Keyed by
+  `songKey` (`services/own_lists.dart`): the videoId when there is one, else the
+  song's NAME (`q:title|artist`). A catalogue song often never resolves a
+  videoId — the on-device YouTube search is refused — and keying on one alone
+  silently dropped its play and its like. A name key is never played or turned
+  into a thumbnail (`SongEntry.toTrack` / `.art` drop it); the website's
+  `lib/ownLists.ts` holds the same function, because both write the same doc.
 - `services/session_service.dart` — resume the same queue/position on reopen.
 - `services/settings_service.dart` — text-scale caps + `tourSeen`.
 - `services/security_service.dart` — native root/developer-mode check → warns.
