@@ -1091,7 +1091,7 @@ class PlayerController extends ChangeNotifier {
       // current song (not at the very end), and keep it in the manual queue so
       // it survives a later search / playlist change.
       if (!_manualQueue.any((t) => sameSong(t, track))) _manualQueue.add(track);
-      handler.insertNext([track]);
+      handler.insertNext([track], manual: true);
     }
     notifyListeners();
   }

@@ -611,13 +611,20 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   }
 
   /// Insert [tracks] right AFTER the current song — Spotify's "play next" / the
-  /// manual queue — skipping any already in the queue. Returns how many landed.
-  /// Used for "Add to queue" and to carry a prepared manual queue across a new
-  /// context (a search / another playlist), so it plays right after the new song.
-  int insertNext(List<Track> tracks) {
+  /// manual queue. Returns how many landed.
+  ///
+  /// [manual] is a song the listener just asked for by name, from a menu. It
+  /// goes in EVEN IF the queue already holds it somewhere: tapping "Add to
+  /// queue" on a song further down the playlist you are playing means "play
+  /// that next", and the dedupe below used to drop it on the floor while the
+  /// toast still said it had been added — the "add to queue does nothing for
+  /// some songs" report. Carrying a prepared manual queue across a new context
+  /// is the other caller, and that one still skips what the new queue holds,
+  /// or every overlapping song would arrive twice.
+  int insertNext(List<Track> tracks, {bool manual = false}) {
     final toAdd = <Track>[];
     for (final t in tracks) {
-      if (_queue.any((have) => sameSong(have, t))) continue;
+      if (!manual && _queue.any((have) => sameSong(have, t))) continue;
       if (toAdd.any((have) => sameSong(have, t))) continue;
       toAdd.add(t);
     }

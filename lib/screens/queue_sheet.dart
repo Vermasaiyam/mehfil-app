@@ -268,9 +268,13 @@ class _AddToQueueState extends State<_AddToQueue> {
       final added = await context.read<PlayerController>().addToQueue(text);
       _input.clear();
       messenger.showSnackBar(SnackBar(
-          content: Text(added == 1
-              ? 'Added one song to the queue.'
-              : 'Added $added songs to the queue.')));
+          content: Text(switch (added) {
+        // Nothing landed because the queue already holds it — say so, rather
+        // than the old "Added 0 songs to the queue."
+        0 => 'Those songs are already in the queue.',
+        1 => 'Added one song to the queue.',
+        _ => 'Added $added songs to the queue.',
+      })));
     } on AddException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
