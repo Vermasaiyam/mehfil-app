@@ -300,13 +300,20 @@ class _ArtistScreenState extends State<ArtistScreen> {
                     Center(child: ArtistAvatar(name: widget.name, art: headerArt, size: 132)),
                     const SizedBox(height: 14),
                     Center(
-                      child: Text(widget.name,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Cream.c50,
-                              fontSize: 22,
-                              fontFamily: 'Montserrat',
-                              fontWeight: FontWeight.w700)),
+                      // A credit can be a whole list of singers; two lines and
+                      // then an ellipsis, with the rest on a long-press.
+                      child: Tooltip(
+                        message: widget.name,
+                        child: Text(widget.name,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: Cream.c50,
+                                fontSize: 22,
+                                fontFamily: 'Montserrat',
+                                fontWeight: FontWeight.w700)),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (_loading || (_searchBusy && _visible.isEmpty))

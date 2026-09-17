@@ -188,13 +188,23 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(live.label,
-                              style: const TextStyle(
-                                  color: Cream.c50,
-                                  fontSize: 24,
-                                  fontFamily: 'Montserrat',
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.15)),
+                          // Three lines, then an ellipsis. An album from the
+                          // catalogue can be called "Ada / Shake It / Saiyyan /
+                          // Aap Ki Khatir / …" — a name like that, unclamped at
+                          // 24px, ran down most of the screen and pushed Play
+                          // off the bottom. Long-press shows the whole of it.
+                          Tooltip(
+                            message: live.label,
+                            child: Text(live.label,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Cream.c50,
+                                    fontSize: 24,
+                                    fontFamily: 'Montserrat',
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.15)),
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             '${authService.user?.name ?? 'You'} · ${live.count} ${live.count == 1 ? 'song' : 'songs'}${_length(songs)}',
