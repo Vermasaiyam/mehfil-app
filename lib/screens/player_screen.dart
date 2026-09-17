@@ -576,11 +576,19 @@ class _TitleBlock extends StatelessWidget {
             onPressed: () => downloadFlow(context, [t]),
             icon: const Icon(Icons.download_rounded, color: Cream.c200, size: 24),
           ),
+        // Share, in the open beside Like — the thing people come to a song
+        // screen to do, and it was three taps down the "⋯" menu.
+        if (t != null)
+          IconButton(
+            tooltip: 'Share',
+            onPressed: () => showSongShareSheet(context, t),
+            icon: const Icon(Icons.ios_share_rounded, color: Cream.c200, size: 22),
+          ),
         IconButton(
           tooltip: controller.isCurrentLiked ? 'Remove from liked' : 'Add to liked',
-          // Always tappable — toggleLikeCurrent resolves a videoId first for a
-          // track that plays without one (a recommendation / JioSaavn hit), so
-          // the like sticks instead of the button being greyed out.
+          // Always tappable: a track that plays without a videoId (a catalogue
+          // song whose YouTube match never resolved) is liked under its NAME —
+          // see songKey — so the like sticks either way.
           onPressed: controller.toggleLikeCurrent,
           icon: Icon(
             controller.isCurrentLiked
