@@ -11,8 +11,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// quiet moment (a later launch, once the first-run flow is out of the way),
 /// not over the song.
 ///
-/// It is asked at most [maxAsks] times, a week apart, and never again once they
-/// have sent something. "Not now" is a real answer and is remembered.
+/// A pass is not a refusal. Somebody who taps "Not now" today is usually just
+/// busy today, so the ask comes back another day — as the Play Store's own
+/// prompt does — and keeps coming back until they have actually said
+/// something, at which point it stops for good. What it does NOT do is ask
+/// twice in one day, or keep asking at the same rate forever: the wait grows
+/// each time, so a no becomes rarer instead of louder.
 ///
 /// Mirrors the website's lib/reviewPrompt.ts, rule for rule.
 class ReviewPromptState {
@@ -22,7 +26,7 @@ class ReviewPromptState {
   final int asks;
 
   /// The earliest time to ask again (ms since epoch) — set on every ask, so a
-  /// prompt that was ignored does not come back this week.
+  /// prompt that was passed on does not come back the same day.
   final int next;
 
   /// They sent feedback, so there is nothing left to ask for.
@@ -37,11 +41,15 @@ class ReviewPromptState {
       );
 }
 
-/// Beyond this we stop asking. Somebody who has passed three times has answered.
-const int reviewMaxAsks = 3;
+/// How long before the ask comes back, by the number of times it has been made:
+/// a day after the first pass, then longer each time, holding at a month. There
+/// is no last one — while there is no review there is still something to ask
+/// for — but by then it is a reminder once a month, which nobody is bothered by.
+const List<int> reviewGapDays = [1, 3, 7, 14, 30];
 
-/// A week between asks.
-const int reviewSnoozeMs = 7 * 24 * 60 * 60 * 1000;
+/// The wait after the [asks]th ask.
+int reviewGapMs(int asks) =>
+    reviewGapDays[asks.clamp(1, reviewGapDays.length) - 1] * 24 * 60 * 60 * 1000;
 
 /// Songs that must have played before the ask is fair. One is enough — they
 /// have heard the thing work.
@@ -52,14 +60,15 @@ const int reviewMinSongs = 1;
 bool shouldAskForReview(
     {required int songs, required ReviewPromptState state, required int now}) {
   if (state.done) return false;
-  if (state.asks >= reviewMaxAsks) return false;
   if (now < state.next) return false;
   return songs >= reviewMinSongs;
 }
 
 /// The state to store once the ask has been shown.
-ReviewPromptState afterAsking(ReviewPromptState state, int now) =>
-    ReviewPromptState(asks: state.asks + 1, next: now + reviewSnoozeMs, done: state.done);
+ReviewPromptState afterAsking(ReviewPromptState state, int now) {
+  final asks = state.asks + 1;
+  return ReviewPromptState(asks: asks, next: now + reviewGapMs(asks), done: state.done);
+}
 
 /// Reading and writing that state. Fails silent and closed: with no storage
 /// there is no memory of having asked, so the ask is simply not made.

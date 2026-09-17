@@ -62,6 +62,9 @@ its Firebase project.
   silently dropped its play and its like. A name key is never played or turned
   into a thumbnail (`SongEntry.toTrack` / `.art` drop it); the website's
   `lib/ownLists.ts` holds the same function, because both write the same doc.
+- `services/review_prompt.dart` — when to ask for a review: only once a song has
+  been counted, then again after a day, three days, a week… until they actually
+  send one. Mirrors the website's `lib/reviewPrompt.ts`.
 - `services/session_service.dart` — resume the same queue/position on reopen.
 - `services/settings_service.dart` — text-scale caps + `tourSeen`.
 - `services/security_service.dart` — native root/developer-mode check → warns.
@@ -72,7 +75,8 @@ its Firebase project.
 
 **Screens** (`screens/`)
 - `main_shell.dart` — bottom-tab shell (Home / Search / Library) + docked
-  `MiniBar` + first-run/re-runnable Tour wiring.
+  `MiniBar` + first-run/re-runnable Tour wiring, and the review ask at the end
+  of that flow (banner, never stacked on the wizard/sign-in/tour).
 - `player_screen.dart` — full-screen player over a blurred artwork backdrop.
 - `theater_screen.dart` — "Watch video" (see below).
 - `queue_sheet.dart`, `library_sheet.dart` (`LibraryBody`), `lyrics_sheet.dart`,

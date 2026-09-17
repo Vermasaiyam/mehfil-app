@@ -16,21 +16,25 @@ void main() {
         true);
   });
 
-  test('an ask is not repeated for a week', () {
+  test('not twice in a day — but it does come back the next one', () {
     final after = afterAsking(const ReviewPromptState(), now);
-    expect(shouldAskForReview(songs: 5, state: after, now: now + day), false);
-    expect(shouldAskForReview(songs: 5, state: after, now: now + 8 * day), true);
+    expect(shouldAskForReview(songs: 5, state: after, now: now + day ~/ 2), false);
+    expect(shouldAskForReview(songs: 5, state: after, now: now + day), true);
   });
 
-  test('three passes is an answer', () {
+  test('a pass is not a refusal: it keeps coming back, more slowly', () {
     var state = const ReviewPromptState();
     var t = now;
-    for (var i = 0; i < reviewMaxAsks; i++) {
-      expect(shouldAskForReview(songs: 5, state: state, now: t), true);
+    final gaps = <int>[];
+    for (var i = 0; i < 8; i++) {
+      expect(shouldAskForReview(songs: 5, state: state, now: t), true,
+          reason: 'ask ${i + 1} should still be made — they have not reviewed');
+      final was = t;
       state = afterAsking(state, t);
-      t += 8 * day;
+      t = state.next; // the earliest the next one can come
+      gaps.add((t - was) ~/ day);
     }
-    expect(shouldAskForReview(songs: 5, state: state, now: t), false);
+    expect(gaps, [1, 3, 7, 14, 30, 30, 30, 30]); // grows, then holds at a month
   });
 
   test('somebody who has written never hears about it again', () {
