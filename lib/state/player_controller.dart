@@ -2335,9 +2335,19 @@ class PlayerController extends ChangeNotifier {
       ));
   String linkForTrack(Track track) {
     final id = track.videoId;
-    return (id != null && id.isNotEmpty)
-        ? '${AppConfig.backendUrl}/?v=$id'
-        : AppConfig.backendUrl;
+    if (id != null && id.isNotEmpty) return '${AppConfig.backendUrl}/?v=$id';
+    // NO VIDEO ID IS THE NORMAL CASE, not the edge one. A song from the
+    // catalogue only gets one if a separate YouTube search finds it, and for
+    // the older songs it usually does not — so "Pyar Kiya To Darna Kya … —
+    // playing on Mehfil" was sent out with a link to the front page, which is
+    // not a share of that song at all. It travels by NAME instead, which both
+    // the app and the website resolve on arrival exactly as picking it out of a
+    // search does. The song is named; where the audio comes from is not.
+    final title = track.title.trim();
+    if (title.isEmpty) return AppConfig.backendUrl;
+    final by = (track.artist ?? '').trim();
+    return '${AppConfig.backendUrl}/?song=${Uri.encodeComponent(title)}'
+        '${by.isEmpty ? '' : '&by=${Uri.encodeComponent(by)}'}';
   }
 
   /// A Mehfil link for a list that NEVER shows where the songs come from. It

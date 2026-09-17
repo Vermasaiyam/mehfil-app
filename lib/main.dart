@@ -753,6 +753,19 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       if (nav != null) pushOnceNav(nav, ArtistScreen.route(sharedArtist));
       return;
     }
+    // A shared SONG that had no video id to name it by (our own
+    // /?song=<title>&by=<who>) — see PlayerController.linkForTrack. Played by
+    // name, exactly as picking it out of the search results is.
+    final shared = Uri.tryParse(url);
+    final sharedSong = shared?.queryParameters['song']?.trim();
+    if (sharedSong != null && sharedSong.isNotEmpty) {
+      final by = shared?.queryParameters['by']?.trim();
+      await _controller.playSearchResult(Track(
+        title: sharedSong.length > 200 ? sharedSong.substring(0, 200) : sharedSong,
+        artist: (by == null || by.isEmpty) ? null : by,
+      ));
+      return;
+    }
     /// A JAM LINK IS NOT A REQUEST TO PLAY SOMETHING — it is a request to join a
     /// room that is already playing. Whatever this phone was listening to is
     /// left where it was; the room's timeline arrives in a moment and takes over.
