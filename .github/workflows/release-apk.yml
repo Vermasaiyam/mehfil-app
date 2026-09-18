@@ -184,17 +184,20 @@ jobs:
           # The in-app update manifest (read by lib/services/update_service.dart
           # on launch). versionCode is the run number — the exact Android
           # versionCode this APK was built with — so the app compares it to its
-          # own build number cleanly. minVersionCode forces an update for builds
-          # more than FORCE_GAP behind, so very old installs cannot linger; raise
-          # or lower FORCE_GAP to widen or tighten that window.
-          FORCE_GAP=3
-          BUILD=${{ steps.v.outputs.build }}
-          if [ "$BUILD" -gt "$FORCE_GAP" ]; then MIN=$((BUILD - FORCE_GAP)); else MIN=1; fi
+          # own build number cleanly.
+          #
+          # NO minVersionCode, DELIBERATELY. It used to be set a few builds back,
+          # which forced an update on anyone further behind than that. Since every
+          # build here reuses the pubspec version name and only moves the build
+          # number, that was the rule that actually fired — a routine build could
+          # lock someone out of their music until they installed it. How long an
+          # update may be ignored is now decided only by the size of the
+          # version-NAME jump, in the app. Leaving the field out also relaxes
+          # already-installed builds, which read it as absent.
           cat > latest.json <<JSON
           {
             "versionName": "${{ steps.v.outputs.name }}",
             "versionCode": ${{ steps.v.outputs.build }},
-            "minVersionCode": $MIN,
             "apkUrl": "https://github.com/${{ github.repository_owner }}/mehfil-releases/releases/latest/download/mehfil.apk",
             "notes": "Update to the latest Mehfil for the newest features and fixes."
           }

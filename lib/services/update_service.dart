@@ -22,13 +22,21 @@ import '../config.dart';
 /// people, so the app nudges itself: on launch it reads a tiny manifest
 /// published alongside the APK and compares it to the installed build —
 ///   • a newer build available  → an OPTIONAL "Update" banner
-///   • too far behind            → a FORCED, blocking update (the app is not
-///     usable until it is updated), so very old builds cannot linger
+///   • ignored for long enough  → a FORCED, blocking update (the app is not
+///     usable until it is updated)
+///
+/// HOW LONG IS ONLY EVER COUNTED IN LAUNCHES, never in builds behind. There used
+/// to be a second rule: the manifest carried a `minVersionCode` and anyone more
+/// than a few builds behind was gated at once, whatever the update actually
+/// contained. Because every CI build reuses the pubspec version name and only
+/// moves the build number, that rule — not this one — was what fired in
+/// practice, so a routine build could lock someone out of their music. It is
+/// gone; the size of the version-NAME jump now decides, and it always gives the
+/// listener some launches first.
 ///
 /// The manifest (`latest.json`, a release asset on the rolling `latest`
-/// release) carries `versionCode` (the newest), `minVersionCode` (below which an
-/// update is forced — the workflow sets it a few builds back), `versionName`,
-/// `apkUrl` and optional release `notes`. `versionCode` is the CI run number,
+/// release) carries `versionCode` (the newest), `versionName`, `apkUrl` and
+/// optional release `notes`. `versionCode` is the CI run number,
 /// which is exactly the Android versionCode the APK was built with, so comparing
 /// it to the installed build number is a clean monotonic check.
 ///
@@ -193,6 +201,19 @@ class UpdateService extends ChangeNotifier {
 
   /// Which digit moved UP going from [from] to [to]:
   /// 3 = major, 2 = minor, 1 = patch, 0 = same or older (no update).
+  /// Is an update of this [bump] size, ignored on [waits] launches so far, now
+  /// forced? Pulled out of the check because it is the whole of the "when does
+  /// Mehfil stop letting you say later" rule, and because the comparison is a
+  /// `>`: an allowance of 6 means six launches pass and the SEVENTH is gated.
+  /// A test pins that, since being one out here locks someone out of their music.
+  ///
+  ///   • major (1.x.x → 2.x.x)  → forced on the 1st launch that sees it
+  ///   • minor (x.1.x → x.2.x)  → forced on the 7th
+  ///   • patch (x.x.1 → x.x.2)  → forced on the 13th
+  @visibleForTesting
+  static bool forcedAfterWaits(int bump, int waits) =>
+      waits > (bump == 3 ? 0 : (bump == 2 ? 6 : 12));
+
   static int _bumpKind(List<int> from, List<int> to) {
     if (to[0] != from[0]) return to[0] > from[0] ? 3 : 0;
     if (to[1] != from[1]) return to[1] > from[1] ? 2 : 0;
@@ -237,7 +258,6 @@ class UpdateService extends ChangeNotifier {
       final j = jsonDecode(res.body) as Map<String, dynamic>;
 
       final latestCode = (j['versionCode'] as num?)?.toInt() ?? 0;
-      final minCode = (j['minVersionCode'] as num?)?.toInt() ?? 0;
       if (latestCode <= 0) return; // a manifest we can't trust — do nothing
 
       final pkg = await PackageInfo.fromPlatform();
@@ -253,31 +273,27 @@ class UpdateService extends ChangeNotifier {
 
       // How urgent the update is comes from the version-NAME (semver) jump:
       //   • major (1.x.x → 2.x.x)  → mandatory at once (0 waits)
-      //   • minor (x.1.x → x.2.x)  → allow 4 launches before it is forced
-      //   • patch (x.x.1 → x.x.2)  → allow 7 launches before it is forced
-      // A "wait" is one launch on which the update was available and not taken.
-      // The manifest's minVersionCode stays a hard emergency override. Falls back
-      // to the plain versionCode comparison when either version name won't parse.
+      //   • minor (x.1.x → x.2.x)  → allow 6 launches, forced on the 7th
+      //   • patch (x.x.1 → x.x.2)  → allow 12 launches, forced on the 13th
+      // A "wait" is one launch on which the update was available and not taken,
+      // counted once per app SESSION — so a listener who opens Mehfil once a
+      // week has weeks, not days. This is the only thing that forces an update.
+      // Falls back to the plain versionCode comparison when either version name
+      // won't parse.
       final from = _parseSemver(pkg.version);
       final to = _parseSemver((j['versionName'] as String?) ?? '');
       final bump = (from != null && to != null) ? _bumpKind(from, to) : -1;
 
       final UpdateStatus status;
       if (bump > 0) {
-        final allowance = bump == 3 ? 0 : (bump == 2 ? 4 : 7);
         final waits = await _bumpWaits((j['versionName'] as String?) ?? '');
-        status = (waits > allowance || installed < minCode)
-            ? UpdateStatus.forced
-            : UpdateStatus.optional;
-      } else if (installed < minCode) {
-        // Same version NAME (bump == 0) is the NORMAL state here: every CI build
-        // reuses the pubspec name and only bumps the build number. So a same-name
-        // build that is behind must still fall through to the build-NUMBER check —
-        // otherwise a user many builds behind is never prompted (no banner, no
-        // gate) and stays stale forever. A genuinely-ahead build has
-        // installed >= latestCode and correctly lands on `none` below.
-        status = UpdateStatus.forced;
+        status =
+            forcedAfterWaits(bump, waits) ? UpdateStatus.forced : UpdateStatus.optional;
       } else if (installed < latestCode) {
+        // Same version NAME (bump == 0) is the NORMAL state: every CI build
+        // reuses the pubspec name and only moves the build number. Such a build
+        // is OFFERED and never forced — nothing about a build-number bump says
+        // the old one stopped working. Only a version-name bump above can gate.
         status = UpdateStatus.optional;
       } else {
         status = UpdateStatus.none;
