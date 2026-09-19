@@ -86,10 +86,27 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
     });
 
+    /// THE LOCK SCREEN'S CLOCK STARTS WHEN THE SOUND DOES.
+    ///
+    /// just_audio's playbackEvent carries the processing state, the position
+    /// and the buffer — but NOT whether it is playing, and starting playback
+    /// on an already-loaded source emits no event at all. So the state the
+    /// media session was left holding was the one published at the START of
+    /// the load: buffering, position zero. Android does not advance a clock in
+    /// the buffering state, so the notification and the lock screen sat at
+    /// 0:00 with a dead bar for the whole song — and pausing and playing again
+    /// fixed it, because THAT publishes a fresh state.
+    ///
+    /// The position tick below was supposed to correct it within a second, and
+    /// does while the screen is on. It is a Dart timer, though, and a timer in
+    /// a backgrounded process is exactly what Android defers — which is why
+    /// this was only ever seen where it matters, on the lock screen.
+    _player.playingStream.listen((_) => _broadcastState(_player.playbackEvent));
+
     // Keep position fresh in the notification/lock screen even mid-track — but
     // at ~1/s, not the ~5/s the position stream ticks at, so we don't spam the
     // platform channel (and the battery). Real changes (play/pause/seek/track)
-    // still broadcast instantly via playbackEventStream above.
+    // broadcast instantly, above.
     _player.positionStream.listen((pos) {
       // The clock moved past 0 — the source is actually producing audio, so the
       // stall backstop is no longer needed.
@@ -749,8 +766,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       mlog('restore', 'FAILED "${track.title}" error=${e.toString().split("\n").first} — left cued');
       /* leave it cued; the transport still works */
     } finally {
-      if (token == _loadToken) _loading = false;
+      _endLoading(token);
     }
+  }
+
+  /// The load for [token] is over — and the media session is told AT ONCE.
+  ///
+  /// While [_loading] the broadcast deliberately reports the new song at zero
+  /// and the state as loading (so the outgoing song's figures never show
+  /// against the incoming one). Clearing the flag without saying so left that
+  /// standing until something else happened to publish — see the playingStream
+  /// listener above for what that cost.
+  void _endLoading(int token) {
+    if (token != _loadToken || !_loading) return;
+    _loading = false;
+    _broadcastState(_player.playbackEvent);
   }
 
   Future<void> playAt(int index) async {
@@ -858,7 +888,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // a network stall. Background (onAudioNeedsVideo returns false) still resolves
     // audio normally so a locked phone isn't yanked into video.
     if (track.audioUnplayable && track.videoId != null && !videoMode) {
-      if (token == _loadToken) _loading = false; // returning before the try/finally
+      _endLoading(token); // returning before the try/finally
       if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
         mlog('play', 'known video-only "${track.title}" → straight to video');
         return;
@@ -1012,7 +1042,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // Every fast audio path failed — hand off to video (or skip if none).
       await _failIntoVideoOrSkip(track, token);
     } finally {
-      if (token == _loadToken) _loading = false;
+      _endLoading(token);
     }
   }
 
@@ -1400,7 +1430,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// nothing is left to try, pause and say why (onRateLimited).
   void _skipTransient(Track track, int token) {
     _markTransient(track);
-    if (token == _loadToken) _loading = false;
+    _endLoading(token);
     // The room's song is not this device's to change — see [inJam]. It waits,
     // and the timeline puts it back in step when the limit clears.
     final next = inJam ? null : _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
@@ -1476,7 +1506,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // Cleared here (not just in the caller's finally) because the UI is about
       // to load the video and this playAt is done — leaving it set would block
       // the event-stream skip guard against the wrong track.
-      if (token == _loadToken) _loading = false;
+      _endLoading(token);
       if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
         mlog('play', 'no audio → switching to video "${track.title}"');
         return;
@@ -1518,7 +1548,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       await _player.setUrl(url, headers: _resolver.playbackHeaders).timeout(_setUrlTimeout);
       if (token != _loadToken) return true;
       await _player.play();
-      _loading = false;
+      _endLoading(token);
       mlog('play', 'video-only "${track.title}" → muxed audio in background');
       mlog('SWITCH', 'BG-MUXED "${track.title}" playing audio from the muxed stream');
       return true;

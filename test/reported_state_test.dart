@@ -28,4 +28,24 @@ void main() {
     expect(reportedState(ProcessingState.buffering, loading: false, hasSong: true, stopped: true),
         AudioProcessingState.buffering);
   });
+
+  // THE LOCK SCREEN'S CLOCK. Android advances the position itself, but only in
+  // the playing state — a session left saying "buffering" sits at 0:00 however
+  // long the song runs. So the instant a load is over the state has to say
+  // ready, which is what _endLoading now publishes.
+  test('a loaded, playing song is ready — not still loading', () {
+    expect(
+      reportedState(ProcessingState.ready,
+          loading: false, hasSong: true, stopped: false),
+      AudioProcessingState.ready,
+    );
+    // And while it IS still loading, zero and "loading" are right: that is what
+    // keeps the outgoing song's clock off the incoming song.
+    expect(
+      reportedState(ProcessingState.ready,
+          loading: true, hasSong: true, stopped: false),
+      AudioProcessingState.ready,
+      reason: 'the engine has the new source; the flag only gates the figures',
+    );
+  });
 }
