@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../main.dart';
 import '../models/track.dart';
 import '../nav.dart';
+import '../services/usb_export.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/sheet_frame.dart';
@@ -106,6 +107,19 @@ Future<String?> _saveToDownloads(DownloadManager mgr) async {
     return null;
   }
 
+  // Something plugged in? Then there is a choice worth offering, and it is only
+  // offered when there IS one: with nothing connected — which is nearly always
+  // — nothing is asked and the files go to the phone exactly as before.
+  final drive = await UsbExport.drive();
+  if (drive != null && await _askForDrive(drive) == true) {
+    final onDrive = await UsbExport.save(paths);
+    if (onDrive != null) return onDrive.message;
+    // The picker was backed out of, the drive was pulled, the copy failed —
+    // say so rather than quietly putting the songs somewhere else. The files
+    // are still downloaded; Save can be tapped again.
+    return 'Nothing was written to $drive.';
+  }
+
   final store = MediaStore();
   var saved = 0;
   for (var i = 0; i < paths.length; i++) {
@@ -135,6 +149,41 @@ Future<String?> _saveToDownloads(DownloadManager mgr) async {
   }
   if (saved == 0) return 'Could not save to your device.';
   return saved == 1 ? 'Saved to your device.' : '$saved files saved to your device.';
+}
+
+/// Phone or drive? Asked only when a drive is actually connected.
+///
+/// A dialog and not a silent default, because either answer is reasonable and
+/// only the person holding the phone knows which they meant: the pendrive is
+/// usually the whole reason it was plugged in, and the phone is what every
+/// download before this one did.
+Future<bool?> _askForDrive(String drive) async {
+  final context = navigatorKey.currentContext;
+  if (context == null) return false;
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppInk.c700,
+      title: const Text('Where should these go?', style: TextStyle(color: Cream.c50)),
+      content: Text(
+        '$drive is connected. Songs can go straight onto it, or into this '
+        "phone's own music and downloads as usual.",
+        style: const TextStyle(color: Cream.c200, height: 1.4),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('This phone', style: TextStyle(color: Cream.c400)),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          style: FilledButton.styleFrom(
+              backgroundColor: Gold.c400, foregroundColor: AppInk.c900),
+          child: Text(drive),
+        ),
+      ],
+    ),
+  );
 }
 
 /// A readable title from a staged file path — its basename without the extension.

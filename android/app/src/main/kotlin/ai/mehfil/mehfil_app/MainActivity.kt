@@ -23,6 +23,10 @@ class MainActivity : AudioServiceActivity() {
     private val voiceChannel = "ai.mehfil/voice"
     private val powerChannel = "ai.mehfil/power"
 
+    // Saving a finished download straight onto a plugged-in drive. Its own
+    // file because a pendrive is not a folder — see UsbExport.
+    private val usb by lazy { UsbExport(this) }
+
     // A phrase the OS launched us with, held until Dart asks for it. The engine
     // is not running yet when onCreate reads the intent, so it cannot be pushed.
     private var pendingVoiceQuery: String? = null
@@ -69,6 +73,15 @@ class MainActivity : AudioServiceActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingVoiceQuery = voiceQuery(intent)
+    }
+
+    // The folder picker SAF opens for a drive comes back here. Anything else
+    // is somebody else's (the plugins'), so it goes on to super untouched.
+    @Deprecated("Flutter's own plugins still use the same callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (usb.onActivityResult(requestCode, resultCode, data)) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     // Already running (launchMode is singleTop), so a second "play X on Mehfil"
@@ -142,6 +155,9 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // "Is a drive plugged in, and put these files on it" — see UsbExport.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UsbExport.CHANNEL)
+            .setMethodCallHandler { call, result -> usb.handle(call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

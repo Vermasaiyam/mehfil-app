@@ -62,6 +62,13 @@ its Firebase project.
   silently dropped its play and its like. A name key is never played or turned
   into a thumbnail (`SongEntry.toTrack` / `.art` drop it); the website's
   `lib/ownLists.ts` holds the same function, because both write the same doc.
+- `services/usb_export.dart` (+ `android/.../UsbExport.kt`) — "Download to
+  device" offers a plugged-in pendrive/SD card as the destination, and only
+  when one is mounted. A removable volume has no path an app may write to, so
+  the platform side is SAF: the system folder picker once, the grant persisted,
+  files written through `DocumentsContract` (framework — no new dependency, no
+  new manifest permission). Nothing connected → nothing asked, and the download
+  goes to MediaStore exactly as before.
 - `services/review_prompt.dart` — when to ask for a review: only once a song has
   been counted, then again after a day, three days, a week… until they actually
   send one. Mirrors the website's `lib/reviewPrompt.ts`.
