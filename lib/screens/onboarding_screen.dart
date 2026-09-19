@@ -27,6 +27,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _genres = <String>{};
   final _artists = <String>{};
 
+  /// REOPENED TO EDIT → START FROM WHAT IS ALREADY SAVED.
+  ///
+  /// Settings offers this screen as "Update your taste", but it opened with
+  /// nothing ticked, so updating one genre meant remembering and re-ticking
+  /// every other — and pressing Done on the empty picker replaced a full taste
+  /// with an empty one. First run is unaffected: there is nothing saved, so the
+  /// picker is empty exactly as before.
+  ///
+  /// Reads the service rather than the account directly, so a taste set on the
+  /// website or another phone (adopted into settings on launch — see main.dart)
+  /// is what shows up here too.
+  @override
+  void initState() {
+    super.initState();
+    final set = context.read<SettingsService>();
+    final saved = tasteForEditing(set.tasteGenres, set.tasteArtists);
+    _genres.addAll(saved.genres);
+    _artists.addAll(saved.artists);
+  }
+
   /// Every artist across the picked genres, in genre order, de-duplicated —
   /// what the second step offers.
   List<String> get _artistChoices {

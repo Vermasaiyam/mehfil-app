@@ -193,3 +193,38 @@ const Map<String, List<String>> kGenreQueries = {
 
 /// What to search for a genre's playlist: its own terms, else its lead artists.
 List<String> genreQueries(Genre g) => kGenreQueries[g.id] ?? g.artists.take(5).toList();
+
+/// THE WIZARD'S STARTING SELECTION WHEN IT IS REOPENED TO EDIT.
+///
+/// "Update your taste" used to open on an empty picker, so the only way to keep
+/// what you already had was to remember it and tick it all again — and a stray
+/// Done wiped it. Editing should start from what is already true, so reopening
+/// and pressing through changes nothing.
+///
+/// Two filters, because the saved taste can outlive the seed list above:
+///   • a genre id that no longer exists is dropped — nothing would render it,
+///     and it would be written straight back on Done;
+///   • an artist no longer offered by any KEPT genre is dropped, because the
+///     wizard already prunes exactly those on Next. Pre-ticking one would show
+///     a selection that silently disappears a screen later.
+///
+/// Order is preserved so the picker looks the way the listener left it.
+/// Mirrored in the website's tasteGenres.ts — keep the two in step.
+({List<String> genres, List<String> artists}) tasteForEditing(
+    List<String> genres, List<String> artists) {
+  final keptGenres = <String>[];
+  final seenGenre = <String>{};
+  for (final id in genres) {
+    if (genreById(id) != null && seenGenre.add(id)) keptGenres.add(id);
+  }
+  final offered = <String>{};
+  for (final id in keptGenres) {
+    offered.addAll(genreById(id)?.artists ?? const <String>[]);
+  }
+  final keptArtists = <String>[];
+  final seenArtist = <String>{};
+  for (final a in artists) {
+    if (offered.contains(a) && seenArtist.add(a)) keptArtists.add(a);
+  }
+  return (genres: keptGenres, artists: keptArtists);
+}
