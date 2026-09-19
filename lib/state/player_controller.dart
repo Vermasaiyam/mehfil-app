@@ -3035,7 +3035,9 @@ class PlayerController extends ChangeNotifier {
 
   // ── input parsing (mirrors the website's lib/yt parsing) ──────────────────
 
+
   static final _idRe = RegExp(r'^[A-Za-z0-9_-]{11}$');
+  static final _wordRe = RegExp(r'^[A-Za-z]+$');
   static final _listRe = RegExp(r'[?&]list=([A-Za-z0-9_-]+)');
   static final _vRe = RegExp(r'[?&]v=([A-Za-z0-9_-]{11})');
   static final _shortRe = RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})');
@@ -3169,7 +3171,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   String? _videoId(String s) {
-    if (_idRe.hasMatch(s)) return s; // a bare 11-char id (no URL)
+    if (looksLikeVideoId(s)) return s; // a bare 11-char id (no URL)
     // A URL-borne id must be on a YouTube host — otherwise a non-YouTube
     // "/embed/<11 chars>" (e.g. vimeo.com/embed/…) was opened as a YouTube
     // video id and then failed, instead of being searched for.
@@ -3323,4 +3325,31 @@ List<({String name, String? art})> dedupeArtists(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/// A WORD IS NOT A VIDEO ID.
+///
+/// A YouTube id is eleven characters of `[A-Za-z0-9_-]`, and so is
+/// "Mockingbird". Typing that into the box opened it as a video: the id did
+/// not exist, the metadata fetch failed, the track became a bare "YouTube
+/// video" with no artist, and the play chain then searched the catalogue for
+/// the word "YouTube" and played whatever came back — the UI naming one song
+/// while a different one played. Any eleven-letter word did this: Nightingale,
+/// Heartbreaks, Masakali II…
+///
+/// A real id is random base64url. It nearly always carries a digit, a dash or
+/// an underscore, or capitals in the middle of it; what it is not is a word
+/// spelled the way people spell words — all lower case, ALL CAPS, or
+/// Capitalised. Those are searches, and are treated as such. The id that slips
+/// through this net is the rare one that reads exactly like a word, and it is
+/// then searched for instead — which finds the song anyway.
+///
+/// Only for a BARE token somebody typed. An id lifted out of a real YouTube
+/// URL is an id whatever it spells, and is not put through this.
+bool looksLikeVideoId(String s) {
+  if (!PlayerController._idRe.hasMatch(s)) return false;
+  if (!PlayerController._wordRe.hasMatch(s)) return true; // a digit, - or _
+  final lower = s.toLowerCase();
+  final capitalised = s[0].toUpperCase() + lower.substring(1);
+  return s != lower && s != s.toUpperCase() && s != capitalised;
 }
