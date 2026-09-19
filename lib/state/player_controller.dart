@@ -37,6 +37,7 @@ import '../services/insights.dart' show RecTrack, recommendTracks;
 import '../services/stats_service.dart';
 import '../services/sync_service.dart';
 import '../services/voice.dart';
+import '../services/market.dart';
 
 /// The bridge between the UI and the audio service.
 ///
@@ -1300,7 +1301,7 @@ class PlayerController extends ChangeNotifier {
       if (a != null && a.isNotEmpty && !seeds.contains(a)) seeds.add(a);
       if (seeds.length >= 4) break;
     }
-    if (seeds.isEmpty) seeds.addAll(kPopularSeeds.take(3));
+    if (seeds.isEmpty) seeds.addAll(popularSeedsFor(market()).take(3));
     final lists = await Future.wait(seeds.take(4).map(searchJioSaavn));
     final seen = <String>{};
     final out = <Track>[];
@@ -1558,11 +1559,12 @@ class PlayerController extends ChangeNotifier {
   /// onboarding lead, the rest follow in seed order — so there is always a
   /// full row. Mirrors the website's recGenreOrder.
   List<Genre> recGenres(SettingsService s, {int limit = 8}) {
+    final here = genresFor(market());
     final picked = <Genre>[
-      for (final id in s.tasteGenres)
-        if (genreById(id) != null) genreById(id)!,
+      for (final g in here)
+        if (s.tasteGenres.contains(g.id)) g,
     ];
-    final rest = kGenres.where((g) => !s.tasteGenres.contains(g.id));
+    final rest = here.where((g) => !s.tasteGenres.contains(g.id));
     return [...picked, ...rest].take(limit).toList();
   }
 
@@ -1619,9 +1621,9 @@ class PlayerController extends ChangeNotifier {
         for (final n in artistNames(e.artist)) (name: n, art: e.toTrack().thumbnail),
       for (final a in s.tasteArtists) (name: a, art: null),
       for (final id in s.tasteGenres)
-        for (final a in genreById(id)?.artists ?? const <String>[])
+        for (final a in genreById(id, market())?.artists ?? const <String>[])
           (name: a, art: null),
-      for (final g in kGenres)
+      for (final g in genresFor(market()))
         if (g.artists.isNotEmpty) (name: g.artists.first, art: null),
     ];
     return dedupeArtists(cands, limit);

@@ -13,6 +13,7 @@ import '../theme.dart';
 import 'artist_row.dart';
 import 'offline_dialog.dart';
 import 'taste_shelf.dart';
+import '../services/market.dart';
 
 /// The auto-made playlists, two separate rows shown on Home, Search and
 /// Library so none of them is a dead end:
@@ -156,7 +157,7 @@ class _RecommendedPlaylistsRowState extends State<RecommendedPlaylistsRow> {
         // The genre's OWN search terms (bhajan, qawwali, 90s hits…) side by
         // side and interleaved — not its artists' names, whose searches return
         // their popular film songs ("Best of Devotional" was Bollywood romance).
-        var tracks = await searchSeedsFor(c, genreQueries(g), perSeed: 8, take: 30, credited: true);
+        var tracks = await searchSeedsFor(c, genreQueries(g, market()), perSeed: 8, take: 30, credited: true);
         // Nothing came back — usually a blip rather than an empty catalogue. Ask
         // again by the genre's artists before giving up, so one bad moment does
         // not leave a tile saying there is nothing to play.

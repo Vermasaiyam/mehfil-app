@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/taste_genres.dart';
 import '../services/settings_service.dart';
 import '../theme.dart';
+import '../services/market.dart';
 
 /// First-run personalization: pick a few genres, then a few artists, so the
 /// otherwise-empty home lands full of songs the listener actually likes. Fully
@@ -53,7 +54,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final seen = <String>{};
     final out = <String>[];
     for (final id in _genres) {
-      for (final a in genreById(id)?.artists ?? const <String>[]) {
+      for (final a in genreById(id, market())?.artists ?? const <String>[]) {
         if (seen.add(a)) out.add(a);
       }
     }
@@ -142,7 +143,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   spacing: 10,
                   runSpacing: 10,
                   children: onGenres
-                      ? [for (final g in kGenres) _chip('${g.emoji}  ${g.label}', _genres.contains(g.id), () {
+                      ? [for (final g in genresFor(market())) _chip('${g.emoji}  ${g.label}', _genres.contains(g.id), () {
                           setState(() => _genres.contains(g.id) ? _genres.remove(g.id) : _genres.add(g.id));
                         })]
                       : [for (final a in _artistChoices) _chip(a, _artists.contains(a), () {

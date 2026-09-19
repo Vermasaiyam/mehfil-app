@@ -178,6 +178,48 @@ RSA-in-transit (Firebase Auth handles it), at-rest PII crypto + secure-storage
 - CI: `.github/workflows/release-apk.yml` → signed APK → GitHub Releases.
 - **Manual steps**: `docs/APP_SETUP.md` (§0 = Firebase). Roadmap: `docs/ROADMAP.md`.
 
+## Where the listener is, and what leads the home
+
+`lib/services/market.dart` answers one question — lead with Indian music or
+with global? — from the **clock and the phone's language**, with no location
+permission and nothing sent anywhere. (Firebase Analytics does derive a country
+from the IP, but it keeps that server-side for its own reports and never hands
+it to the app, so it cannot be used for this.)
+
+The order of its three tests is the whole design, and it is load-bearing:
+
+1. An **Indian language** settles it anywhere on earth — a phone set to Hindi
+   wants Hindi music in Ohio too.
+2. Otherwise the **UTC offset**, because it is the only signal that says where
+   the person actually is. +4:00 to +6:00 is `Market.india`, the rest `global`.
+3. Only with no clock at all does the locale's **region** get a say.
+
+Never take the locale's region literally on its own: plenty of phones in India
+are set to `en-US` or `en-GB`, and reading that as "American" would move the
+entire home audience off Bollywood. That is what test 2 is protecting.
+
+What the market changes is the **seeds**, never the listener's own choices —
+`lib/data/taste_genres.dart`. `genresFor(m)` returns the same genres in a
+market's order, with a global twelve for the genres whose artist lists were
+Indian by default (hip-hop, dance, workout, lo-fi, romance, indie, 90s, rock,
+classical); `popularSeedsFor(m)` is the "Popular right now" fallback. Both take
+the market as an argument rather than reading it, so they stay pure and
+testable; callers pass `market()`. Picked artists always win — region only
+fills the gap where nothing has been chosen.
+
+**A global seed is an artist's NAME, never a description.** JioSaavn's search is
+weighted to India: `top english songs` returns *Kiya Kiya*, `pop hits` returns
+*Popat Bole*. Every global name in that file was checked against the live
+catalogue, and the ones that came back as something else (Drake → a Punjabi song
+called Drake, Queen → a Haryanvi one, Erik Satie → a Tamil one) are deliberately
+absent. Check any new one the same way before adding it.
+
+`tasteForEditing` validates a saved taste against **every** market's artists, not
+the current one's — a taste picked in Delhi and edited in Toronto must come back
+ticked as it was left. Mirrored in the website's `lib/market.ts` and
+`lib/tasteGenres.ts`; the two rules must stay identical or the same person gets
+a different home on their phone and their laptop.
+
 ## Conventions / gotchas
 
 - Commit as `Saiyam Verma <vermasaiyam9@gmail.com>`, no co-author trailer, push

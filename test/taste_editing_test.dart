@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mehfil_app/data/taste_genres.dart';
+import 'package:mehfil_app/services/market.dart';
 
 /// Reopening "Update your taste" must start from what is already saved —
 /// otherwise changing one genre means re-ticking every other, and a stray Done
@@ -45,7 +46,7 @@ void main() {
     // The property that matters end to end: open, press through, nothing moved.
     final genres = kGenres.take(3).map((g) => g.id).toList();
     final artists = [
-      for (final id in genres) ...genreById(id)!.artists.take(2),
+      for (final id in genres) ...genreById(id, Market.india)!.artists.take(2),
     ];
     final once = tasteForEditing(genres, artists);
     final twice = tasteForEditing(once.genres, once.artists);

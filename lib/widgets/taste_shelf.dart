@@ -12,6 +12,7 @@ import '../state/player_controller.dart';
 import '../theme.dart';
 import 'artwork.dart';
 import 'song_menu.dart';
+import '../services/market.dart';
 
 /// A personalized home carousel. With a saved taste it's "Made for you" — songs
 /// from the artists/genres the listener picked in onboarding. Without one (they
@@ -36,13 +37,13 @@ class _TasteShelfState extends State<TasteShelf> {
     if (s.tasteGenres.isNotEmpty) {
       final out = <String>[];
       for (final id in s.tasteGenres) {
-        final a = genreById(id)?.artists;
+        final a = genreById(id, market())?.artists;
         if (a != null && a.isNotEmpty) out.add(a.first);
         if (out.length >= 5) break;
       }
       if (out.isNotEmpty) return out;
     }
-    return kPopularSeeds.take(3).toList();
+    return popularSeedsFor(market()).take(3).toList();
   }
 
   @override
@@ -68,7 +69,7 @@ class _TasteShelfState extends State<TasteShelf> {
   Future<List<Track>> _recommended(PlayerController c, List<String> seeds) async {
     final out = await searchSeedsFor(c, seeds);
     if (out.isNotEmpty) return out;
-    final popular = kPopularSeeds.take(3).toList();
+    final popular = popularSeedsFor(market()).take(3).toList();
     if (listEquals(seeds, popular)) return out; // already the popular seeds
     return searchSeedsFor(c, popular);
   }
