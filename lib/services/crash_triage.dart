@@ -64,6 +64,20 @@ CrashReport triageZoneError(Object error) {
     return CrashReport.nonFatal;
   }
 
+  /// AN IMAGE STREAM THAT WAS DISPOSED WHILE SOMETHING WAS STILL READING IT.
+  ///
+  /// Flutter disposes an ImageStreamCompleter as soon as its last listener
+  /// leaves; a song changing takes the artwork widget with it, and anything
+  /// mid-flight on that image (reading the cover's colour, a fade still
+  /// running) then touches a stream that is already gone. The picture is
+  /// simply not painted. Nothing about the app has stopped.
+  ///
+  /// Held to the message deliberately: a StateError is otherwise a programming
+  /// error and should stay fatal.
+  if (error is StateError && error.message.contains('Stream has been disposed')) {
+    return CrashReport.nonFatal;
+  }
+
   /// The network, in its normal state of being unreliable. None of these is a
   /// programming error and none of them stopped the app.
   ///

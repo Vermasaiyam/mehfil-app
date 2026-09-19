@@ -94,4 +94,15 @@ void main() {
       expect(triageZoneError(caught!), CrashReport.fatal);
     });
   });
+
+  test('an image stream disposed mid-read is weather, not a crash', () {
+    expect(
+      triageZoneError(StateError(
+          'Bad state: Stream has been disposed. An ImageStream is considered '
+          'disposed once at least one listener has been added…')),
+      CrashReport.nonFatal,
+    );
+    // Any other StateError is still a programming error and stays fatal.
+    expect(triageZoneError(StateError('No element')), CrashReport.fatal);
+  });
 }
