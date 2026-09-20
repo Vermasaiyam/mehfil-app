@@ -23,6 +23,7 @@ import 'library_sheet.dart';
 import 'lyrics_screen.dart';
 import 'playlist_share_sheet.dart';
 import 'queue_sheet.dart';
+import 'report_sheet.dart';
 import 'theater_screen.dart';
 
 /// The full-screen "now playing" — big artwork over a blurred wash of that same
@@ -414,6 +415,8 @@ class _OverflowMenu extends StatelessWidget {
             } else {
               c.shareCurrent();
             }
+          case 'report':
+            openOnce('report', () => showReportSheet(context, c));
         }
       },
       itemBuilder: (_) => [
@@ -425,6 +428,10 @@ class _OverflowMenu extends StatelessWidget {
         _item('sleep', Icons.bedtime_rounded, _sleepLabel(c)),
         if (hasTrack) _item('save', Icons.download_rounded, 'Save'),
         _item('share', Icons.ios_share_rounded, 'Share'),
+        // Only with a song on screen: the report is ABOUT that song, and an
+        // empty player has nothing to be wrong with.
+        if (hasTrack)
+          _item('report', Icons.error_outline_rounded, 'Report a problem'),
       ],
     );
   }

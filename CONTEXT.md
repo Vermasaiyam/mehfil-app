@@ -228,6 +228,16 @@ a different home on their phone and their laptop.
   "doesn't exist"); trust `flutter analyze`, not the inline squiggles.
 - `Ink` collides with a Flutter widget — the palette class is `AppInk`.
 - Video ids are filesystem-safe, so they're the cache filenames directly.
+- **Reporting a bad song** — the player's More menu has "Report a problem"
+  (`screens/report_sheet.dart`): four buttons, no free text, and everything else
+  captured automatically (song + id, position, playing/video state, queue and
+  list, connection, device, build, and `recentLog()` — the tail of `mlog`, which
+  is the part that usually explains "it keeps stopping"). It writes the same
+  Firestore `errors` document the website does. **Exactly once is enforced by
+  the server**: the document id is derived from (issue, song, install, hour) in
+  `ReportService.reportId`, and the rules allow `create` but forbid `update`, so
+  a double tap or a retry is refused rather than duplicated. The id algorithm is
+  byte-identical to the website's `reportId`.
 - **Scheduled notifications need receivers in our own manifest.** Since
   flutter_local_notifications v16 the plugin declares only `POST_NOTIFICATIONS`
   and `VIBRATE`; `ScheduledNotificationReceiver`,
