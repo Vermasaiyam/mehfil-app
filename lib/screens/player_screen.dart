@@ -156,8 +156,39 @@ class PlayerScreen extends StatelessWidget {
                       ),
                       if (track != null)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 2, 22, 28),
+                          padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
                           child: LyricsCard(track: track),
+                        ),
+                      // THE SECOND WAY IN, AND THE ONE PEOPLE WILL FIND.
+                      // Reporting a broken song also lives in the More menu,
+                      // but a listener whose song has no sound is not going to
+                      // go hunting through a menu — they are looking straight
+                      // at the player. So it sits at the foot of the screen,
+                      // under the lyrics: quiet enough to ignore, present
+                      // enough to notice. Same sheet either way.
+                      if (track != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
+                          child: Center(
+                            child: TextButton(
+                              onPressed: () => openOnce(
+                                  'report', () => showReportSheet(context, c)),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Cream.c600,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text(
+                                'Something wrong with this song?',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),
