@@ -170,23 +170,26 @@ class PlayerScreen extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
                           child: Center(
-                            child: TextButton(
+                            // The SAME outlined pill as "Share Mehfil" on the
+                            // home feed. It was faint underlined text, which on
+                            // artwork this dark read as a caption nobody could
+                            // see — and a report nobody can find reports
+                            // nothing. A bordered, full-brightness button is
+                            // the shape this app already uses for "here is
+                            // something you can do".
+                            child: OutlinedButton.icon(
                               onPressed: () => openOnce(
                                   'report', () => showReportSheet(context, c)),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Cream.c600,
+                              icon: const Icon(Icons.flag_outlined, size: 18),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Cream.c50,
+                                side: BorderSide(
+                                    color: Cream.c400.withValues(alpha: 0.35)),
+                                shape: const StadiumBorder(),
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 6),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    horizontal: 22, vertical: 11),
                               ),
-                              child: const Text(
-                                'Something wrong with this song?',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  decoration: TextDecoration.underline,
-                                ),
-                              ),
+                              label: const Text('Report a problem'),
                             ),
                           ),
                         ),
