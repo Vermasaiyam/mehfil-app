@@ -2051,12 +2051,29 @@ class PlayerController extends ChangeNotifier {
     final id = songs.keyFor(t);
     if (id == null || id == _lastHistoryId) return;
     _lastHistoryId = id;
-    unawaited(songs.record(t));
-    // A new song entered history — refresh the recommendation shelves (On Repeat
-    // and "Because you listened to X") so they reflect this session, not just
-    // what was there at launch. Once per new song, so not a rebuild storm.
-    _recVersion++;
-    notifyListeners();
+    /**
+     * NOTIFY AFTER THE WRITE LANDS, NOT BEFORE IT.
+     *
+     * `record` awaits its own store load before it touches the map, so the
+     * entry is not there yet when this method returns. Bumping the version
+     * here used to make every history shelf re-read in the SAME tick and get
+     * the list without this song — the song then appeared a play late.
+     *
+     * And it stuck, rather than correcting itself a moment later: the shelves
+     * refetch only when `recVersion` CHANGES (a plain notify is ignored, which
+     * is what stops a rebuild storm on every playback tick), so the stale
+     * answer was the one they kept until the next different song.
+     *
+     * Chaining the bump onto the write costs nothing — it is still one notify
+     * per new song — and the shelves now read a history that contains it.
+     */
+    unawaited(songs.record(t).then((_) {
+      // A new song entered history — refresh the recommendation shelves (On
+      // Repeat and "Because you listened to X") so they reflect this session,
+      // not just what was there at launch. Once per new song, not a storm.
+      _recVersion++;
+      notifyListeners();
+    }));
     // Any song played OUTSIDE a real saved collection collects into "Mixes" — a
     // search hit, an artist/shelf/radio song, a single-track link. NOT a song
     // played from a saved playlist, Liked Songs, Downloads, On Repeat or Mixes
