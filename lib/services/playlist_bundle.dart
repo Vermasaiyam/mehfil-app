@@ -97,3 +97,35 @@ String? shareCodeOf(String url) {
     return null;
   }
 }
+
+/// A MEHFIL SHARE LINK — the one self-link shape that cannot be rewritten.
+///
+/// Every other link of ours unwraps to a source URL, which is a pure string
+/// swap. A share link does not: `?s=` is a nine-character code whose playlists
+/// live in the account, and `?bundle=` carries them inside the link. Both can
+/// hold SEVERAL lists, so they are recognised here and resolved by the caller,
+/// which can await.
+///
+/// Missing this is what made pasting one of our own share links into the
+/// queue's merge box fail — it matched no source, fell through to a text search
+/// of the URL, and came back as an error.
+///
+/// The code must be exactly the nine characters the generator emits (see
+/// SyncService's share alphabet — no look-alikes); anything looser would claim
+/// every other site's `?s=` parameter as ours.
+///
+/// Kept in step with the website's importParse.ts `selfShareLink`.
+final RegExp _shareCodeRe = RegExp(r'^[abcdefghijkmnpqrstuvwxyz23456789]{9}$');
+
+/// True when [code] is the exact shape a Mehfil share code takes.
+bool isShareCode(String? code) => code != null && _shareCodeRe.hasMatch(code);
+
+/// The share payload a link carries — an inline `bundle`, or a short `code` —
+/// or null when it is not one of ours.
+({String? code, String? bundle})? selfShareLink(String input) {
+  final bundle = bundleParamOf(input);
+  if (bundle != null && bundle.isNotEmpty) return (code: null, bundle: bundle);
+  final code = shareCodeOf(input);
+  if (isShareCode(code)) return (code: code, bundle: null);
+  return null;
+}

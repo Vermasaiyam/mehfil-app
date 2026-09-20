@@ -728,11 +728,53 @@ class PlayerController extends ChangeNotifier {
   /// Turns any input (import link / YouTube playlist / video / plain search)
   /// into a queue + a title. Shared by [open] and [addToQueue].
   Future<({List<Track> tracks, String title, String? error})> _resolveInput(
-      String input) async {
+      String input, {int depth = 0}) async {
     // A Mehfil share link (…/?im=… or …/?list=…) is unwrapped to the source it
     // carries, so pasting one of our own links opens what it points to.
     final text = _unwrapSelfLink(input) ?? input;
     try {
+      /**
+       * A SHARE LINK (…/?s=code or …/?bundle=…) NAMES PLAYLISTS, NOT A SOURCE.
+       *
+       * There is nothing for _unwrapSelfLink to rewrite it to, so it used to
+       * fall through every branch below to a text search of the URL — which is
+       * why merging one into the queue came back as an error, even though the
+       * very same link opens fine when it arrives as a deep link.
+       *
+       * It resolves to everything it carries: a reopenable list goes back
+       * through here (so a Spotify list inside a share behaves exactly as the
+       * bare Spotify link would) and a built list travels as its own songs.
+       * [depth] stops a share link that points at another share link from
+       * recursing forever.
+       */
+      final shared = selfShareLink(text);
+      if (shared != null) {
+        if (depth >= 2) {
+          return (tracks: <Track>[], title: '', error: 'That link points in circles.');
+        }
+        final b = shared.bundle ?? await fetchShareBundle(shared.code!);
+        final lists = b == null ? const <BundleList>[] : decodePlaylistBundle(b);
+        if (lists.isEmpty) {
+          return (tracks: <Track>[], title: '', error: 'That share link could not be opened.');
+        }
+        final out = <Track>[];
+        for (final l in lists) {
+          if (l.url != null && l.url!.isNotEmpty) {
+            final r = await _resolveInput(l.url!, depth: depth + 1);
+            out.addAll(r.tracks);
+          } else {
+            out.addAll(l.tracks);
+          }
+        }
+        if (out.isEmpty) {
+          return (tracks: <Track>[], title: '', error: 'That share link could not be opened.');
+        }
+        return (
+          tracks: out,
+          title: lists.length == 1 ? lists.single.title : 'Shared playlists',
+          error: null
+        );
+      }
       if (_isImportLink(text)) {
         final list = await _api.import(text);
         if (list.isEmpty) {
