@@ -43,10 +43,34 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // it; playAt decides when a track is truly unplayable.
       // audioUnplayable: already handed to Theater because its audio can't play —
       // a late audio error must not skip it out from under the video switch.
-      final t = current;
-      if (t != null && !videoMode && !t.missing && !t.audioUnplayable && !_loading) {
-        _skipUnplayable(t);
-      }
+      //
+      /// NEVER TOUCH THE PLAYER FROM INSIDE ITS OWN BROADCAST.
+      ///
+      /// This callback is delivered SYNCHRONOUSLY while just_audio is still
+      /// firing the error on its playbackEvent subject. _skipUnplayable is
+      /// synchronous too, and so is playAt right up to its `_player.pause()` —
+      /// so the whole chain ran inside that broadcast and pause() tried to add
+      /// an event to the subject that was mid-fire. Dart's answer to that is
+      /// "Bad state: Cannot fire new event. Controller is already firing an
+      /// event", and audio_service turns it into a FATAL crash: the app died
+      /// on exactly the songs whose stream had failed, which is the worst
+      /// possible moment to die.
+      ///
+      /// A microtask is enough and is the whole fix. It runs once this
+      /// synchronous turn unwinds — after the controller has finished firing
+      /// and cleared its flag — so the skip happens a hair later and finds the
+      /// player willing to be told anything.
+      ///
+      /// The guards are re-read INSIDE it, not captured out here: a microtask
+      /// is a gap, and in that gap the song can change. Deciding on the state
+      /// we act in is what stops this skipping a track that has already moved
+      /// on underneath us.
+      scheduleMicrotask(() {
+        final t = current;
+        if (t != null && !videoMode && !t.missing && !t.audioUnplayable && !_loading) {
+          _skipUnplayable(t);
+        }
+      });
     });
 
     // Advance the queue ourselves when a track ends — we own the order, so
@@ -76,14 +100,30 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       }
       if (state != ProcessingState.completed) return;
       if (videoMode) return; // Theater's video drives advancement, not audio.
-      if (repeat == RepeatMode.one) {
-        _player.seek(Duration.zero);
-        _resetFade(); // the tail fade left it quiet — restore for the replay
-        _fadedInItem = null; // let it fade back in on the replay
-        _player.play();
-      } else {
-        _advance();
-      }
+      /// DEFERRED FOR THE SAME REASON AS THE ERROR LISTENER ABOVE.
+      ///
+      /// processingStateStream is derived from the same playbackEvent subject,
+      /// so this callback is inside that broadcast too — and seek/play/_advance
+      /// all reach back into the player synchronously. This one has not been
+      /// the one to crash, because a stream that ENDS is rarer than a stream
+      /// that fails, but it is the same reentrancy and one bad turn from the
+      /// same fatal error.
+      ///
+      /// `completed` persists until a new source loads, so re-checking it in
+      /// the microtask cannot drop an advance — it only declines when
+      /// something else already moved the player on.
+      scheduleMicrotask(() {
+        if (_player.processingState != ProcessingState.completed) return;
+        if (videoMode) return;
+        if (repeat == RepeatMode.one) {
+          _player.seek(Duration.zero);
+          _resetFade(); // the tail fade left it quiet — restore for the replay
+          _fadedInItem = null; // let it fade back in on the replay
+          _player.play();
+        } else {
+          _advance();
+        }
+      });
     });
 
     /// THE LOCK SCREEN'S CLOCK STARTS WHEN THE SOUND DOES.
