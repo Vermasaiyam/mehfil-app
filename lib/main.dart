@@ -202,7 +202,7 @@ void _onZoneError(Object error, StackTrace stack) {
   // so "fatal" is a claim to be earned, not the default. See crash_triage.dart:
   // a superseded track load and a dropped stream are normal for a music player
   // on mobile data, and filing them as crashes buried the real ones.
-  final report = triageZoneError(error);
+  final report = triageZoneError(error, stack);
   if (report == CrashReport.ignore) return;
   unawaited(FirebaseCrashlytics.instance
       .recordError(error, stack, fatal: report == CrashReport.fatal));

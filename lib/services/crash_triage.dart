@@ -28,6 +28,8 @@ import 'package:http/http.dart' as http;
 ///  * `HttpException: No content even though contentLength was specified…` —
 ///    a googlevideo range that ended short. The player already recovers from
 ///    it: the source reports an error and the play chain skips or falls back.
+///  * `Null check operator used on a null value` from just_audio's own loopback
+///    proxy — a `!` on a map lookup the library never guards. See the rule.
 ///
 /// Deliberately conservative: anything NOT recognised here stays fatal. The
 /// point is to stop lying about known playback weather, not to quieten the
@@ -46,9 +48,13 @@ enum CrashReport {
 
 /// Classify an error that reached the zone handler.
 ///
+/// [stack] is needed only where the error object alone cannot tell a library's
+/// internal slip from our own bug — see the proxy-server rule below. Optional,
+/// so a caller that has no stack still gets the conservative answer.
+///
 /// Pure, so the rule can be tested without a device or a network — see
 /// test/crash_triage_test.dart.
-CrashReport triageZoneError(Object error) {
+CrashReport triageZoneError(Object error, [StackTrace? stack]) {
   /// just_audio's supersede signal. `code` rather than the message, which is
   /// prose and may be reworded; `abort` is the contract.
   if (error is PlatformException && error.code == 'abort') {
@@ -75,6 +81,32 @@ CrashReport triageZoneError(Object error) {
   /// Held to the message deliberately: a StateError is otherwise a programming
   /// error and should stay fatal.
   if (error is StateError && error.message.contains('Stream has been disposed')) {
+    return CrashReport.nonFatal;
+  }
+
+  /// A REQUEST TO just_audio's LOOPBACK PROXY FOR A SOURCE IT NO LONGER KNOWS.
+  ///
+  /// just_audio serves anything needing custom headers (every YouTube stream
+  /// here) through a local HTTP server, and its request handler is:
+  ///
+  ///     final handler = _handlerMap[uriPath]!;   // just_audio.dart:2158
+  ///
+  /// A bare `!` on a map lookup. Any GET whose path was never registered — a
+  /// retry for a track already torn down, a URI the player re-encoded on its
+  /// way back to us — takes the whole app down. The lookup is unguarded in
+  /// 0.9.46 and still unguarded in 0.10.6, so there is no version to upgrade
+  /// to and nothing on our side of the boundary to hold differently.
+  ///
+  /// It is survivable: the throw goes to the zone, the subscription keeps
+  /// serving, and the one stale request simply gets no response — which is
+  /// what the player was going to conclude anyway. Worth a trend, not a crash.
+  ///
+  /// Scoped to the stack ON PURPOSE. A null-check failure is otherwise exactly
+  /// the shape of a real bug and must stay fatal; this recognises the one
+  /// frame inside the library, not the error type.
+  if (error is TypeError &&
+      stack != null &&
+      stack.toString().contains('_ProxyHttpServer.start')) {
     return CrashReport.nonFatal;
   }
 

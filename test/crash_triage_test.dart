@@ -95,6 +95,31 @@ void main() {
     });
   });
 
+  group("just_audio's loopback proxy", () {
+    // The real frame, from Crashlytics: a fatal null-check in build 1.4.7+32
+    // while a YouTube-backed track was playing in the background.
+    final proxyStack = StackTrace.fromString(
+        '#0      _ProxyHttpServer.start.<anonymous closure> '
+        '(package:just_audio/just_audio.dart:2158:44)\n'
+        '#1      _RootZone.runUnaryGuarded (dart:async/zone.dart:1594:10)');
+
+    test('an unregistered proxy path is weather, not a crash', () {
+      expect(triageZoneError(TypeError(), proxyStack), CrashReport.nonFatal);
+    });
+
+    test('a null-check anywhere else still stays fatal', () {
+      expect(
+        triageZoneError(
+            TypeError(),
+            StackTrace.fromString('#0      SomeScreen.build '
+                '(package:mehfil_app/screens/home.dart:42:7)')),
+        CrashReport.fatal,
+      );
+      // No stack at all must not be read as a match.
+      expect(triageZoneError(TypeError()), CrashReport.fatal);
+    });
+  });
+
   test('an image stream disposed mid-read is weather, not a crash', () {
     expect(
       triageZoneError(StateError(
