@@ -100,3 +100,12 @@ Market market() {
     return _cached = Market.india;
   }
 }
+
+/// The catalogue's own name for this market's language, for the endpoints that
+/// take one — JioSaavn's trending chart, above all.
+///
+/// ONE language, not a list: this picks what leads a shelf for somebody who has
+/// told us nothing yet, and a chart mixed out of five languages is nobody's
+/// chart. Everything after the first listen is driven by what they played, not
+/// by this. Mirrors the website's catalogueLanguage.
+String catalogueLanguage(Market m) => m == Market.global ? 'english' : 'hindi';

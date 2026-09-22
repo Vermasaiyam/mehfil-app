@@ -31,6 +31,13 @@ class JioSaavnService {
   // Same endpoint, more hits — for the search RESULTS list (not audio matching).
   static const _searchList =
       'https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=20&p=1&q=';
+  // WHAT IS ACTUALLY TRENDING, in one language — the catalogue's own chart.
+  // A search cannot do this job: it is weighted to India, so "top english
+  // songs" returns Kiya Kiya and "pop hits" returns Popat Bole. This endpoint
+  // takes the language as a parameter, so the chart is real on both sides.
+  static const _trending =
+      'https://www.jiosaavn.com/api.php?__call=content.getTrending&_format=json&_marker=0'
+      '&api_version=4&ctx=web6dot0&entity_type=song&entity_language=';
   // An ARTIST's own catalogue (top songs), by the artist's URL token. The plain
   // song search for a bare artist name returns the same 2–3 mega-hits repeated
   // (see artistSongs) — this returns the real, varied catalogue.
@@ -340,6 +347,28 @@ class JioSaavnService {
           .timeout(const Duration(seconds: 6));
       if (res.statusCode != 200) return const [];
       return parseSearchResults(jsonDecode(res.body));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// The catalogue's trending songs for one language — what "Popular right
+  /// now" shows a listener who has told us nothing yet (see services/market for
+  /// how the language is chosen).
+  ///
+  /// The body is a bare ARRAY here, not the `{results: []}` a search returns,
+  /// but the rows are the same shape — so it goes through the same parser.
+  /// Empty on any failure; the caller falls back to the market's artist seeds.
+  Future<List<({String title, String? artist, String? image, int? seconds, String? url, String? album})>>
+      trending(String language) async {
+    final lang = language.trim().toLowerCase();
+    if (!RegExp(r'^[a-z]+$').hasMatch(lang)) return const [];
+    try {
+      final res = await http.get(Uri.parse('$_trending$lang')).timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return const [];
+      final body = jsonDecode(res.body);
+      if (body is! List) return const [];
+      return parseSearchResults({'results': body});
     } catch (_) {
       return const [];
     }

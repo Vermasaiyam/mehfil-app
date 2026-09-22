@@ -16,8 +16,10 @@ import '../services/market.dart';
 
 /// A personalized home carousel. With a saved taste it's "Made for you" — songs
 /// from the artists/genres the listener picked in onboarding. Without one (they
-/// skipped, or never picked) it's "Popular right now", so the home is never
-/// empty. Songs are fetched live from JioSaavn; the shelf hides while loading or
+/// skipped, or never picked) it's "Popular right now": the catalogue's own
+/// chart for this market's language, so the home is never empty and what fills
+/// it is actually current rather than a few artist names frozen into the
+/// source. Songs are fetched live from JioSaavn; the shelf hides while loading or
 /// when nothing comes back, so it never leaves a dead gap.
 class TasteShelf extends StatefulWidget {
   const TasteShelf({super.key});
@@ -54,7 +56,9 @@ class _TasteShelfState extends State<TasteShelf> {
     final sig = '${s.hasTaste}:${seeds.join(",")}';
     if (sig != _sig) {
       _sig = sig;
-      _future = _recommended(c, seeds);
+      // Only the no-taste shelf is the chart. Once they have picked artists the
+      // row is about THEM, and a chart would be a different row.
+      _future = _recommended(c, seeds, chart: !s.hasTaste);
     }
     return TrackCarousel(
       title: s.hasTaste ? 'Made for you' : 'Popular right now',
@@ -66,7 +70,19 @@ class _TasteShelfState extends State<TasteShelf> {
   /// if the taste seeds return nothing (unusual picks, a blip), fall back to the
   /// popular seeds so the shelf never silently vanishes. Takes the controller
   /// (not context) so the fallback can await safely.
-  Future<List<Track>> _recommended(PlayerController c, List<String> seeds) async {
+  Future<List<Track>> _recommended(PlayerController c, List<String> seeds,
+      {bool chart = false}) async {
+    // The chart first, where there is one — one request, already in the right
+    // order, and it moves with the week. Indexed like the seed searches so the
+    // on-device search finds these songs too.
+    if (chart) {
+      final hits = await c.trendingJioSaavn(catalogueLanguage(market()));
+      if (hits.isNotEmpty) {
+        final top = hits.take(18).toList();
+        unawaited(c.indexSongs(top));
+        return top;
+      }
+    }
     final out = await searchSeedsFor(c, seeds);
     if (out.isNotEmpty) return out;
     final popular = popularSeedsFor(market()).take(3).toList();

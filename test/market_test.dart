@@ -42,4 +42,10 @@ void main() {
     expect(marketFor(null, null), Market.india);
     expect(marketFor(null, ''), Market.india);
   });
+
+  test('each market has one catalogue language for the chart', () {
+    // One, not a list: a chart mixed out of five languages is nobody's chart.
+    expect(catalogueLanguage(Market.india), 'hindi');
+    expect(catalogueLanguage(Market.global), 'english');
+  });
 }

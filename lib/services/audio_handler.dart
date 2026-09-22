@@ -1211,6 +1211,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     return _dedupHits(await _jiosaavn.search(query));
   }
 
+  /// The catalogue's trending songs for a language — see JioSaavnService.trending.
+  Future<List<Track>> jioSaavnTrending(String language) async {
+    return _dedupHits(await _jiosaavn.trending(language));
+  }
+
   /// Albums and playlists matching a search — see JioSaavnService.lists.
   Future<List<SaavnList>> jioSaavnLists(String query) => _jiosaavn.lists(query);
 
