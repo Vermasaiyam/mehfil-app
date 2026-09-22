@@ -248,6 +248,17 @@ class SongsService {
     await _write();
   }
 
+  /// The artists of everything in history, as it stands IN MEMORY — for the
+  /// shelves that are built synchronously (the Recommended row reads it during
+  /// build). Empty until the store has loaded, and it never triggers a load
+  /// itself, which is exactly what makes it safe to call from a build method:
+  /// the rows that do await history bring it in, and this follows a beat later.
+  List<String> get playedArtistsNow => [
+        if (_loaded)
+          for (final e in _byId.values)
+            if (e.inHistory && (e.artist ?? '').trim().isNotEmpty) e.artist!.trim(),
+      ];
+
   /// Newest-first history (played and not removed since).
   Future<List<SongEntry>> history() async {
     await _ensure();

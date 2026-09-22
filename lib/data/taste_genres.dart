@@ -291,6 +291,40 @@ const Map<String, List<String>> kGenreQueries = {
   'classical': ['hindustani classical', 'carnatic music', 'Zakir Hussain tabla', 'Ravi Shankar sitar', 'indian classical instrumental'],
 };
 
+/// THE GENRES SOMEBODY'S LISTENING IMPLIES, most-played first.
+///
+/// A listener who skipped the wizard has picked no genres, so the Recommended
+/// row could only ever show them the market's default order — Global Pop
+/// first, for somebody who has played nothing but hip-hop all week. This reads
+/// the artists they actually played back against the seed lists and ranks the
+/// genres those artists belong to.
+///
+/// Matched against BOTH markets' artists, deliberately: an American playing
+/// Divine is listening to hip-hop, and the global hip-hop list has never heard
+/// of him. Ties keep the seed order, so the answer is stable from one build to
+/// the next.
+///
+/// Evidence, not a statement — a genre the listener actually PICKED still
+/// leads (see the callers). Mirrors the website's genresFromArtists.
+List<String> genresFromArtists(Iterable<String> played) {
+  final want = {
+    for (final a in played)
+      if (a.trim().isNotEmpty) a.trim().toLowerCase(),
+  };
+  if (want.isEmpty) return const [];
+  final scored = <({String id, int hits, int at})>[];
+  for (var at = 0; at < kGenres.length; at++) {
+    final g = kGenres[at];
+    final names = {
+      for (final a in [...g.artists, ...?_kGlobalArtists[g.id]]) a.toLowerCase(),
+    };
+    final hits = want.where(names.contains).length;
+    if (hits > 0) scored.add((id: g.id, hits: hits, at: at));
+  }
+  scored.sort((x, y) => x.hits == y.hits ? x.at.compareTo(y.at) : y.hits.compareTo(x.hits));
+  return [for (final g in scored) g.id];
+}
+
 /// What to search for a genre's playlist: its own terms, else its lead artists.
 ///
 /// A genre carrying a global artist list uses THOSE, not the terms above: the

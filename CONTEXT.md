@@ -214,6 +214,25 @@ catalogue, and the ones that came back as something else (Drake → a Punjabi so
 called Drake, Queen → a Haryanvi one, Erik Satie → a Tamil one) are deliberately
 absent. Check any new one the same way before adding it.
 
+**"Popular right now" is the catalogue's own chart**, not a search —
+`JioSaavnService.trending` → `content.getTrending&entity_language=…`. That
+parameter is the only way to get a *current* English list: the ordinary search
+is India-weighted, so no wording works (see above). The body is a bare array
+rather than the `{results: []}` a search returns, but the rows are the same
+shape, so it reuses `parseSearchResults`. Empty chart → the market's artist
+seeds, exactly as before. Only the no-taste shelf is the chart; once somebody
+has picked artists that row is about them.
+
+**Listening outranks the market everywhere except the chart.** Daily Mixes and
+"Artists for you" already run one waterfall (played artists → taste → one lead
+artist per genre, `PlayerController.artistCircles`), and the Recommended row now
+runs picked genres → **genres the plays imply** (`genresFromArtists`, matched
+against every market's artist lists so an American playing Divine still gets
+Hip-Hop) → the market's order. A picked genre still beats a played one: a tick
+is a statement, a play is evidence. `recGenres` is called from `build`, so it
+reads `SongsService.playedArtistsNow` — an in-memory view that never triggers a
+load and is empty until one of the async rows has brought the store in.
+
 `tasteForEditing` validates a saved taste against **every** market's artists, not
 the current one's — a taste picked in Delhi and edited in Toronto must come back
 ticked as it was left. Mirrored in the website's `lib/market.ts` and

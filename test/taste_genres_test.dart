@@ -5,6 +5,7 @@ import 'package:mehfil_app/services/market.dart';
 /// Kept in step with the website's lib/tasteGenres.test.mts.
 void main() {
   _globalMarketTests();
+  _playedGenreTests();
 
   test('every genre has its own search terms for its "Best of" playlist', () {
     for (final g in kGenres) {
@@ -78,5 +79,31 @@ void _globalMarketTests() {
     // Toronto where that list is Kendrick Lamar's. It must come back ticked.
     final seed = tasteForEditing(['hiphop'], ['Divine', 'Kendrick Lamar']);
     expect(seed.artists, ['Divine', 'Kendrick Lamar']);
+  });
+}
+
+/// Somebody who skipped the wizard has picked nothing, so the only thing that
+/// can personalise their Recommended row is what they actually played.
+/// Mirrors the website's lib/tasteGenres.test.mts.
+void _playedGenreTests() {
+  test('the genres somebody plays are read back from their artists', () {
+    expect(genresFromArtists(['Kendrick Lamar']), ['hiphop']);
+    // Most-played genre first: two hip-hop artists outrank one rock one.
+    final ranked = genresFromArtists(['Coldplay', 'Kendrick Lamar', 'Travis Scott']);
+    expect(ranked.first, 'hiphop');
+    expect(ranked, contains('rock'));
+  });
+
+  test('an artist is matched in EVERY market, not just this one', () {
+    // An American playing Divine is listening to hip-hop; the global hip-hop
+    // list has never heard of him.
+    expect(genresFromArtists(['Divine']), contains('hiphop'));
+    expect(genresFromArtists(['Arijit Singh']), contains('bollywood'));
+  });
+
+  test('listening to nobody implies nothing', () {
+    expect(genresFromArtists(const []), isEmpty);
+    expect(genresFromArtists(['', '   ']), isEmpty);
+    expect(genresFromArtists(['Somebody Nobody Has Heard Of']), isEmpty);
   });
 }

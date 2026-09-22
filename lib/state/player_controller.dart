@@ -534,6 +534,14 @@ class PlayerController extends ChangeNotifier {
     return handler.jioSaavnSearch(query);
   }
 
+  /// The catalogue's own chart for a language — what "Popular right now" shows
+  /// somebody who has told us nothing yet. Empty offline, and empty on any
+  /// failure, so the caller falls back to the market's artist seeds.
+  Future<List<Track>> trendingJioSaavn(String language) async {
+    if (!online || language.trim().isEmpty) return const [];
+    return handler.jioSaavnTrending(language);
+  }
+
   /// An artist's real catalogue for the artist screen — many distinct songs,
   /// not the same mega-hit repeated (see JioSaavnService.artistSongs).
   Future<List<Track>> searchArtistSongs(String name, {int page = 0}) async {
@@ -1597,17 +1605,23 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
-  /// The genres for the Recommended playlists row: the ones picked in
-  /// onboarding lead, the rest follow in seed order — so there is always a
-  /// full row. Mirrors the website's recGenreOrder.
+  /// The genres for the Recommended playlists row, in THREE TIERS: the ones
+  /// picked in onboarding, then the ones this listener's PLAYS imply, then the
+  /// rest in the market's order — so there is always a full row, and somebody
+  /// who skipped the wizard and plays nothing but hip-hop stops being shown
+  /// Global Pop first.
+  ///
+  /// Picked beats played: a genre they ticked is a statement, a genre their
+  /// plays imply is only evidence. Mirrors the website's RecommendedPlaylists.
   List<Genre> recGenres(SettingsService s, {int limit = 8}) {
     final here = genresFor(market());
-    final picked = <Genre>[
-      for (final g in here)
-        if (s.tasteGenres.contains(g.id)) g,
+    // A set literal keeps insertion order, so the tiers survive the dedupe.
+    final lead = <String>{...s.tasteGenres, ...genresFromArtists(songs.playedArtistsNow)};
+    final first = <Genre>[
+      for (final id in lead) ...here.where((g) => g.id == id),
     ];
-    final rest = here.where((g) => !s.tasteGenres.contains(g.id));
-    return [...picked, ...rest].take(limit).toList();
+    final rest = here.where((g) => !lead.contains(g.id));
+    return [...first, ...rest].take(limit).toList();
   }
 
   /// A Recommended playlist as a playlist — "Best of Punjabi": the library's
