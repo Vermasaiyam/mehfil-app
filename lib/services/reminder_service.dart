@@ -10,6 +10,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'greeting.dart';
+import 'device_zone.dart';
 
 /// Local notifications: the "come back" reminder AND the "download saved" nudge.
 ///
@@ -191,6 +192,9 @@ class ReminderService {
     if (_ready) return;
     try {
       tzdata.initializeTimeZones();
+      // The database alone leaves tz.local as UTC — see device_zone.dart. Every
+      // clock-time schedule below is built in it, so this has to come first.
+      await applyDeviceTimeZone();
       const android = AndroidInitializationSettings('ic_stat_mehfil');
       const ios = DarwinInitializationSettings(
         requestAlertPermission: false,
@@ -317,6 +321,9 @@ class ReminderService {
     if (!_ready) await init();
     if (!_ready) return;
     try {
+      // Again, not just at startup: somebody who has flown somewhere else wants
+      // their morning hello in the morning they are actually in.
+      await applyDeviceTimeZone();
       // Rotate the copy by the day of the year so a daily listener isn't shown
       // the same line each morning (the same-content daily repeat is refreshed
       // whenever the app is next opened).

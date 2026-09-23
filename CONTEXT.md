@@ -250,6 +250,34 @@ ticked as it was left. Mirrored in the website's `lib/market.ts` and
 `lib/tasteGenres.ts`; the two rules must stay identical or the same person gets
 a different home on their phone and their laptop.
 
+## Scheduled notifications run on the phone's clock, not UTC
+
+`tzdata.initializeTimeZones()` loads the database and leaves **`tz.local` as
+UTC**. Every clock-time schedule is built in `tz.local` (`_nextAt`), so the
+daily good-morning nudge — 09:00 — fired at **2:30pm in India** and the
+good-evening one at half past one in the morning. Nothing the app draws itself
+was ever wrong (that reads the device clock), which is exactly why it went
+unnoticed for so long: only the things Android fires for us were off.
+
+`services/device_zone.dart` fixes it by asking Android for
+`TimeZone.getDefault().id` over the `ai.mehfil/device` channel and calling
+`tz.setLocalLocation`. Dart cannot read an IANA name on its own —
+`DateTime.now().timeZoneName` is "IST" or "GMT+05:30", which the database
+cannot look up — and one string is not worth a dependency. It is applied in
+`init()` **and** again in `scheduleDailyNudges()`, so somebody who flies
+somewhere else gets their morning hello in the morning they are actually in.
+
+Fails open everywhere: the workmanager isolate has no activity to answer the
+channel, but it only ever `show()`s notifications and never schedules one, so
+leaving `tz.local` alone there costs nothing. `test/device_zone_test.dart`
+mocks the channel and holds the contract.
+
+**Anything built from clock components must go through `tz.local`**;
+`TZDateTime.from` (the festivals) was always right because it preserves an
+instant, and a relative `now().add(...)` (the come-back nudges) never cared.
+Verified against `adb shell dumpsys alarm`: 09:00 and 20:00 local, where they
+used to sit at 14:30 and 01:30.
+
 ## Conventions / gotchas
 
 - Commit as `Saiyam Verma <vermasaiyam9@gmail.com>`, no co-author trailer, push

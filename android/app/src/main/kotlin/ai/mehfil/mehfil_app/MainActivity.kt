@@ -22,6 +22,7 @@ class MainActivity : AudioServiceActivity() {
     private val channel = "ai.mehfil/security"
     private val voiceChannel = "ai.mehfil/voice"
     private val powerChannel = "ai.mehfil/power"
+    private val deviceChannel = "ai.mehfil/device"
 
     // Saving a finished download straight onto a plugged-in drive. Its own
     // file because a pendrive is not a folder — see UsbExport.
@@ -152,6 +153,18 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "saveMode" -> result.success(isPowerSaveMode())
+                    else -> result.notImplemented()
+                }
+            }
+        // The phone's own time zone, as an IANA name ("Asia/Kolkata"). Dart
+        // cannot read one for itself — DateTime.now().timeZoneName is "IST" or
+        // "GMT+05:30", which the timezone database cannot look up — and without
+        // it every scheduled notification is built in UTC, so the 9am hello
+        // arrived at half past two. See services/device_zone.dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "zone" -> result.success(java.util.TimeZone.getDefault().id)
                     else -> result.notImplemented()
                 }
             }
