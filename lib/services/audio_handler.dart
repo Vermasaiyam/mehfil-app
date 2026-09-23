@@ -1744,8 +1744,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // In Theater the video carries the sound and the audio engine is only cued —
     // a lock-screen / Bluetooth / Android Auto play must resume the VIDEO, not
     // start the silent engine on top of it (two streams at once).
-    if (videoMode) {
-      onInterruption?.call(true);
+    // `onInterruption != null` is the second half of the test, not tidiness.
+    // Video mode with nobody holding a video — Theater gone without handing off,
+    // a hand-off that lost its race — used to make this a NO-OP: the button did
+    // nothing, forever, with no way back from the notification. Falling through
+    // reloads the song below, which is the recovery.
+    if (videoMode && onInterruption != null) {
+      onInterruption!.call(true);
       refreshMediaState();
       return;
     }
@@ -1768,8 +1773,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       _fadeTimer?.cancel();
       _fadingOut = false;
     }
-    if (videoMode) {
-      onInterruption?.call(false);
+    if (videoMode && onInterruption != null) {
+      onInterruption!.call(false);
       refreshMediaState();
       return;
     }
@@ -2091,9 +2096,13 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // and the button would read PLAY on a song opened to play. Report the intent
     // optimistically until the real source takes over. Cleared by an explicit
     // pause and by the cold-start restore (which cues paused).
-    final playing = vid
-        ? (isVideoPlaying?.call() ?? false)
-        : (_player.playing || (_loading && _intendPlaying));
+    final playing = reportedPlaying(
+      videoMode: vid,
+      videoSays: isVideoPlaying?.call(),
+      audioPlaying: _player.playing,
+      loading: _loading,
+      intendPlaying: _intendPlaying,
+    );
     // Sound is ACTUALLY coming out (not the optimistic flag above, which is on
     // while every hop of a skip-sweep loads), so the rate limit is behind us —
     // a later one starts its own sweep rather than inheriting this one's count.
@@ -2183,6 +2192,33 @@ List<int> compactIndices(List<MediaControl> controls) {
   final buttons = controls.where((c) => c.customAction == null).length;
   return [for (var i = 0; i < buttons && i < 3; i++) i];
 }
+
+/// WHAT THE MEDIA SESSION SHOULD SAY IS PLAYING.
+///
+/// [videoSays] is the on-screen video's own answer, or null when video mode is
+/// on but nothing owns a video yet — the gap between Theater deciding to play
+/// and its controller existing, which for a video-only song is a network
+/// resolve plus `initialize()` and can run to seconds.
+///
+/// Both branches fall back to the INTENT for exactly that reason. The audio
+/// branch always has: a tapped song reads PLAY on the notification for the
+/// whole of its load without it. The video branch did not, so every video-only
+/// song opened with the notification saying paused at 0:00 and the timeline
+/// standing still until the first frame arrived — which is the whole of the
+/// wait, and the only part of it anyone is looking at the notification for.
+///
+/// Pure, so the rule is testable without a player or a video — see
+/// test/broadcast_state_test.dart.
+bool reportedPlaying({
+  required bool videoMode,
+  required bool? videoSays,
+  required bool audioPlaying,
+  required bool loading,
+  required bool intendPlaying,
+}) =>
+    videoMode
+        ? (videoSays ?? intendPlaying)
+        : (audioPlaying || (loading && intendPlaying));
 
 /// What the MediaSession is told about the engine's state. Reported as idle,
 /// audio_service STOPS the service and Android tears the media notification

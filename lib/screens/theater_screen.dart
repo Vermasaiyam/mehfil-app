@@ -223,7 +223,16 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // While the video carries the sound, IT is what a phone call or another app
     // has to stop — the handler owns that decision for both players, so tell it
     // how to reach this video and how to see whether it is playing.
-    audioHandler.isVideoPlaying = () => _video?.value.isPlaying ?? false;
+    // `?? (_loading && _resumePlaying)` — NOT `?? false`.
+    //
+    // `_video` is null for the whole of a load: a variant resolve over the
+    // network, then `initialize()`, which is bounded only by a 12s timeout. A
+    // bare false meant the notification said PAUSED at 0:00, with the timeline
+    // stopped, for every second of that — and a video-only song comes STRAIGHT
+    // here, so that was its whole opening. Answering with the intent is what
+    // the audio engine's own broadcast has always done while it loads.
+    audioHandler.isVideoPlaying =
+        () => _video?.value.isPlaying ?? (_loading && _resumePlaying);
     audioHandler.onInterruption = (resume) {
       final v = _video;
       if (v == null || !v.value.isInitialized) {
