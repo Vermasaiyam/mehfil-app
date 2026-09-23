@@ -76,7 +76,7 @@ class _TasteShelfState extends State<TasteShelf> {
     // order, and it moves with the week. Indexed like the seed searches so the
     // on-device search finds these songs too.
     if (chart) {
-      final hits = await c.trendingJioSaavn(catalogueLanguage(market()));
+      final hits = await c.trendingJioSaavn(chartLanguage());
       if (hits.isNotEmpty) {
         final top = hits.take(18).toList();
         unawaited(c.indexSongs(top));

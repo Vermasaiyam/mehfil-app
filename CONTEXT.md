@@ -223,6 +223,17 @@ shape, so it reuses `parseSearchResults`. Empty chart → the market's artist
 seeds, exactly as before. Only the no-taste shelf is the chart; once somebody
 has picked artists that row is about them.
 
+**Which chart** is `chartLanguageFor(locale, market)`: the phone's own language
+when the catalogue carries it — a Tamil phone gets the Tamil chart in Chennai
+or in Toronto — else the market's, Hindi or English. `_chartLanguage` holds the
+sixteen Indian languages the source actually answers to, each one checked
+against the live endpoint; **there is no Spanish, Korean, Japanese, French,
+Arabic or Portuguese chart at the source**, so the rest of the world gets
+English rather than an empty shelf. `en` is deliberately not a key: most phones
+in India are set to en-US or en-GB, so English can only ever be the market
+default, never something a language code asks for. The names are fixed because
+they are the catalogue's own spelling — nothing about what plays is.
+
 **Listening outranks the market everywhere except the chart.** Daily Mixes and
 "Artists for you" already run one waterfall (played artists → taste → one lead
 artist per genre, `PlayerController.artistCircles`), and the Recommended row now

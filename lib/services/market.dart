@@ -36,10 +36,47 @@ enum Market {
 const int _southAsiaMin = 240;
 const int _southAsiaMax = 360;
 
-/// Languages that settle it whatever the clock says — see [marketFor].
-const Set<String> _southAsianLanguages = {
-  'hi', 'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ml', 'pa', 'ur',
-  'or', 'as', 'ne', 'si', 'sd', 'bho', 'kok', 'mai',
+/// THE CATALOGUE'S OWN LANGUAGES, by the language code a phone asks in.
+///
+/// Sixteen Indian languages, and that is the whole of it — checked one by one
+/// against the live chart endpoint. There is no Spanish chart, no Korean, no
+/// Japanese, French, Arabic or Portuguese: the source carries English and
+/// India, so everywhere else gets English rather than an empty shelf or a
+/// pretence.
+///
+/// `en` is deliberately absent. An English phone in Chennai is still in India —
+/// most phones there are set to en-US or en-GB — so English is only ever the
+/// market default, never something a language code can ask for.
+///
+/// The NAMES are fixed because they are the catalogue's own spelling; nothing
+/// about what plays is. Every chart is fetched live, and a language that stops
+/// answering simply falls back to the market default.
+const Map<String, String> _chartLanguage = {
+  'hi': 'hindi',
+  'pa': 'punjabi',
+  'ta': 'tamil',
+  'te': 'telugu',
+  'mr': 'marathi',
+  'gu': 'gujarati',
+  'bn': 'bengali',
+  'kn': 'kannada',
+  'ml': 'malayalam',
+  'ur': 'urdu',
+  'or': 'odia',
+  'ory': 'odia',
+  'as': 'assamese',
+  'bho': 'bhojpuri',
+  'raj': 'rajasthani',
+  'bgc': 'haryanvi',
+};
+
+/// Languages that settle the MARKET whatever the clock says — see [marketFor].
+/// Every language with a chart, plus the South Asian ones the catalogue does
+/// not carry (Nepali, Sinhala, Sindhi, Konkani, Maithili): somebody reading
+/// those still belongs on the Indian shelves, they just get the Hindi chart.
+final Set<String> _southAsianLanguages = {
+  ..._chartLanguage.keys,
+  'ne', 'si', 'sd', 'kok', 'mai',
 };
 
 /// Regions, for the tie-break when there is no clock to read.
@@ -101,11 +138,30 @@ Market market() {
   }
 }
 
-/// The catalogue's own name for this market's language, for the endpoints that
-/// take one — JioSaavn's trending chart, above all.
+/// WHICH CHART TO SHOW SOMEBODY WHO HAS TOLD US NOTHING YET.
 ///
-/// ONE language, not a list: this picks what leads a shelf for somebody who has
-/// told us nothing yet, and a chart mixed out of five languages is nobody's
-/// chart. Everything after the first listen is driven by what they played, not
-/// by this. Mirrors the website's catalogueLanguage.
-String catalogueLanguage(Market m) => m == Market.global ? 'english' : 'hindi';
+/// The phone's own language first: set to Tamil, it gets the Tamil chart, in
+/// Chennai or in Toronto, because that is a person telling us what they listen
+/// to in the only way they have. Otherwise the market decides — Hindi across
+/// South Asia, English everywhere else.
+///
+/// ONE language, not a blend: a chart mixed out of five languages is nobody's
+/// chart. And only until they have listened to something — after that the rows
+/// are built from what they actually played. Mirrors the website's
+/// chartLanguageFor.
+String chartLanguageFor(String? locale, Market m) {
+  final tag = (locale ?? '').replaceAll('_', '-');
+  final parts = tag.split('-');
+  final own = _chartLanguage[parts.isEmpty ? '' : parts.first.toLowerCase()];
+  if (own != null) return own;
+  return m == Market.global ? 'english' : 'hindi';
+}
+
+/// This phone's chart language. Never throws; falls back to the market's.
+String chartLanguage() {
+  try {
+    return chartLanguageFor(PlatformDispatcher.instance.locale.toLanguageTag(), market());
+  } catch (_) {
+    return market() == Market.global ? 'english' : 'hindi';
+  }
+}

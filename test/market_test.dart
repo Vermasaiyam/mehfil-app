@@ -43,9 +43,35 @@ void main() {
     expect(marketFor(null, ''), Market.india);
   });
 
-  test('each market has one catalogue language for the chart', () {
-    // One, not a list: a chart mixed out of five languages is nobody's chart.
-    expect(catalogueLanguage(Market.india), 'hindi');
-    expect(catalogueLanguage(Market.global), 'english');
+  test('the chart speaks the language the phone is set to', () {
+    // A Tamil phone gets the Tamil chart wherever it is — that is a person
+    // telling us what they listen to in the only way they have.
+    expect(chartLanguageFor('ta-IN', Market.india), 'tamil');
+    expect(chartLanguageFor('ta', Market.global), 'tamil');
+    expect(chartLanguageFor('bn-IN', Market.india), 'bengali');
+    expect(chartLanguageFor('pa-Guru-IN', Market.india), 'punjabi');
+    expect(chartLanguageFor('ml_IN', Market.india), 'malayalam');
+  });
+
+  test('otherwise the market decides, and English never wins in India', () {
+    // The one that matters: most phones in India are set to en-US or en-GB, so
+    // English as a language code must NOT be able to ask for the English
+    // chart. It is only ever the market default.
+    expect(chartLanguageFor('en-US', Market.india), 'hindi');
+    expect(chartLanguageFor('en-GB', Market.india), 'hindi');
+    expect(chartLanguageFor('en-US', Market.global), 'english');
+    expect(chartLanguageFor(null, Market.india), 'hindi');
+    expect(chartLanguageFor('', Market.global), 'english');
+  });
+
+  test('a language the catalogue does not carry falls back, never breaks', () {
+    // There is no Spanish, Korean or Japanese chart at the source — checked one
+    // by one — so those get the market's, not an empty shelf.
+    for (final tag in ['es-ES', 'ko-KR', 'ja-JP', 'fr-FR', 'ar-SA', 'pt-BR', 'zh-CN']) {
+      expect(chartLanguageFor(tag, Market.global), 'english', reason: tag);
+    }
+    // Nepali and Sinhala are South Asian but uncarried: Indian shelves, Hindi chart.
+    expect(chartLanguageFor('ne-NP', Market.india), 'hindi');
+    expect(chartLanguageFor('si-LK', Market.india), 'hindi');
   });
 }
