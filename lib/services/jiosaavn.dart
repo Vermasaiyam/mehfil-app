@@ -365,11 +365,20 @@ class JioSaavnService {
     if (!RegExp(r'^[a-z]+$').hasMatch(lang)) return const [];
     try {
       final res = await http.get(Uri.parse('$_trending$lang')).timeout(const Duration(seconds: 6));
-      if (res.statusCode != 200) return const [];
+      if (res.statusCode != 200) {
+        mlog('jiosaavn', 'trending HTTP ${res.statusCode} $lang');
+        return const [];
+      }
       final body = jsonDecode(res.body);
-      if (body is! List) return const [];
-      return parseSearchResults({'results': body});
-    } catch (_) {
+      if (body is! List) {
+        mlog('jiosaavn', 'trending gave ${body.runtimeType}, not a list ($lang)');
+        return const [];
+      }
+      final out = parseSearchResults({'results': body});
+      if (out.isEmpty) mlog('jiosaavn', 'trending parsed 0 of ${body.length} ($lang)');
+      return out;
+    } catch (e) {
+      mlog('jiosaavn', 'trending failed ($lang): $e');
       return const [];
     }
   }
