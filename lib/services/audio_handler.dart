@@ -192,6 +192,20 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   // builds once, on first access in the constructor body.
   late final AudioPlayer _player = AudioPlayer(
     handleInterruptions: false,
+    // THE TOP CRASH, AND IT IS IN THE PACKAGE, NOT HERE: by default just_audio
+    // sends request headers (the YouTube direct stream needs them) by proxying
+    // the whole audio stream through a localhost HTTP server, and that server
+    // answers every GET with `_handlerMap[uriPath]!` (just_audio.dart:2158,
+    // unchanged in the current release). A request whose path was never
+    // registered — a retry, a stale connection — makes that `!` throw, which
+    // our zone guard reports as a fatal crash. 98 events, 4 listeners, on
+    // 1.4.8+33.
+    //
+    // Off, the headers go to ExoPlayer itself (`setUserAgent` +
+    // `setDefaultRequestProperties`, AudioPlayer.java:732) and the proxy is
+    // never started: the crash cannot happen, and the audio stops making a
+    // round trip through a local socket on its way to the player.
+    useProxyForRequestHeaders: false,
     audioPipeline: AudioPipeline(
       androidAudioEffects: [_loudness, _equalizer],
     ),

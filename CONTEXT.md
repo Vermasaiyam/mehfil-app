@@ -207,6 +207,17 @@ the market as an argument rather than reading it, so they stay pure and
 testable; callers pass `market()`. Picked artists always win — region only
 fills the gap where nothing has been chosen.
 
+**Request headers never go through just_audio's proxy**
+(`useProxyForRequestHeaders: false` on the `AudioPlayer`). The YouTube direct
+stream must carry the same User-Agent that resolved it or googlevideo answers
+403 mid-load; by default just_audio delivers that header by streaming the whole
+file through a localhost HTTP server whose handler lookup is a `!` on a map
+that can legitimately miss (`just_audio.dart:2158`) — the top crash in
+Crashlytics, 98 events across 4 listeners on 1.4.8+33. With the proxy off,
+ExoPlayer sets the header itself and the audio stops taking a detour through a
+local socket. Anything that adds headers to a source must keep this in mind:
+the native path is the supported one on Android and iOS 16+/macOS 13+.
+
 **Which recording plays**: `JioSaavnService.pickBest` scores every hit and
 mirrors the website's `lib/saavnMatch.ts` line for line — the two have to agree
 or the phone and the site play different audio. A hit must share a word of the
