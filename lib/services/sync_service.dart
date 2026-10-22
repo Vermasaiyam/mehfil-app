@@ -411,6 +411,7 @@ class SyncService {
   //    devices; see services/insights mergeDeviceStats for the model) ─────────
   static String _deviceBaseKey(String uid) => 'mehfil.deviceBase.$uid';
   static String _deviceStatsPushedKey(String uid) => 'mehfil.deviceStats.pushed.$uid';
+  static String _baselineDoneKey(String uid) => 'mehfil.deviceBase.frozen.$uid';
 
   CollectionReference<Map<String, dynamic>> _devices(String uid) =>
       FirebaseFirestore.instance.collection('users').doc(uid).collection('devices');
@@ -433,7 +434,21 @@ class SyncService {
   /// The account's historical floor, frozen ONCE (guarded on the field being
   /// absent, so the first device writes it and no other overwrites it). See
   /// [DeviceBaseline] for why summing device deltas onto it never double-counts.
-  Future<DeviceBaseline> _ensureBaseline(String uid, Stats local) async {
+  Future<void> _ensureBaseline(String uid, Stats local) async {
+    // ONCE PER ACCOUNT PER INSTALL, NOT ONCE PER PUSH.
+    //
+    // The baseline is frozen on the server the first time any device writes it
+    // and is immutable afterwards, so a device that has seen it done has
+    // nothing left to ask. This used to run its transaction on EVERY push: a
+    // round trip and a write-contention point per push for an answer that
+    // could not change, and the repeated exposure is what turned a bug in
+    // cloud_firestore into four crash reports — when the native side times a
+    // transaction out while the Dart handler is still awaiting its read, the
+    // plugin completes the same Completer twice ("Bad state: Future already
+    // completed", method_channel_firestore.dart:290, no isCompleted guard).
+    // One attempt per install is the smallest exposure that still freezes it.
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_baselineDoneKey(uid)) == true) return;
     final db = FirebaseFirestore.instance;
     final ref = db.collection('users').doc(uid);
     // A TRANSACTION, not read-then-set: the "frozen once" guarantee is the whole
@@ -442,7 +457,7 @@ class SyncService {
     // wins and its (smaller) totals become the floor, permanently undercounting
     // the account. The transaction re-runs on conflict, so the second device
     // sees the first's baseline and keeps it.
-    return db.runTransaction((tx) async {
+    await db.runTransaction((tx) async {
       final snap = await tx.get(ref);
       final b = snap.data()?['baseline'];
       if (b is Map) return DeviceBaseline.fromJson(Map<String, dynamic>.from(b));
@@ -461,6 +476,9 @@ class SyncService {
       tx.set(ref, {'baseline': baseline.toJson()}, SetOptions(merge: true));
       return baseline;
     });
+    // Only after it actually landed: a throw here leaves the flag unset and
+    // the next push tries again, exactly as before.
+    await prefs.setBool(_baselineDoneKey(uid), true);
   }
 
   String _deviceFingerprint(
