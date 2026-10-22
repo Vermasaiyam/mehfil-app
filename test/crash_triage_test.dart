@@ -120,6 +120,36 @@ void main() {
     });
   });
 
+  group("a transaction the plugin completed twice", () {
+    final txStack = StackTrace.fromString(
+        '#0      _Completer.completeError (dart:async/future_impl.dart:49:31)\n'
+        '#1      MethodChannelFirebaseFirestore.runTransaction.<anonymous closure> '
+        '(package:cloud_firestore_platform_interface/src/method_channel/'
+        'method_channel_firestore.dart:290:19)');
+
+    test('is the network going away, not a crash', () {
+      expect(
+        triageZoneError(StateError('Bad state: Future already completed'), txStack),
+        CrashReport.nonFatal,
+      );
+    });
+
+    test('the same message from our own code stays fatal', () {
+      expect(
+        triageZoneError(
+          StateError('Bad state: Future already completed'),
+          StackTrace.fromString('#0      SyncService.push '
+              '(package:mehfil_app/services/sync_service.dart:42:7)'),
+        ),
+        CrashReport.fatal,
+      );
+      expect(
+        triageZoneError(StateError('Bad state: Future already completed')),
+        CrashReport.fatal,
+      );
+    });
+  });
+
   test('an image stream disposed mid-read is weather, not a crash', () {
     expect(
       triageZoneError(StateError(

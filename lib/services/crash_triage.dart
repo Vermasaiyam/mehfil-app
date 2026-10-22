@@ -101,12 +101,41 @@ CrashReport triageZoneError(Object error, [StackTrace? stack]) {
   /// serving, and the one stale request simply gets no response — which is
   /// what the player was going to conclude anyway. Worth a trend, not a crash.
   ///
+  /// SINCE 1.4.9 THIS SHOULD NEVER FIRE: the player is built with
+  /// `useProxyForRequestHeaders: false` (see AudioHandler), so the headers go
+  /// to ExoPlayer and that server is never started. The rule stays because a
+  /// source that asks for the proxy by another route would bring the `!` back
+  /// with it, and this is cheaper than finding out from the dashboard.
+  ///
   /// Scoped to the stack ON PURPOSE. A null-check failure is otherwise exactly
   /// the shape of a real bug and must stay fatal; this recognises the one
   /// frame inside the library, not the error type.
   if (error is TypeError &&
       stack != null &&
       stack.toString().contains('_ProxyHttpServer.start')) {
+    return CrashReport.nonFatal;
+  }
+
+  /// cloud_firestore COMPLETING THE SAME TRANSACTION TWICE.
+  ///
+  /// When the native side ends a transaction — its own timeout, or the network
+  /// disappearing mid-flight — it completes the Dart completer with that
+  /// error. The transaction handler is still awaiting its read, and when that
+  /// read finally throws, the plugin reports it the only way it knows:
+  ///
+  ///     completer.completeError(error, stack);   // method_channel_firestore.dart:290
+  ///
+  /// with no `isCompleted` guard, so the second completion throws instead.
+  /// The one in the wild came off a phone with no DNS at all — every host
+  /// lookup in the breadcrumbs ahead of it had already failed.
+  ///
+  /// Nothing was lost: the write did not happen, the fingerprint stays
+  /// unrecorded, and the next push does it again. Scoped to the frame because
+  /// a StateError is otherwise a programming error and must stay fatal.
+  if (error is StateError &&
+      error.message.contains('Future already completed') &&
+      stack != null &&
+      stack.toString().contains('runTransaction')) {
     return CrashReport.nonFatal;
   }
 
