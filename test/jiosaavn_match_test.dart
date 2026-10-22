@@ -57,6 +57,27 @@ void main() {
   // set that was picked wrongly, reduced to the hits that mattered. Kept
   // identical to lib/saavn.test.mts — the two scorers must not drift.
 
+  test('another band with the same song title is not the song', () {
+    // Five of the first eight reports from the report button were this: a song
+    // imported by name has no videoId, so strict mode was off, and a penalty
+    // is only a penalty. Muse's "Hysteria" runs 227 seconds and the other
+    // band's 226, so the length gate waved it through and nothing else could
+    // tell them apart. Refusing is safe — the caller then searches YouTube by
+    // name and plays the real one.
+    expect(saavn.pickBest([song('Hysteria', 'Some Other Band', 226)], 'Hysteria', 'Muse'), isNull);
+  });
+
+  test('one name in common is enough when the credits are longer', () {
+    // The refusal above must not become "every credit must line up": JioSaavn
+    // routinely names fewer (or more) artists than the import knows.
+    final best = saavn.pickBest(
+      [song('Feel Good Inc.', 'Gorillaz', 222)],
+      'Feel Good Inc.',
+      'Gorillaz, De La Soul',
+    );
+    expect(best?['title'], 'Feel Good Inc.');
+  });
+
   test('a cover does not stand in for an artist the catalogue lacks', () {
     // Adele is not on JioSaavn. Every hit is a filler cover with her exact
     // title, and several are truncated files.

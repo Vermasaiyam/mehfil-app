@@ -207,6 +207,17 @@ the market as an argument rather than reading it, so they stay pure and
 testable; callers pass `market()`. Picked artists always win — region only
 fills the gap where nothing has been chosen.
 
+**Which recording plays**: `JioSaavnService.pickBest` scores every hit and
+mirrors the website's `lib/saavnMatch.ts` line for line — the two have to agree
+or the phone and the site play different audio. A hit must share a word of the
+title, and a hit that **names its artists and agrees with none of them is
+skipped**, not merely penalised: five of the first eight reports from the report
+button were a same-title recording by another band whose length happened to fit
+(Muse's *Hysteria* at 227 seconds against another band's 226). A song imported
+by name has no videoId, so `requireArtist`'s strict every-word mode was off and
+a penalty still lost to a perfect title. Refusing costs nothing — the caller
+searches YouTube by name next — and one name in common is still enough.
+
 **A global seed is an artist's NAME, never a description.** JioSaavn's search is
 weighted to India: `top english songs` returns *Kiya Kiya*, `pop hits` returns
 *Popat Bole*. Every global name in that file was checked against the live

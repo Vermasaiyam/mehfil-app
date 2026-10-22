@@ -695,7 +695,24 @@ class JioSaavnService {
               ? (waTokens.isNotEmpty && waTokens.every(ra.contains))
               : waTokens.any(ra.contains);
           score += matched ? 5 : -_artistMismatchPenalty;
-          if (requireArtist && !matched) continue; // wrong recording — use the video
+          // A HIT THAT NAMES ITS ARTISTS AND AGREES WITH NONE OF THEM IS A
+          // DIFFERENT RECORDING. Five of the first eight "wrong song" reports
+          // were this one thing: a song imported by name has no videoId, so
+          // [requireArtist] was off, and a penalty is only a penalty — a
+          // same-title recording of nearly the right length still won on
+          // score. Muse's "Hysteria" played as another band's; Sir Chloe's
+          // "Too Close", HMLTD's "Pictures of You" the same.
+          //
+          // Refusing costs nothing, which is why this is not a penalty: the
+          // caller's next step is a YouTube search by name, and that finds the
+          // real song. Only when YouTube is also refusing us does the song
+          // skip instead — and a wrong song is worse than a missing one.
+          //
+          // Still only when there is something to compare: an artist of no
+          // distinctive word ("U2") cannot disagree with anything, and a hit
+          // that names nobody is unproven rather than wrong (unless
+          // [requireArtist], where the exact video is already in hand).
+          if (!matched && (waTokens.isNotEmpty || requireArtist)) continue;
         } else if (requireArtist) {
           continue; // no artist to verify against, and we have the real video
         }
