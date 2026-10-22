@@ -107,6 +107,20 @@ void main() {
       expect(triageZoneError(TypeError(), proxyStack), CrashReport.nonFatal);
     });
 
+    test('a connection dropped mid-fetch is weather too', () {
+      // The other throw out of the same server: the player abandoned the
+      // stream while the handler was still reading from googlevideo.
+      expect(
+        triageZoneError(
+          StateError('Bad state: Cannot add event after closing'),
+          StackTrace.fromString('#0      _HttpClientRequest.close (dart:_http)\n'
+              '#1      _proxyHandlerForUri.handler '
+              '(package:just_audio/just_audio.dart:3371:48)'),
+        ),
+        CrashReport.nonFatal,
+      );
+    });
+
     test('a null-check anywhere else still stays fatal', () {
       expect(
         triageZoneError(

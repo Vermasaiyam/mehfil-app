@@ -84,35 +84,41 @@ CrashReport triageZoneError(Object error, [StackTrace? stack]) {
     return CrashReport.nonFatal;
   }
 
-  /// A REQUEST TO just_audio's LOOPBACK PROXY FOR A SOURCE IT NO LONGER KNOWS.
+  /// ANYTHING THROWN INSIDE just_audio's LOOPBACK PROXY.
   ///
   /// just_audio serves anything needing custom headers (every YouTube stream
-  /// here) through a local HTTP server, and its request handler is:
+  /// here) through a local HTTP server, and that server is written as if a
+  /// connection never goes away mid-request. Two of its throws arrived as
+  /// crashes, from the same listeners and the same stream:
   ///
-  ///     final handler = _handlerMap[uriPath]!;   // just_audio.dart:2158
+  ///     final handler = _handlerMap[uriPath]!;        // just_audio.dart:2158
+  ///     final originResponse = await originRequest.close();  // …:3371
   ///
-  /// A bare `!` on a map lookup. Any GET whose path was never registered — a
-  /// retry for a track already torn down, a URI the player re-encoded on its
-  /// way back to us — takes the whole app down. The lookup is unguarded in
-  /// 0.9.46 and still unguarded in 0.10.6, so there is no version to upgrade
-  /// to and nothing on our side of the boundary to hold differently.
+  /// The first is a bare `!` on a map lookup, so a GET whose path was never
+  /// registered — a retry for a track already torn down — throws. The second
+  /// is "Cannot add event after closing": the player gave up on the connection
+  /// (`Connection aborted`, then `Source error`, then the next candidate) while
+  /// the handler was still talking to googlevideo, and the only `catch` around
+  /// it is `on HttpException`. Both are unguarded in 0.9.46 and still
+  /// unguarded in 0.10.6, so there is no version to upgrade to.
   ///
-  /// It is survivable: the throw goes to the zone, the subscription keeps
-  /// serving, and the one stale request simply gets no response — which is
-  /// what the player was going to conclude anyway. Worth a trend, not a crash.
+  /// Both are survivable: the throw goes to the zone, the server keeps
+  /// serving, and the one dead request gets no response — which is what the
+  /// player had already concluded. Worth a trend, not a crash.
   ///
-  /// SINCE 1.4.9 THIS SHOULD NEVER FIRE: the player is built with
+  /// SINCE 1.4.9 NEITHER SHOULD FIRE: the player is built with
   /// `useProxyForRequestHeaders: false` (see AudioHandler), so the headers go
   /// to ExoPlayer and that server is never started. The rule stays because a
-  /// source that asks for the proxy by another route would bring the `!` back
+  /// source that asks for the proxy by another route would bring both back
   /// with it, and this is cheaper than finding out from the dashboard.
   ///
-  /// Scoped to the stack ON PURPOSE. A null-check failure is otherwise exactly
-  /// the shape of a real bug and must stay fatal; this recognises the one
-  /// frame inside the library, not the error type.
-  if (error is TypeError &&
-      stack != null &&
-      stack.toString().contains('_ProxyHttpServer.start')) {
+  /// Matched on the FRAME, not the error type, and deliberately so: a failed
+  /// null check and a bad state are each exactly the shape of a real bug and
+  /// must stay fatal everywhere else. Nothing of ours runs inside those two
+  /// functions, so anything thrown there is the library's own weather.
+  if (stack != null &&
+      (stack.toString().contains('_ProxyHttpServer') ||
+          stack.toString().contains('_proxyHandlerForUri'))) {
     return CrashReport.nonFatal;
   }
 
