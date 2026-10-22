@@ -207,6 +207,17 @@ the market as an argument rather than reading it, so they stay pure and
 testable; callers pass `market()`. Picked artists always win — region only
 fills the gap where nothing has been chosen.
 
+**The listening baseline is frozen once, and guarded twice.** `_ensureBaseline`
+is the app's only Firestore transaction, and it used to run on every push. Two
+crashes came out of that — cloud_firestore completing its Dart completer twice,
+and the Java SDK hard-asserting in `Transaction.ensureCommitNotCalled`, which
+kills the process outright — both from the same race: the native transaction
+ending (timeout, or the network vanishing) while the Dart handler is still
+awaiting `tx.get`. It now runs only when a local flag says this install has
+never seen it done AND a `Source.server` read says the baseline is genuinely
+absent. That read doubles as the connectivity test: if the server cannot be
+reached, no transaction is started and the next push tries again.
+
 **Request headers never go through just_audio's proxy**
 (`useProxyForRequestHeaders: false` on the `AudioPlayer`). The YouTube direct
 stream must carry the same User-Agent that resolved it or googlevideo answers

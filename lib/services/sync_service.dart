@@ -441,16 +441,48 @@ class SyncService {
     // and is immutable afterwards, so a device that has seen it done has
     // nothing left to ask. This used to run its transaction on EVERY push: a
     // round trip and a write-contention point per push for an answer that
-    // could not change, and the repeated exposure is what turned a bug in
-    // cloud_firestore into four crash reports — when the native side times a
-    // transaction out while the Dart handler is still awaiting its read, the
-    // plugin completes the same Completer twice ("Bad state: Future already
-    // completed", method_channel_firestore.dart:290, no isCompleted guard).
-    // One attempt per install is the smallest exposure that still freezes it.
+    // could not change, and the repeated exposure is what turned one race in
+    // cloud_firestore into two different crashes. Both are the same moment —
+    // the native transaction is already over when the Dart handler asks it to
+    // read — seen from either side of the boundary:
+    //
+    //  * Dart: `completer.completeError(error, stack)` on a completer native
+    //    has already completed ("Bad state: Future already completed",
+    //    method_channel_firestore.dart:290, no isCompleted guard). Survivable.
+    //  * Java: `Transaction.ensureCommitNotCalled` hard-asserts on a
+    //    background thread ("A transaction object cannot be used after its
+    //    update callback has been invoked", Transaction.java:252). That one
+    //    takes the process with it — no zone, no triage, nothing to catch.
+    //
+    // So the transaction now runs as rarely as it possibly can: never again
+    // once this install has seen it done, and never at all unless a SERVER
+    // read says the baseline is genuinely missing.
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_baselineDoneKey(uid)) == true) return;
     final db = FirebaseFirestore.instance;
     final ref = db.collection('users').doc(uid);
+    // ONE SERVER READ FIRST, WHICH ANSWERS TWO QUESTIONS AT ONCE.
+    //
+    // Is the baseline already there (the usual case for any device after the
+    // first)? Then there is nothing to freeze and no transaction to run.
+    //
+    // And can we reach Firestore AT ALL? `Source.server` refuses to answer
+    // from the phone's cache, so a failure here means the server is out of
+    // reach — which is exactly the state the crashed sessions were in, one of
+    // them with every DNS lookup in its breadcrumbs failing. Starting a
+    // transaction we cannot finish is what loses the race; leaving the flag
+    // unset simply tries again on the next push.
+    try {
+      final snap = await ref
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 15));
+      if (snap.data()?['baseline'] is Map) {
+        await prefs.setBool(_baselineDoneKey(uid), true);
+        return;
+      }
+    } catch (_) {
+      return;
+    }
     // A TRANSACTION, not read-then-set: the "frozen once" guarantee is the whole
     // point of the baseline, and a plain get()+set let two devices first-pushing
     // at the same instant both see "no baseline" and both write — the later one
