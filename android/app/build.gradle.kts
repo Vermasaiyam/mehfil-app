@@ -97,6 +97,20 @@ android {
             // rules once the app has been exercised on hardware.
             isMinifyEnabled = false
             isShrinkResources = false
+            // Upload native symbols so a SIGSEGV comes back as function names
+            // instead of a bare address (the vivo V2576 crash on 21 Oct 2026 was
+            // `libflutter.so 0x4cb254` and could not be read). Guarded like the
+            // plugin itself: the extension only exists when Crashlytics was
+            // applied. This maps the libraries this build produces — the engine
+            // ships libflutter.so already stripped, so a frame inside the engine
+            // still needs that engine's symbols.zip uploaded by hand. It also
+            // adds a network step to `flutter build apk --release`: no network,
+            // no release build.
+            if (file("google-services.json").exists()) {
+                configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> {
+                    nativeSymbolUploadEnabled = true
+                }
+            }
         }
     }
 }
