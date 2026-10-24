@@ -129,7 +129,12 @@ falls back to audio.
 **The queue looks ahead.** While a song plays, `prewarmNext` resolves the song
 the queue will advance to; if that one is unplayable right now it's marked and
 the one after is warmed (up to three hops), so the natural end of a song lands
-on a song that plays — no gap, no dead song tried first. Rate-limit skips are
+on a song that plays — no gap, no dead song tried first. A **video-only** next
+song (no audio stream at all) has its lowest-quality muxed file PULLED during
+the current song and plays from disk, because warming its URL was never the
+point: the wait was the bytes. The manifest itself is memoised for two minutes,
+so one switch reads it once instead of the four times it used to. Rate-limit
+skips are
 bounded to one sweep of the queue (`keepLooking`), then pause with the
 "YouTube is busy" note; a jam follower never skips the room's song.
 

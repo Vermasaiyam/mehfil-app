@@ -1,0 +1,21 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mehfil_app/services/audio_handler.dart';
+
+/// A video-only song has no audio stream, so the background plays the sound out
+/// of its muxed (video+audio) file — pulled ahead of time by the prewarm so the
+/// song starts the moment the one before it ends, instead of opening a
+/// multi-megabyte video in the gap between them.
+///
+/// That file lives in the same directory as the cached audio, so its name is
+/// the one thing that must never be confusable with a song's own.
+void main() {
+  test('a prewarmed muxed file can never be taken for cached audio', () {
+    const id = 'dQw4w9WgXcQ';
+    final key = MehfilAudioHandler.muxedKey(id);
+    expect(key, isNot(id));
+    // Video ids are A-Za-z0-9_- only, so a dot puts this key outside the space
+    // of every id there can ever be — no song's audio can land on this file.
+    expect(RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(key), isFalse);
+    expect(key.startsWith(id), isTrue); // still says which song it belongs to
+  });
+}

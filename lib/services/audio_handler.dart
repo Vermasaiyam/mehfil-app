@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -1191,9 +1192,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         // No audio: refused (rate-limited), or genuinely video-only. Video-only
         // still plays (Theater / muxed in the background); refused — or nothing
         // muxed either — can't, so mark it and let the queue step past.
-        if (_resolver.rateLimited || (await _resolver.muxedVariants(vid)).isEmpty) {
-          _markTransient(track);
-        }
+        if (_resolver.rateLimited) return _markTransient(track);
+        final muxed = await _resolver.muxedVariants(vid);
+        if (muxed.isEmpty) return _markTransient(track);
+        // Video-only AND warmable: pull its file now. This is the song that
+        // used to arrive late — see [_prefetchMuxed].
+        await _prefetchMuxed(vid, muxed);
         return;
       }
       // The big switch gap is here: a song JioSaavn doesn't have pays the whole
@@ -1584,6 +1588,61 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _skipUnplayable(track);
   }
 
+  /// The cache key a prewarmed muxed file is kept under. A dot cannot appear in
+  /// a YouTube video id, so this file can never be taken for the song's cached
+  /// AUDIO — and it is never added to the cache index, so the offline library
+  /// neither lists it nor counts it against the ceiling.
+  @visibleForTesting
+  static String muxedKey(String videoId) => '$videoId.mux';
+
+  /// The one video-only song whose muxed file is already on disk, waiting for
+  /// [_playMuxedInBackground] to play it.
+  ({String id, File file})? _muxedReady;
+  bool _muxedPulling = false;
+
+  /// PULL A VIDEO-ONLY SONG'S FILE WHILE THE SONG BEFORE IT IS STILL PLAYING.
+  ///
+  /// A song with no audio stream is played in the background from its muxed
+  /// (video+audio) file, and starting that meant opening a multi-megabyte video
+  /// over the network at the one moment nothing can cover the wait — the gap
+  /// between two songs. Warming its URL does not help: the delay is the bytes,
+  /// not the address. So fetch them here instead, during the previous song,
+  /// where the wait costs nothing and the file is ready the instant it is
+  /// needed.
+  ///
+  /// It is the same traffic either way — the lowest-quality variant, the one
+  /// [_playMuxedInBackground] would have streamed — moved earlier rather than
+  /// added, and only ever for the next song. The previous pull is deleted as
+  /// this one lands, so at most one of these files is on disk; Clear offline
+  /// sweeps the directory, so neither outlives the cache.
+  Future<void> _prefetchMuxed(String videoId, List<({String label, String url})> muxed) async {
+    if (_muxedPulling || _muxedReady?.id == videoId || muxed.isEmpty) return;
+    _muxedPulling = true;
+    try {
+      final file = await audioCache.fileFor(muxedKey(videoId));
+      if (!await file.exists()) {
+        // Lowest quality: this file is wanted for its SOUND, so the smallest
+        // picture carrying it is the cheapest way to have it — and it is the
+        // variant the background play picks anyway.
+        if (!await _resolver.downloadTo(videoId, file, video: true, quality: muxed.last.label)) {
+          mlog('play', 'prewarm: muxed pull failed id=$videoId');
+          return;
+        }
+      }
+      final old = _muxedReady;
+      _muxedReady = (id: videoId, file: file);
+      if (old != null && old.id != videoId) {
+        try {
+          await old.file.delete();
+        } catch (_) {/* already gone */}
+      }
+      mlog('play', 'prewarm: muxed file ready for video-only id=$videoId '
+          'bytes=${await file.length()}');
+    } catch (_) {/* best-effort */} finally {
+      _muxedPulling = false;
+    }
+  }
+
   /// Play a video-only song's audio in the BACKGROUND by streaming its muxed
   /// (video+audio) URL through the audio engine — just_audio plays the file's
   /// audio track and, being the media service, keeps going behind a locked
@@ -1598,18 +1657,31 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   Future<bool> _playMuxedInBackground(Track track, int token) async {
     final vid = track.videoId;
     if (vid == null) return false;
-    final variants = await _resolver.muxedVariants(vid);
+    // Pulled by prewarm while the last song played: no manifest, no download,
+    // no buffering — this starts as fast as any local file.
+    final ready = _muxedReady;
+    final local = ready != null && ready.id == vid && await ready.file.exists() ? ready.file : null;
     if (token != _loadToken) return true; // superseded by a newer play — handled
-    if (variants.isEmpty) return false;
-    final url = variants.last.url; // lowest quality = least bandwidth
+    String? url;
+    if (local == null) {
+      final variants = await _resolver.muxedVariants(vid);
+      if (token != _loadToken) return true;
+      if (variants.isEmpty) return false;
+      url = variants.last.url; // lowest quality = least bandwidth
+    }
     _loading = true; // protect from the event-stream skip while we set up
     try {
-      await _player.setUrl(url, headers: _resolver.playbackHeaders).timeout(_setUrlTimeout);
+      if (local != null) {
+        await _player.setFilePath(local.path);
+      } else {
+        await _player.setUrl(url!, headers: _resolver.playbackHeaders).timeout(_setUrlTimeout);
+      }
       if (token != _loadToken) return true;
       await _player.play();
       _endLoading(token);
       mlog('play', 'video-only "${track.title}" → muxed audio in background');
-      mlog('SWITCH', 'BG-MUXED "${track.title}" playing audio from the muxed stream');
+      mlog('SWITCH', 'BG-MUXED "${track.title}" playing audio from the muxed '
+          '${local != null ? "file (prewarmed)" : "stream"}');
       return true;
     } catch (e) {
       _loading = false;
