@@ -2390,6 +2390,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       adPlaying.value = true;
       _broadcastState(_player.playbackEvent);
       unawaited(player.play());
+      // The notification needs a fresh anchor as the spot runs, or Android has
+      // nothing to extrapolate from and the bar stands still. Same ~1/s as the
+      // music broadcast, for the same battery reason.
+      var lastAdBroadcast = Duration.zero;
+      final ticks = player.positionStream.listen((pos) {
+        if ((pos - lastAdBroadcast).abs() < const Duration(milliseconds: 900)) {
+          return;
+        }
+        lastAdBroadcast = pos;
+        _broadcastState(_player.playbackEvent);
+      });
       // Two ways out: the clip ends, or the configured ceiling is reached. The
       // ceiling is why a mis-encoded ten-minute "clip" cannot hold the queue.
       final done = Completer<void>();
@@ -2403,6 +2414,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       });
       await done.future;
       await sub.cancel();
+      await ticks.cancel();
     } catch (_) {
       /* a missing or broken clip is simply no ad */
     } finally {
@@ -2415,6 +2427,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       final prev = _adPreviousItem;
       _adPreviousItem = null;
       if (prev != null) mediaItem.add(prev);
+      // The spot's state was the last thing published; hand the notification
+      // back to the music before the next song starts loading.
+      _broadcastState(_player.playbackEvent);
     }
   }
 
@@ -2729,6 +2744,34 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // show ITS play state and clock — the audio engine is paused-and-cued, so
     // reading _player here froze the icon on "paused" and stuck the seek bar.
     final vid = videoMode;
+    // AN AD IS THE TRACK WHILE IT PLAYS, on the lock screen too.
+    //
+    // The spot runs on its own player, and the music engine sits at the END of
+    // the song that just finished. Reading the music engine here published
+    // that finished song's position against the SPOT's length, so the
+    // notification's timeline froze — "it stopped and the song is playing".
+    // Measured on the device: position stuck at 235866 for the whole spot.
+    final ad = _adPlayer;
+    if (adPlaying.value && ad != null) {
+      playbackState.add(playbackState.value.copyWith(
+        // Play/pause, and Skip once the configured seconds have passed —
+        // exactly what the player screen and the mini bar show. No next and
+        // no previous: a spot is not a song you can move through.
+        controls: [
+          ad.playing ? MediaControl.pause : MediaControl.play,
+          if (adSkippable) MediaControl.skipToNext,
+        ],
+        systemActions: const {MediaAction.playPause},
+        androidCompactActionIndices: adSkippable ? const [0, 1] : const [0],
+        processingState: AudioProcessingState.ready,
+        playing: ad.playing,
+        updatePosition: ad.position,
+        bufferedPosition: ad.bufferedPosition,
+        speed: 1,
+        queueIndex: _index,
+      ));
+      return;
+    }
     // While a tapped/skipped song is still resolving, just_audio hasn't been
     // told to play yet (that happens after setUrl), so _player.playing is false
     // and the button would read PLAY on a song opened to play. Report the intent

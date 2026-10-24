@@ -484,7 +484,11 @@ walks it one per break, remembering where it got to in
 
 **An ad is never a song.** Audio ads play on a second `AudioPlayer` inside
 `MehfilAudioHandler`, so the queue, history, On Repeat, the song index and the
-listening stats never see one. They are blocked during a jam, during the
+listening stats never see one. The notification is the exception that has to
+know: while a spot is on air `_broadcastState` publishes the AD player's clock
+and only play/pause (plus Skip once allowed), because reading the music engine
+there published the finished song's position against the spot's length and the
+lock-screen timeline froze. They are blocked during a jam, during the
 first-run tour, in Theater, and offline. While one plays, seeking and next are
 frozen and the transport shows `Ad · 0:12` with a Skip that appears after the
 admin's delay.
