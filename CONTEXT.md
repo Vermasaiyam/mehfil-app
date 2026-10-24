@@ -360,6 +360,14 @@ playing. Anything that starts playing again lifts the flag. A process Android
 kills for memory never runs `onTaskRemoved`, so that case can still go stale —
 nothing is alive to say otherwise.
 
+**A cover belongs to one song.** Every cover the widgets show is downloaded to
+a file named after its URL (`_cachedArt`), never to one shared name. The
+now-playing cover used to go to a single `widget_art.jpg`: two songs in quick
+succession raced for that one file, and a download that finished late left the
+previous song's picture under the path the widget had just been handed — the
+widget then showed the right title over the wrong artwork. The path a push
+writes now always holds that song's own bytes, and a cover that arrives after
+the song has changed is dropped rather than published.
 
 ## Scheduled notifications run on the phone's clock, not UTC
 

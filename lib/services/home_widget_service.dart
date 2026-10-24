@@ -71,8 +71,13 @@ class HomeWidgetService {
       // then repaint with it.
       if (artUrl != _lastArtUrl) {
         _lastArtUrl = artUrl;
-        await HomeWidget.saveWidgetData<String>('artPath', await _downloadArt(artUrl) ?? '');
-        await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
+        final path = await _cachedArt(artUrl) ?? '';
+        // A newer song started while this cover downloaded — that push owns the
+        // art now, and writing this one would leave the widget on the old cover.
+        if (artUrl == _lastArtUrl) {
+          await HomeWidget.saveWidgetData<String>('artPath', path);
+          await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
+        }
       }
       // The "up next" strip — only when the upcoming songs changed (covers are
       // cached per-URL, so this rarely downloads).
@@ -162,26 +167,12 @@ class HomeWidgetService {
       await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       if (artUrl != _lastArtUrl) {
         _lastArtUrl = artUrl;
-        await HomeWidget.saveWidgetData<String>('artPath', await _downloadArt(artUrl) ?? '');
+        final path = await _cachedArt(artUrl) ?? '';
+        if (artUrl != _lastArtUrl) return; // a real song started meanwhile
+        await HomeWidget.saveWidgetData<String>('artPath', path);
         await HomeWidget.updateWidget(androidName: _androidName, iOSName: _iOSName);
       }
     } catch (_) {/* the widget is a bonus — never let it affect the app */}
-  }
-
-  /// Download the cover to a file the widget's Android provider can decode.
-  /// Best-effort — a failure just leaves the app icon as the art.
-  Future<String?> _downloadArt(String url) async {
-    if (url.isEmpty || !url.startsWith('http')) return null;
-    try {
-      final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
-      if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
-      final dir = await getApplicationSupportDirectory();
-      final file = File('${dir.path}/widget_art.jpg');
-      await file.writeAsBytes(res.bodyBytes, flush: true);
-      return file.path;
-    } catch (_) {
-      return null;
-    }
   }
 
   // ── Playlists widget (a scrollable list of the library) ───────────────────
@@ -276,6 +267,16 @@ class HomeWidgetService {
       final file = File('${dir.path}/widget_pl_${url.hashCode.toUnsigned(32)}.jpg');
       await file.writeAsBytes(res.bodyBytes, flush: true);
       _artFiles[url] = file.path;
+      // Bounded: the now-playing cover goes through here too, so one file per
+      // song would otherwise pile up for as long as the app is installed.
+      while (_artFiles.length > 60) {
+        final gone = _artFiles.remove(_artFiles.keys.first);
+        if (gone != null) {
+          try {
+            await File(gone).delete();
+          } catch (_) {/* already gone */}
+        }
+      }
       return file.path;
     } catch (_) {
       return null;
