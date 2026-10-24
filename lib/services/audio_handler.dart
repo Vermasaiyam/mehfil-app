@@ -921,7 +921,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         _setMediaItem(track, buffering: false);
         try {
           await _player.setFilePath(file.path);
-          if (!videoMode) await _player.play();
+          await _startIfWanted();
           mlog('play', 'offline setFilePath+play ok id=$videoId');
         } catch (e) {
           mlog('play', 'offline setFilePath FAILED id=$videoId error=$e → skip');
@@ -977,7 +977,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (await audioCache.isCached(videoId) && await file.exists()) {
           try {
             await _player.setFilePath(file.path);
-            if (!videoMode) await _player.play();
+            await _startIfWanted();
             mlog('play', 'played from cache id=$videoId');
             return;
           } catch (e) {
@@ -993,7 +993,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (warm != null && await warm.exists()) {
         try {
           await _player.setFilePath(warm.path);
-          if (!videoMode) await _player.play();
+          await _startIfWanted();
           mlog('play', 'played from prewarm "${track.title}"');
           mlog('SWITCH', 'PREWARMED "${track.title}" straight off disk');
           return;
@@ -1355,7 +1355,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (token != _loadToken) return true;
         await _player.setUrl(hint).timeout(_setUrlTimeout);
         if (token != _loadToken) return true;
-        if (play && !videoMode) await _player.play();
+        if (play) await _startIfWanted();
         mlog('play', 'jiosaavn hint ${play ? "playing" : "cued"} "${track.title}"');
         return true;
       } catch (e) {
@@ -1395,7 +1395,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       mlog('play', 'jiosaavn setUrl "${track.title}"');
       await _player.setUrl(url).timeout(_setUrlTimeout); // plain CDN — no headers
       if (token != _loadToken) return true;
-      if (play && !videoMode) await _player.play();
+      if (play) await _startIfWanted();
       mlog('play', 'jiosaavn ${play ? "playing" : "cued"} "${track.title}" '
           'state=${_player.processingState.name}');
       return true;
@@ -1431,7 +1431,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       final size = await file.exists() ? await file.length() : -1;
       mlog('play', 'download-and-play: file ready id=$videoId bytes=$size — setFilePath');
       await _player.setFilePath(file.path);
-      if (play && !videoMode) await _player.play();
+      if (play) await _startIfWanted();
       mlog('play', 'download-and-play ${play ? "playing" : "cued"} id=$videoId '
           'playing=${_player.playing} state=${_player.processingState.name}');
       return true;
@@ -1455,7 +1455,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       await _player.setAudioSource(
           _ProgressiveAudioSource(src.url, src.headers, src.total, src.mime));
       if (token != _loadToken) return true;
-      if (play && !videoMode) await _player.play();
+      if (play) await _startIfWanted();
       mlog('play', 'progressive ${play ? "playing" : "cued"} "${track.title}"');
       return true;
     } catch (e) {
@@ -1482,7 +1482,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (token != _loadToken) return true;
         // In Theater the video plays the sound; the audio is only cued so
         // leaving Theater can resume it instantly at the right spot.
-        if (!videoMode) await _player.play();
+        await _startIfWanted();
         mlog('play', 'playing id=$videoId via ${c.client} '
             'playing=${_player.playing} state=${_player.processingState.name}');
         return true;
@@ -1795,7 +1795,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         await _player.setUrl(url!, headers: _resolver.playbackHeaders).timeout(_setUrlTimeout);
       }
       if (token != _loadToken) return true;
-      await _player.play();
+      await _startIfWanted();
       _endLoading(token);
       mlog('play', 'video-only "${track.title}" → muxed audio in background');
       mlog('SWITCH', 'BG-MUXED "${track.title}" playing audio from the muxed '
@@ -2202,6 +2202,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _broadcastState(_player.playbackEvent); // repaint the button's icon
   }
 
+  /// START PLAYING, UNLESS THE LISTENER SAID OTHERWISE WHILE WE WERE LOADING.
+  ///
+  /// Every source below resolves asynchronously, and a pause pressed during
+  /// that window — on the notification, the lock screen, a headset button or
+  /// in the app — used to be undone the moment the source landed: the load
+  /// ended in an unconditional play and the song started anyway. That is the
+  /// "the controls don't always work" case, and it is worst exactly when the
+  /// resolve is slow enough for anyone to reach for pause.
+  ///
+  /// [_intendPlaying] is the listener's last word: set when a song is opened or
+  /// play is pressed, cleared by an explicit pause. Theater is excluded as
+  /// everywhere else — there the video carries the sound and the engine only
+  /// sits cued.
+  Future<void> _startIfWanted() async {
+    if (!startAfterLoad(videoMode: videoMode, intendPlaying: _intendPlaying)) return;
+    await _player.play();
+  }
+
   /// Repaint the media notification now — used when like/repeat change from the
   /// in-app buttons (which fire no playback event of their own).
   void refreshMediaState() => _broadcastState(_player.playbackEvent);
@@ -2413,6 +2431,17 @@ List<int> compactIndices(List<MediaControl> controls) {
 ///
 /// Pure, so the rule is testable without a player or a video — see
 /// test/broadcast_state_test.dart.
+/// Should a source that has just finished loading start playing?
+///
+/// Only if the listener still wants it to. A load is asynchronous and every
+/// control stays live while it runs, so a pause pressed during the wait — on
+/// the notification, the lock screen, a headset or in the app — has to survive
+/// the load landing; it used to be overwritten by the unconditional play at the
+/// end of each source path. In Theater the answer is always no: the video makes
+/// the sound and the engine only sits cued behind it.
+bool startAfterLoad({required bool videoMode, required bool intendPlaying}) =>
+    !videoMode && intendPlaying;
+
 bool reportedPlaying({
   required bool videoMode,
   required bool? videoSays,

@@ -41,4 +41,23 @@ void main() {
       [0, 1, 2],
     );
   });
+
+  group('a control pressed while a song is loading', () {
+    test('a pause during the load is not undone when the load lands', () {
+      // The listener pressed pause while the source was still resolving: the
+      // play at the end of that load must not start the song anyway.
+      expect(startAfterLoad(videoMode: false, intendPlaying: false), isFalse);
+    });
+
+    test('a song opened to play still starts on its own', () {
+      expect(startAfterLoad(videoMode: false, intendPlaying: true), isTrue);
+    });
+
+    test('Theater never starts the audio engine behind the video', () {
+      // The video carries the sound there; starting the engine too would play
+      // the song twice over itself.
+      expect(startAfterLoad(videoMode: true, intendPlaying: true), isFalse);
+      expect(startAfterLoad(videoMode: true, intendPlaying: false), isFalse);
+    });
+  });
 }
