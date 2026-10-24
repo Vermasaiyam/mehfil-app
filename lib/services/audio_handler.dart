@@ -1966,7 +1966,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // must reload it — `_player.play()` on an idle engine does nothing, which
     // read as a dead play button. Mirrors PlayerController.toggle().
     if (engineIdle && current != null) return playAt(_index);
-    await _player.play();
+    // Not awaited: see _startIfWanted. A transport play() that only returns
+    // when the song ends blocks whoever pressed it — audio_service, the
+    // lock screen, Android Auto — for the whole song.
+    unawaited(_player.play());
   }
 
   @override
@@ -2232,7 +2235,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// sits cued.
   Future<void> _startIfWanted() async {
     if (!startAfterLoad(videoMode: videoMode, intendPlaying: _intendPlaying)) return;
-    await _player.play();
+    // NOT AWAITED, AND THIS IS THE WHOLE POINT. just_audio's play() completes
+    // when playback STOPS, not when it starts. Awaiting it parked every load
+    // path here for the length of the song, so the `finally` that calls
+    // _endLoading never ran while music was playing — _loading stayed true,
+    // and the broadcast reports position zero and a null duration while
+    // loading. That is a lock screen and a notification whose timeline sits at
+    // 0:00 for the entire song, measured on the Redmi on 24 Oct 2026
+    // (state=PLAYING, position=0). The song end is detected by the
+    // playbackEventStream listener, never by this future.
+    unawaited(_player.play());
   }
 
   /// Repaint the media notification now — used when like/repeat change from the

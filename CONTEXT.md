@@ -350,6 +350,14 @@ used to sit at 14:30 and 01:30.
 - IDE diagnostics often go stale right after `flutter pub get` (imports flagged
   "doesn't exist"); trust `flutter analyze`, not the inline squiggles.
 - `Ink` collides with a Flutter widget — the palette class is `AppInk`.
+- **`just_audio`'s `play()` completes when playback STOPS, not when it starts.**
+  Awaiting it inside a load path parks that path for the whole song: the
+  `finally` that clears `_loading` never runs, and while `_loading` the
+  broadcast deliberately reports position zero and a null duration — a
+  notification and lock screen frozen at 0:00 for the entire song, and the
+  microtask that skips a stream which dies mid-play stays disabled with it.
+  Start playback with `unawaited(_player.play())`; the end of a song is
+  detected by the `playbackEventStream` listener, never by that future.
 - Video ids are filesystem-safe, so they're the cache filenames directly.
 - **Reporting a bad song** — the player's More menu has "Report a problem"
   (`screens/report_sheet.dart`): four buttons, no free text, and everything else
