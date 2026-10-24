@@ -314,6 +314,19 @@ is a statement, a play is evidence. `recGenres` is called from `build`, so it
 reads `SongsService.playedArtistsNow` — an in-memory view that never triggers a
 load and is empty until one of the async rows has brought the store in.
 
+**The auto-radio is deliberately NOT deterministic.** It used to take the
+first six hits of each seed artist's name search, which is a pure function of
+the seeds — the same twenty songs in the same order every time, so a searched
+song led into one fixed list that came back again and again. `_radioTracks`
+seeds each REAL artist name out of the credit (`artistNames` — an artist page
+is found by exact name, so a joined "Pritam, Arijit Singh" matched nobody),
+reads each one's own CATALOGUE (`jioSaavnArtistSongs`, 50 a page; a search of
+an artist's NAME only repeats their mega-hits) and hands the lists to
+`PlayerController.pickRadio`: interleaved by rank, recently played songs
+dropped, then a random draw biased toward the front. Relevance kept,
+repetition gone. Mirrored in the website's `lib/radioPick.ts` — change one and
+change the other, or the same listener gets a different radio on each device.
+
 `tasteForEditing` validates a saved taste against **every** market's artists, not
 the current one's — a taste picked in Delhi and edited in Toronto must come back
 ticked as it was left. Mirrored in the website's `lib/market.ts` and

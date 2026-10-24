@@ -1338,32 +1338,81 @@ class PlayerController extends ChangeNotifier {
   Future<List<Track>> _radioTracks() async {
     if (!online) return const [];
     final seeds = <String>[];
+    // A credit is a LIST of names ("Pritam, Arijit Singh"), and an artist's
+    // catalogue is found by EXACT name — the joined string matches nobody, so
+    // seeding it raw quietly fell back to a plain song search. Split it.
+    void addSeeds(String? credit) {
+      for (final n in artistNames(credit)) {
+        if (!seeds.contains(n)) seeds.add(n);
+      }
+    }
+
     // The song that just played leads the seeds — so a radio after a searched
     // song explores THAT artist first, matching what the listener just chose,
     // rather than an unrelated top artist from their history.
-    final curArtist = current?.artist?.trim();
-    if (curArtist != null && curArtist.isNotEmpty) seeds.add(curArtist);
+    addSeeds(current?.artist);
     for (final a in await topArtists(limit: 3, minSongs: 1)) {
-      if (!seeds.contains(a)) seeds.add(a);
+      addSeeds(a);
     }
     for (final t in tracks) {
-      final a = t.artist?.trim();
-      if (a != null && a.isNotEmpty && !seeds.contains(a)) seeds.add(a);
+      addSeeds(t.artist);
       if (seeds.length >= 4) break;
     }
     if (seeds.isEmpty) seeds.addAll(popularSeedsFor(market()).take(3));
-    final lists = await Future.wait(seeds.take(4).map(searchJioSaavn));
+    // The artists' own catalogues (50 songs a page), not a search of their
+    // names: a name search returns the same handful of mega-hits every time,
+    // which is exactly the "same list plays again" report. jioSaavnArtistSongs
+    // falls back to the plain search, so this is never worse than before.
+    final lists = await Future.wait(
+        seeds.take(4).map((a) => handler.jioSaavnArtistSongs(a)));
+    // The songs played most recently — kept out of the radio, so it opens with
+    // something new rather than what just finished.
+    final recent = {
+      for (final e in (await songs.history()).take(40)) songTitleKey(e.title),
+    }..remove('');
+    return pickRadio(lists, recent: recent, random: Random());
+  }
+
+  /// The radio's songs, chosen out of each seed artist's catalogue.
+  ///
+  /// The old radio took the first six hits of every seed, in order — a pure
+  /// function of the seeds, so the same twenty songs came back every single
+  /// time ("after 2–3 songs the same fixed list starts playing"). This keeps
+  /// the relevance: the lists are interleaved by rank, so each seed is
+  /// represented best-first. It then draws from the whole pool with a bias
+  /// toward the front, so every run is a different — still on-genre — set.
+  /// [recent] (songs just heard) is left out unless dropping it leaves too few.
+  /// Pure, with an injected [random], so the picking is testable.
+  /// Mirrors the website's lib/radioPick.
+  @visibleForTesting
+  static List<Track> pickRadio(
+    List<List<Track>> lists, {
+    required Set<String> recent,
+    required Random random,
+    int take = 20,
+  }) {
     final seen = <String>{};
-    final out = <Track>[];
-    for (var i = 0; i < 6; i++) {
+    final pool = <Track>[];
+    final depth = lists.fold<int>(0, (m, l) => l.length > m ? l.length : m);
+    for (var i = 0; i < depth; i++) {
       for (final l in lists) {
         if (i >= l.length) continue;
-        final t = l[i];
-        final key = songTitleKey(t.title); // one per song name across seeds
-        if (key.isNotEmpty && seen.add(key)) out.add(t);
+        final key = songTitleKey(l[i].title); // one per song name across seeds
+        if (key.isNotEmpty && seen.add(key)) pool.add(l[i]);
       }
     }
-    return out.take(20).toList();
+    // What was just heard is the complaint — skip it, unless skipping leaves
+    // too little for a radio (a small catalogue), where repeats beat silence.
+    var rest = pool.where((t) => !recent.contains(songTitleKey(t.title))).toList();
+    if (rest.length < take) rest = [...pool];
+    final out = <Track>[];
+    while (out.length < take && rest.isNotEmpty) {
+      // r² keeps the draw near the front of what is left (the best-ranked
+      // songs) while still reaching the whole catalogue.
+      final r = random.nextDouble();
+      out.add(rest.removeAt((r * r * rest.length).floor()));
+    }
+    return out;
   }
 
   /// The offline backup queue: every CACHED song, most-recently-played first.
