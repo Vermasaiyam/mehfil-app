@@ -3,6 +3,7 @@ import 'dart:async' show unawaited;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../widgets/ads.dart';
 
 import '../models/track.dart';
 import '../nav.dart';
@@ -311,8 +312,16 @@ class _SearchResultsBodyState extends State<SearchResultsBody> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: results.length,
-            itemBuilder: (_, i) =>
+            // The sponsored row, when an admin has turned it on for Search:
+            // AdListCard draws nothing between the Nth rows, so with the
+            // format off this list is exactly the list it always was.
+            itemBuilder: (_, i) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 _ResultRow(track: results[i], onTap: () => _play(results[i])),
+                AdListCard(screen: 'search', row: i),
+              ],
+            ),
           ),
       ],
     );

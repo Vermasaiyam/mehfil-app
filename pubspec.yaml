@@ -131,6 +131,10 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    # The built-in NirmaanAI audio spot — the default clip for the between-songs
+    # ad when an admin has not supplied one. 6 s, 42 KB, bundled so it plays
+    # offline and costs no download. See services/ads_service.dart.
+    - assets/audio/
   # The app's typeface — Montserrat, the widely-used stand-in for Spotify's
   # proprietary "Circular". STATIC weight instances (400/500/600/700), NOT the
   # variable font: Flutter rendered the variable Montserrat at its thinnest axis

@@ -4,10 +4,11 @@ import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
+import '../models/ad_config.dart';
 import '../models/track.dart';
 import 'interruptions.dart';
 import 'own_lists.dart';
@@ -122,7 +123,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           _fadedInItem = null; // let it fade back in on the replay
           _player.play();
         } else {
-          _advance();
+          // A song has ENDED — the only moment an audio ad may start. The ad
+          // (if any is due) runs first, then the queue advances as always.
+          _advanceAfterAd();
         }
       });
     });
@@ -189,6 +192,50 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   final AndroidLoudnessEnhancer _loudness = AndroidLoudnessEnhancer();
   AndroidEqualizer get equalizer => _equalizer;
 
+  /// THE AUDIO AD BETWEEN SONGS.
+  ///
+  /// Asked at a natural track boundary — and nowhere else, so a song is never
+  /// cut and a user's own skip is never interrupted. Returns the spot to play,
+  /// or null for "not this time", which is what every guard rail (caps, gaps,
+  /// a jam, offline, the first songs of a session) comes back as. Set by main;
+  /// null in tests, which is also "never".
+  Future<AudioAdSpec?> Function()? audioAdAt;
+
+  /// A SECOND player, on purpose: the ad never enters the queue, the history,
+  /// the stats or the cross-device log, and the music player keeps its loaded
+  /// source so the next song starts as quickly as it always did.
+  AudioPlayer? _adPlayer;
+  AudioAdSpec? _adSpec;
+  MediaItem? _adPreviousItem;
+  Timer? _adCap;
+  final ValueNotifier<bool> adPlaying = ValueNotifier<bool>(false);
+
+  /// Whether the listener may skip the spot yet (configurable; 0 = never).
+  bool get adSkippable =>
+      _adSpec != null &&
+      _adSpec!.skipAfterSeconds > 0 &&
+      (_adPlayer?.position ?? Duration.zero).inSeconds >= _adSpec!.skipAfterSeconds;
+
+  /// What is left of the spot, for the "Ad · 0:12" label.
+  Duration get adRemaining {
+    final p = _adPlayer;
+    if (p == null) return Duration.zero;
+    final total = p.duration ?? Duration(seconds: _adSpec?.maxSeconds ?? 30);
+    final left = total - p.position;
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  AdItem? get adItem => _adSpec?.item;
+
+  /// Where the spot is and how long it runs — the player screen draws the
+  /// same progress bar it draws for a song.
+  Duration get adPosition => _adPlayer?.position ?? Duration.zero;
+  Duration get adDuration =>
+      _adPlayer?.duration ?? Duration(seconds: _adSpec?.maxSeconds ?? 30);
+
+  /// True while the spot itself is sounding (as opposed to paused by hand).
+  bool get adIsPlaying => _adPlayer?.playing ?? false;
+
   // `late final` so the initializer may reference the effects above; it still
   // builds once, on first access in the constructor body.
   late final AudioPlayer _player = AudioPlayer(
@@ -240,6 +287,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   /// Raised when an offline track cannot play because it isn't cached, so the UI
   /// can say so once rather than silently skipping everything.
+  /// A song (never an ad) started playing. The ads service counts these to
+  /// decide when a spot is due; nothing else listens.
+  void Function()? onSongStarted;
+
   void Function()? onOfflineMiss;
 
   /// Raised when playback stopped because YouTube is rate-limiting this IP, so
@@ -2136,6 +2187,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   @override
   Future<void> play() async {
+    // While a spot is sounding it IS the thing playing, so the play button —
+    // on screen, on the lock screen, on a headset — resumes the spot, not the
+    // song waiting underneath it.
+    if (adPlaying.value) {
+      final ad = _adPlayer;
+      if (ad != null) {
+        unawaited(ad.play());
+        _broadcastState(_player.playbackEvent);
+        return;
+      }
+    }
     // Deliberate: from here on this is the listener's choice, so a later
     // interruption ending has nothing of ours to undo.
     _interrupted = false;
@@ -2166,6 +2228,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   @override
   Future<void> pause() async {
+    if (adPlaying.value) {
+      final ad = _adPlayer;
+      if (ad != null) {
+        await ad.pause();
+        _broadcastState(_player.playbackEvent);
+        return;
+      }
+    }
     _interrupted = false;
     _intendPlaying = false; // an explicit pause overrides the loading optimism
     // Freeze any in-progress crossfade so a pause inside the fade-out tail
@@ -2185,6 +2255,9 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   @override
   Future<void> seek(Duration position) {
+    // Seeking is off while a spot plays — there is nothing to seek in, and the
+    // music player underneath is holding the finished song.
+    if (adPlaying.value) return Future<void>.value();
     if (videoMode) return onVideoSeek?.call(position) ?? Future<void>.value();
     // A manual seek can jump out of (or into) the crossfade tail — clear the
     // fade state so a scrub back from the end doesn't leave the volume ducked.
@@ -2247,10 +2320,93 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       _nextPlayable(forward: true, loop: repeat == RepeatMode.all);
 
   @override
-  Future<void> skipToNext() => _advance();
+  Future<void> skipToNext() {
+    // Next is off while a spot plays, except as "skip the ad" once the
+    // configured seconds have passed — which is what every player that has
+    // this format does.
+    if (adPlaying.value) {
+      return adSkippable ? skipAudioAd() : Future<void>.value();
+    }
+    return _advance();
+  }
 
   /// The natural end-of-track / Next step: honours shuffle and repeat, and
   /// stops at the end when repeat is off.
+  /// A natural boundary: play the spot if one is due, then advance. Any
+  /// failure at all falls through to the ordinary advance, so the worst case
+  /// of this whole feature is that no ad plays.
+  Future<void> _advanceAfterAd() async {
+    try {
+      mlog('ad', 'boundary: asking (hooked=${audioAdAt != null})');
+      final spec = await audioAdAt?.call();
+      if (spec != null) await _playAudioAd(spec);
+    } catch (_) {/* never let a promo stop the music */}
+    await _advance();
+  }
+
+  /// Play one spot on the second player, with the music player left alone.
+  Future<void> _playAudioAd(AudioAdSpec spec) async {
+    final player = AudioPlayer(handleInterruptions: false);
+    _adPlayer = player;
+    _adSpec = spec;
+    _adPreviousItem = mediaItem.valueOrNull;
+    try {
+      if (spec.assetPath != null) {
+        await player.setAsset(spec.assetPath!);
+      } else {
+        await player.setUrl(spec.url!).timeout(const Duration(seconds: 8));
+      }
+      // Normalised against the music, never louder than it.
+      await player.setVolume(_player.volume.clamp(0.0, 1.0));
+      // The lock screen says what this is, in words, while it plays.
+      mediaItem.add(MediaItem(
+        id: 'mehfil-ad',
+        title: spec.item.title.isEmpty ? 'Advertisement' : spec.item.title,
+        artist: spec.item.subtitle.isEmpty ? 'Mehfil' : spec.item.subtitle,
+        duration: player.duration ?? Duration(seconds: spec.maxSeconds),
+      ));
+      adPlaying.value = true;
+      _broadcastState(_player.playbackEvent);
+      unawaited(player.play());
+      // Two ways out: the clip ends, or the configured ceiling is reached. The
+      // ceiling is why a mis-encoded ten-minute "clip" cannot hold the queue.
+      final done = Completer<void>();
+      _adCap = Timer(Duration(seconds: spec.maxSeconds), () {
+        if (!done.isCompleted) done.complete();
+      });
+      final sub = player.processingStateStream.listen((st) {
+        if (st == ProcessingState.completed && !done.isCompleted) {
+          done.complete();
+        }
+      });
+      await done.future;
+      await sub.cancel();
+    } catch (_) {
+      /* a missing or broken clip is simply no ad */
+    } finally {
+      _adCap?.cancel();
+      _adCap = null;
+      adPlaying.value = false;
+      _adSpec = null;
+      _adPlayer = null;
+      await player.dispose();
+      final prev = _adPreviousItem;
+      _adPreviousItem = null;
+      if (prev != null) mediaItem.add(prev);
+    }
+  }
+
+  /// The listener skipped the spot (only offered once [adSkippable]).
+  Future<void> skipAudioAd() async {
+    final p = _adPlayer;
+    if (p == null) return;
+    await p.stop();
+    _adCap?.cancel();
+    if (_adCap != null) {
+      _adCap = null;
+    }
+  }
+
   Future<void> _advance() async {
     if (_queue.isEmpty) return;
     // Shuffle reorders the queue itself (see _applyShuffle), so advancing is
@@ -2279,6 +2435,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   @override
   Future<void> skipToPrevious() async {
+    // There is nothing before a spot. Previous does nothing until it ends.
+    if (adPlaying.value) return;
     if (_queue.isEmpty) return;
     // Restart the track if we're more than 3s in — the universal behaviour. Only
     // for audio: in video mode the engine is paused and its position is stale (it
@@ -2497,6 +2655,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       );
 
   void _setMediaItem(Track track, {required bool buffering}) {
+    onSongStarted?.call();
     mediaItem.add(MediaItem(
       id: track.videoId ?? track.searchQuery,
       title: track.title,

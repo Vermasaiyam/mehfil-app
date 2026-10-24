@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../widgets/ads.dart';
 
 import '../main.dart' show audioHandler, authService;
 import '../models/track.dart';
@@ -107,7 +108,11 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
         child: SafeArea(
           top: false,
           bottom: c.tracks.isEmpty,
-          child: CustomScrollView(
+          // Admin-configurable banner for playlist / album pages. With the
+          // format off this wrapper returns the list itself, unchanged.
+          child: AdBannerWrap(
+            screen: 'playlist',
+            child: CustomScrollView(
             controller: _scroll,
             slivers: [
               // The pinned bar: just a back button at the top, and — once the
@@ -287,6 +292,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
+          ),
           ),
         ),
         ),

@@ -51,6 +51,9 @@ its Firebase project.
 - `services/audio_cache.dart` — on-disk audio cache (path_provider), tracks fully
   -downloaded video ids, bounded to 300 files, `sizeBytes`/`clear`.
 - `services/connectivity_service.dart` — single online/offline source of truth.
+- `services/ads_service.dart` — the `config/ads` listener (see **Ads** below),
+  plus the per-session audio-ad counters. Caches the last good document so a
+  cold start is never a blank where an ad belongs.
 - `services/lyrics_service.dart` — LRCLIB synced lyrics.
 - `services/library_service.dart` — `SavedList` + shared_preferences; auto-saved
   playlists, pinned-first, rename/pin.
@@ -357,6 +360,7 @@ playing. Anything that starts playing again lifts the flag. A process Android
 kills for memory never runs `onTaskRemoved`, so that case can still go stale —
 nothing is alive to say otherwise.
 
+
 ## Scheduled notifications run on the phone's clock, not UTC
 
 `tzdata.initializeTimeZones()` loads the database and leaves **`tz.local` as
@@ -384,6 +388,52 @@ mocks the channel and holds the contract.
 instant, and a relative `now().add(...)` (the come-back nudges) never cared.
 Verified against `adb shell dumpsys alarm`: 09:00 and 20:00 local, where they
 used to sit at 14:30 and 01:30.
+
+## Ads, and the switch that has to leave no trace
+
+One Firestore document, `config/ads`, decides everything a listener can see:
+which formats are on, which screens show them, every image, every link. There
+is nothing about an ad in the code except the built-in house card, which is
+what an admin sees before they have artwork. The website reads the same
+document, so one change lands on both.
+
+- `models/ad_config.dart` — the whole brain, and pure: no Firebase, no widgets.
+  The built-in creatives live here as `kHouseAdsById` and are themselves a
+  choice: the document's `house` list says which ones an admin kept, parsed
+  back into canonical order so a stored list can never reorder or inject.
+  Keeping none is a real answer — a format with no creatives of its own then
+  shows nothing, and `creativesFor` must not "helpfully" fall back.
+  Parsing, the https-only link rule, the frequency caps, the audio-ad
+  arithmetic. Twin of the website's `lib/adsConfig.ts`; change one, change the
+  other.
+- `services/ads_service.dart` — the listener, the device cache, the admin flag
+  (`admin/{uid}`), the popup/audio-ad bookkeeping, and `MEHFIL_ADS_OVERRIDE`, a
+  `--dart-define` used for testing that makes the app ignore the live document
+  entirely. Nothing in a shipped build passes it.
+- Every format carries `app` / `web` switches (both on by default), so one
+  document runs a format on the phone, on the website, or both; the app reads
+  `app` and the website reads `web`, in `creativesFor`.
+- `widgets/ads.dart` — every format. An image or video whose text fields are
+  filled draws those words over the picture under a scrim (`AdItem.overlay`,
+  off for artwork that already carries its message), so an admin never has to
+  choose between their own picture and the wording. **Each one returns `SizedBox.shrink()`
+  when it has nothing to show**, so an app with ads off is the app exactly as it
+  was: not a thinner gap, not an empty box with padding. `test/ads_widget_test.dart`
+  asserts `Size.zero` at 320 / 390 / 768 / 1440, because a promise that
+  something does nothing is the kind that rots quietly.
+- `screens/ads_admin_screen.dart` — reachable from the account sheet, and only
+  for an admin. The rules gate the write; the UI gate is just manners.
+
+**An ad is never a song.** Audio ads play on a second `AudioPlayer` inside
+`MehfilAudioHandler`, so the queue, history, On Repeat, the song index and the
+listening stats never see one. They are blocked during a jam, during the
+first-run tour, in Theater, and offline. While one plays, seeking and next are
+frozen and the transport shows `Ad · 0:12` with a Skip that appears after the
+admin's delay.
+
+**The reel sits above the mini player**, which is why `AdCornerReel` takes a
+`bottomInset` from `MainShell` rather than guessing: an ad that covers the
+pause button is worse than no ad.
 
 ## Conventions / gotchas
 

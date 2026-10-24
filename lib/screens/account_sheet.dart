@@ -7,8 +7,10 @@ import 'package:provider/provider.dart';
 import '../main.dart';
 import '../nav.dart';
 import '../services/auth_service.dart';
+import '../services/ads_service.dart';
 import '../services/firebase_service.dart';
 import '../services/update_service.dart';
+import 'ads_admin_screen.dart';
 import 'insights_screen.dart';
 import 'playlist_share_sheet.dart' show showAppShareSheet;
 import '../services/greeting.dart';
@@ -109,6 +111,41 @@ class AccountSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
+            // Admins only: the NirmaanAI promos. The row appears for an account
+            // with an `admin/{uid}` document and for nobody else; the Firestore
+            // rules refuse the write to everyone else regardless.
+            if (context.watch<AdsService>().isAdmin) ...[
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () =>
+                    Navigator.of(context).push(AdsAdminScreen.route()),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: AppInk.c600,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.campaign_rounded,
+                          color: Gold.c400, size: 20),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text('Ads',
+                            style: TextStyle(
+                                color: Cream.c50,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          color: Cream.c400, size: 22),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             // Check for a new version by hand — for anyone who dismissed the
             // launch banner and wants to update now. Android only (the update is
             // a sideloaded APK).

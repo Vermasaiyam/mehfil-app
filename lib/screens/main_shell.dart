@@ -24,6 +24,7 @@ import 'jam_sheet.dart';
 import '../widgets/artwork.dart';
 import '../widgets/auto_playlists.dart';
 import '../widgets/connectors.dart';
+import '../widgets/ads.dart';
 import '../widgets/glass.dart';
 import '../widgets/taste_shelf.dart';
 import '../services/network_quality.dart';
@@ -200,6 +201,11 @@ class _MainShellState extends State<MainShell> {
       _startTour();
       return; // the tour owns this launch; the review ask waits for the next
     }
+    // The promo popup, if an admin turned it on, comes LAST and only on a
+    // launch the first-run sequence did not take over: a listener being shown
+    // the genre wizard, the sign-in nudge or the tour never meets an ad on
+    // top of it. It is its own await so the review ask still follows.
+    if (mounted) await maybeShowAdPopup(context);
     if (mounted) await _maybeAskForReview();
   }
 
@@ -404,12 +410,17 @@ class _MainShellState extends State<MainShell> {
     // Device back from a non-Home tab goes HOME, not out of the app — the
     // expected Android behaviour (leaving Search shouldn't exit). Only Home
     // itself lets the back fall through to the system (which then leaves).
+    // The corner reel floats over everything, but never over the transport:
+    // it is offset by whatever is docked at the bottom (mini player + tabs).
+    final reelInset =
+        MediaQuery.paddingOf(context).bottom + 64 + (c.tracks.isEmpty ? 0 : 76);
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _selectTab(0);
       },
-      child: Scaffold(
+      child: Stack(children: [
+      Scaffold(
       // NO TOP INSET HERE ANY MORE.
       //
       // `SafeArea` reserved the status bar for the whole shell, so that strip
@@ -446,18 +457,25 @@ class _MainShellState extends State<MainShell> {
                   children: [
                     _KeepAlive(
                       key: ValueKey('home${_tabGen[0]}'),
-                      child: _HomeTab(
-                          pasteKey: _pasteKey,
-                          queueKey: _queueKey,
-                          accountKey: _accountKey,
-                          onSearchTap: _goToSearch),
+                      child: AdBannerWrap(
+                        screen: 'home',
+                        child: _HomeTab(
+                            pasteKey: _pasteKey,
+                            queueKey: _queueKey,
+                            accountKey: _accountKey,
+                            onSearchTap: _goToSearch),
+                      ),
                     ),
                     _KeepAlive(
                         key: ValueKey('search${_tabGen[1]}'),
-                        child: _SearchTab(key: _searchKey)),
+                        child: AdBannerWrap(
+                            screen: 'search',
+                            child: _SearchTab(key: _searchKey))),
                     _KeepAlive(
                         key: ValueKey('library${_tabGen[2]}'),
-                        child: _LibraryTab(active: _index == 2)),
+                        child: AdBannerWrap(
+                            screen: 'library',
+                            child: _LibraryTab(active: _index == 2))),
                   ],
                 ),
               ),
@@ -500,6 +518,8 @@ class _MainShellState extends State<MainShell> {
         ],
       ),
       ),
+      AdCornerReel(bottomInset: reelInset),
+      ]),
     );
   }
 }
@@ -968,6 +988,9 @@ class _SearchTabState extends State<_SearchTab> {
           // Recent searches — the terms you searched before, as tappable
           // keyword chips (keyed so they reload after a new one is added).
           _RecentSearches(key: ValueKey(_historyVersion), onPick: _pickRecent),
+          // Admin-configurable promo for the empty search page. Nothing when
+          // the format is off, so this page is unchanged.
+          const AdSearchEmpty(),
           const SizedBox(height: 18),
           // "Browse all" — the colourful station grid Spotify fills its
           // Search page with. Hides itself when no stations are set.
@@ -1444,6 +1467,14 @@ class MiniBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // While a spot is sounding the bar shows the spot, the same way
+            // the player screen does — no like, no next. The song's row is
+            // built once and kept underneath it.
+            ValueListenableBuilder<bool>(
+              valueListenable: audioHandler.adPlaying,
+              builder: (context, onAir, child) =>
+                  onAir ? AdMiniBar(handler: audioHandler) : child!,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
             _MiniProgress(),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
@@ -1507,6 +1538,8 @@ class MiniBar extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+              ]),
             ),
           ],
         ),

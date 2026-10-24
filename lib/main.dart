@@ -46,6 +46,7 @@ import 'services/songs_service.dart';
 import 'services/playlist_bundle.dart';
 import 'services/stats_service.dart';
 import 'services/sync_service.dart';
+import 'services/ads_service.dart';
 import 'services/update_service.dart';
 import 'state/player_controller.dart';
 import 'theme.dart';
@@ -177,6 +178,10 @@ final NetworkQualityService networkQuality = NetworkQualityService();
 final SyncService syncService =
     SyncService(authService, statsService, LibraryService(), songsService, playLog);
 final UpdateService updateService = UpdateService();
+
+/// The NirmaanAI promos. Created always, inert until an admin turns the master
+/// switch on in `config/ads` — see services/ads_service.dart.
+final AdsService adsService = AdsService();
 final ReminderService reminderService = ReminderService();
 
 /// Crash reporting is off unless a DSN is passed at build time:
@@ -284,6 +289,12 @@ Future<void> bootstrap() async {
     }
     await settings.load();
     await statsService.load();
+    // The ads config: the cached copy first (instant), then a live listener.
+    // Everything about it is off until an admin says otherwise, so this can
+    // never delay or change a first launch.
+    unawaited(adsService.init());
+    authService.addListener(
+        () => unawaited(adsService.refreshAdmin(authService.user?.uid)));
     // Integrity check runs in the background; the UI reads the result later and
     // only ever shows a dismissible notice.
     unawaited(SecurityService.check());
@@ -447,6 +458,17 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     networkQuality.addListener(
         () => _controller.setNetworkQuality(networkQuality.quality));
     _jam = JamService(authService, _controller);
+    // THE AUDIO SPOT'S ONE QUESTION, answered here because this is the only
+    // place that can see all of it: the config and counters (adsService), the
+    // room (a jam is shared listening — never an ad), and the first-run tour.
+    // Everything else about WHEN lives in audioAdDue, which is pure and tested.
+    audioHandler.onSongStarted = adsService.noteSongStarted;
+    audioHandler.audioAdAt = () async => adsService.nextAudioAd(
+          blocked: _jam.inJam ||
+              !settings.tourSeen ||
+              audioHandler.videoMode ||
+              connectivity.offline,
+        );
     // The jam publishes off the player's own notifications rather than the
     // player knowing anything about jams — `publish` is a no-op outside a room,
     // and `jamChanged` decides whether a change is worth a write.
@@ -893,6 +915,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         ChangeNotifierProvider.value(value: networkQuality),
         ChangeNotifierProvider.value(value: _jam),
         ChangeNotifierProvider.value(value: updateService),
+        ChangeNotifierProvider.value(value: adsService),
       ],
       child: MaterialApp(
         navigatorKey: navigatorKey,

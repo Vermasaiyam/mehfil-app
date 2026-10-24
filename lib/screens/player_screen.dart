@@ -13,6 +13,7 @@ import '../state/player_controller.dart';
 import '../services/perf.dart';
 import '../theme.dart';
 import '../widgets/artists_sheet.dart';
+import '../widgets/ads.dart';
 import '../widgets/artwork.dart';
 import '../widgets/glass.dart';
 import '../widgets/shimmer.dart';
@@ -110,6 +111,19 @@ class PlayerScreen extends StatelessWidget {
               child: Column(
                 children: [
                   _TopRow(controller: c),
+                  // While an audio spot is sounding it IS what is playing, so
+                  // the whole middle of the player becomes the spot: creative
+                  // where the artwork goes, its words where the title goes,
+                  // its own progress bar, one play/pause, no next or previous.
+                  // The song's half is built once and kept, so coming back
+                  // from a spot is not a rebuild of the artwork.
+                  Expanded(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: audioHandler.adPlaying,
+                      builder: (context, onAir, child) => onAir
+                          ? AdPlayerTakeover(handler: audioHandler)
+                          : child!,
+                      child: Column(children: [
                   Expanded(
                     child: Center(
                       child: LayoutBuilder(
@@ -140,6 +154,9 @@ class PlayerScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  // Admin-configurable promo strip. Draws nothing at all
+                  // unless an admin turned it on, so the player is unchanged.
+                  const AdPlayerStrip(),
                   _TitleBlock(controller: c),
                   const SizedBox(height: 18),
                   const PlayerSeekBar(),
@@ -150,14 +167,24 @@ class PlayerScreen extends StatelessWidget {
                   // that, and Spotify's phone player leaves it off too.
                   _BottomBar(controller: c),
                   const SizedBox(height: 8),
+                      ]),
+                    ),
+                  ),
                 ],
               ),
             ),
                       ),
+                      // The song's lyrics belong to the song. While a spot is
+                      // playing it is the spot that is playing, so they go.
                       if (track != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
-                          child: LyricsCard(track: track),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: audioHandler.adPlaying,
+                          builder: (context, onAir, child) =>
+                              onAir ? const SizedBox.shrink() : child!,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
+                            child: LyricsCard(track: track),
+                          ),
                         ),
                       // THE SECOND WAY IN, AND THE ONE PEOPLE WILL FIND.
                       // Reporting a broken song also lives in the More menu,
