@@ -568,7 +568,13 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   }
 
   Future<void> _restoreOrientation() async {
-    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    // BACK TO PORTRAIT, not "any orientation". The app is portrait-only
+    // (main.dart sets exactly this at boot) and fullscreen video is the one
+    // exception. Allowing every orientation here left the phone lying in
+    // landscape after leaving fullscreen — the whole app sideways, with
+    // nothing but a physical turn of the handset to get it back.
+    await SystemChrome.setPreferredOrientations(
+        const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
@@ -576,6 +582,10 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _chromeTimer?.cancel();
+    // The belt to _restoreOrientation's braces: whatever route out of here was
+    // taken — minimize, back, a pop from somewhere else — the app must not be
+    // left lying in landscape. Idempotent, so calling it twice costs nothing.
+    unawaited(_restoreOrientation());
     // If the video was handed to the mini bar, the holder owns it AND the
     // handler's video hooks now — leave both alone. Otherwise hand interruptions
     // back to the audio player and tear the controller down.
