@@ -1350,13 +1350,26 @@ class PlayerController extends ChangeNotifier {
     // The song that just played leads the seeds — so a radio after a searched
     // song explores THAT artist first, matching what the listener just chose,
     // rather than an unrelated top artist from their history.
+    final random = Random();
     addSeeds(current?.artist);
+    // …and the GENRE it belongs to, not only its own names: two other artists
+    // of that genre, drawn at RANDOM, so a searched song leads into its own
+    // kind of music — and into a different corner of it every time. This is
+    // what keeps a Bollywood search Bollywood instead of wandering off into
+    // whatever the listener happened to play last week.
+    for (final id in genresFromArtists(artistNames(current?.artist)).take(2)) {
+      final mates = [...?genreById(id, market())?.artists]..shuffle(random);
+      for (final m in mates.take(2)) {
+        addSeeds(m);
+      }
+    }
     for (final a in await topArtists(limit: 3, minSongs: 1)) {
       addSeeds(a);
+      if (seeds.length >= 5) break;
     }
     for (final t in tracks) {
       addSeeds(t.artist);
-      if (seeds.length >= 4) break;
+      if (seeds.length >= 5) break;
     }
     if (seeds.isEmpty) seeds.addAll(popularSeedsFor(market()).take(3));
     // The artists' own catalogues (50 songs a page), not a search of their
@@ -1364,13 +1377,13 @@ class PlayerController extends ChangeNotifier {
     // which is exactly the "same list plays again" report. jioSaavnArtistSongs
     // falls back to the plain search, so this is never worse than before.
     final lists = await Future.wait(
-        seeds.take(4).map((a) => handler.jioSaavnArtistSongs(a)));
+        seeds.take(5).map((a) => handler.jioSaavnArtistSongs(a)));
     // The songs played most recently — kept out of the radio, so it opens with
     // something new rather than what just finished.
     final recent = {
-      for (final e in (await songs.history()).take(40)) songTitleKey(e.title),
+      for (final e in (await songs.history()).take(80)) songTitleKey(e.title),
     }..remove('');
-    return pickRadio(lists, recent: recent, random: Random());
+    return pickRadio(lists, recent: recent, random: random);
   }
 
   /// The radio's songs, chosen out of each seed artist's catalogue.
