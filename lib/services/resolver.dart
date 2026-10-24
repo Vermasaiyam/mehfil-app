@@ -59,6 +59,14 @@ class Resolver {
           ({DateTime at, List<({String url, Map<String, String> headers, String client})> cands})>
       _audioMemo = {};
 
+  /// A short-lived memo of the stream MANIFEST per video, for the same reason
+  /// as [_audioMemo] and because ONE switch used to read it four times: the
+  /// prewarm's audio check, the prewarm's muxed check, then the play path's own
+  /// two. A video-only song pays for that at the worst possible moment — the
+  /// silence between two songs — for an answer we had already fetched twice.
+  /// Same two-minute TTL, far shorter than a googlevideo URL's ~6h expiry.
+  final Map<String, ({DateTime at, StreamManifest m})> _manifestMemo = {};
+
   /// Headers the media player MUST send so the stream URL is served the same
   /// way the resolver fetched it — the same UA that produced the URL. Without
   /// this the player's default UA gets a 403 mid-load ("Source error").
@@ -72,6 +80,12 @@ class Resolver {
     // Every request during the limit resets its clock, so hammering it (via the
     // play path AND prewarm) kept it alive forever: "server busy, try in a
     // minute" on every song. Refuse fast; the limit then actually clears.
+    // A memo hit costs no request, so it is served even while cooling down —
+    // exactly as audioCandidates serves its own.
+    final memo = _manifestMemo[videoId];
+    if (memo != null && DateTime.now().difference(memo.at) < const Duration(minutes: 2)) {
+      return memo.m;
+    }
     if (_coolingDown) {
       rateLimited = true;
       return null;
@@ -91,6 +105,7 @@ class Resolver {
         }
         mlog('resolve', 'manifest ok id=$videoId via "$name" audio=${m.audioOnly.length} in ${ms}ms');
         _cooldownUntil = null; // a success means the limit has cleared
+        _manifestMemo[videoId] = (at: DateTime.now(), m: m);
         return m;
       } catch (e) {
         mlog('resolve', 'client "$name" failed id=$videoId: ${e.toString().split("\n").first}');
