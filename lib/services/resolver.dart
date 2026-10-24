@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
@@ -387,7 +388,7 @@ class Resolver {
               videoId: v.id.value,
               title: v.title,
               author: v.author,
-              seconds: v.duration?.inSeconds))
+              seconds: songSeconds(v.duration?.inSeconds)))
           .toList();
     } catch (_) {
       return const [];
@@ -434,7 +435,7 @@ class Resolver {
           videoId: v.id.value,
           title: v.title,
           author: v.author,
-          seconds: v.duration?.inSeconds);
+          seconds: songSeconds(v.duration?.inSeconds));
     } catch (_) {
       // On-device YouTube extraction is often blocked (PO-token / IP limits) —
       // and for a Short or a fresh upload it fails outright. Don't fail the
@@ -468,6 +469,23 @@ class Resolver {
   /// failure, so the gate simply stays off as it did before. Public so the play
   /// path can back-fill the length of a SAVED track that was stored without one
   /// (before this existed), so replaying it from Liked/Mixes/History heals.
+  /// A SONG'S LENGTH, or null when YouTube's number is not one.
+  ///
+  /// A live stream reports how long it has been broadcasting. A lofi radio
+  /// link pasted on 24 Oct 2026 came back as 121,601,512 seconds — about 3.85
+  /// years — which went straight into the track and sat in the timeline as the
+  /// song's length. Nothing anyone listens to as a single song runs for hours,
+  /// so a number that big means "not a song", not "a long song": better an
+  /// unknown length than a false one, and the length gate then stops a wrong
+  /// recording being matched against it.
+  static const int maxSongSeconds = 6 * 60 * 60;
+
+  @visibleForTesting
+  static int? songSeconds(int? seconds) =>
+      (seconds == null || seconds <= 0 || seconds > maxSongSeconds)
+          ? null
+          : seconds;
+
   Future<int?> videoLength(String videoId) async {
     try {
       final res = await http
@@ -476,7 +494,7 @@ class Resolver {
       if (res.statusCode != 200) return null;
       final m = RegExp(r'"lengthSeconds":"(\d+)"').firstMatch(res.body);
       final s = m == null ? 0 : (int.tryParse(m.group(1)!) ?? 0);
-      return s > 0 ? s : null;
+      return songSeconds(s);
     } catch (_) {
       return null;
     }
@@ -510,7 +528,7 @@ class Resolver {
             videoId: v.id.value,
             title: v.title,
             author: v.author,
-            seconds: v.duration?.inSeconds));
+            seconds: songSeconds(v.duration?.inSeconds)));
       }
     } catch (_) {
       // Partial list is still better than none.
