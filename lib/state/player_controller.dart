@@ -31,6 +31,7 @@ import '../services/search_history.dart';
 import '../services/song_index.dart';
 import '../services/songs_service.dart';
 import '../services/settings_service.dart';
+import '../services/taste_profile.dart';
 import '../services/play_log.dart';
 import '../services/playlist_bundle.dart';
 import '../services/insights.dart' show RecTrack, recommendTracks;
@@ -62,6 +63,16 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     });
+    // A song stopped being the current one: write how much of it was actually
+    // heard onto its play, so the recommendations can tell a listen from a
+    // skip. Fire-and-forget — a lost write costs one event's worth of signal.
+    handler.onSongLeft = (track, heardMs, lengthMs) {
+      final id = songs.keyFor(track);
+      if (id == null) return;
+      unawaited(playLog?.noteHeard(id, heardMs, lengthMs).then((_) {
+        _taste = null; // the profile has something new to say
+      }) ?? Future.value());
+    };
     handler.mediaItem.listen((_) {
       // A manually-queued song that's now playing has been consumed — drop it so
       // it isn't re-inserted after the next context change. See _manualQueue.
@@ -134,6 +145,12 @@ class PlayerController extends ChangeNotifier {
   /// just this device's. Merged with the live local log at read time. Empty for
   /// a guest, or until the first warm resolves.
   List<PlayEvent> _recEvents = const [];
+
+  /// What the listener actually likes, worked out from the play log (see
+  /// [TasteProfile]). Null means "needs rebuilding" — cleared whenever a song
+  /// is heard out, liked, or the cross-device log is refreshed, so a shelf
+  /// never reads a profile that predates this session's listening.
+  TasteProfile? _taste;
 
   /// Bumped whenever the recommendation source changes (a warm resolved), so a
   /// FutureBuilder on [recommended] knows to recompute rather than hold its
@@ -1346,18 +1363,26 @@ class PlayerController extends ChangeNotifier {
     //          best-known songs: a catalogue read goes deep enough to surface
     //          their devotional or qawwali work, which is not what a Bollywood
     //          song leads into (measured — "Kesariya" brought back bhajans).
+    final profile = await taste();
     final deep = <String>[];
     final wide = <String>[];
     // A credit is a LIST of names ("Pritam, Arijit Singh"), and an artist's
     // catalogue is found by EXACT name — the joined string matches nobody, so
     // seeding it raw quietly fell back to a plain song search. Split it.
+    // An artist this listener keeps skipping is never seeded: being in the
+    // history is not the same as being wanted.
     void add(List<String> into, String? credit) {
       for (final n in artistNames(credit)) {
+        if (profile.isCooled(n)) continue;
         if (!deep.contains(n) && !wide.contains(n)) into.add(n);
       }
     }
 
-    add(deep, current?.artist);
+    // The song they are on leads, cooled or not — they chose to play it, and a
+    // radio that refuses to follow the current song is just wrong.
+    for (final n in artistNames(current?.artist)) {
+      if (!deep.contains(n)) deep.add(n);
+    }
     // Two other artists of the song's own genre, drawn at RANDOM, so a search
     // leads into its own kind of music — and a different corner of it each run.
     for (final id in genresFromArtists(artistNames(current?.artist)).take(2)) {
@@ -1371,8 +1396,15 @@ class PlayerController extends ChangeNotifier {
     // Mixing in last week's favourites is how a Bollywood search came back
     // half Punjabi.
     if (deep.length + wide.length < 3) {
-      for (final a in await topArtists(limit: 3, minSongs: 1)) {
+      // The artists they actually listen to, best first — the profile's
+      // ranking, which has already discounted skips and faded old listening.
+      for (final a in profile.topArtists(limit: 3)) {
         add(wide, a);
+      }
+      if (deep.length + wide.length < 3) {
+        for (final a in await topArtists(limit: 3, minSongs: 1)) {
+          add(wide, a);
+        }
       }
       for (final t in tracks) {
         add(wide, t.artist);
@@ -1389,7 +1421,20 @@ class PlayerController extends ChangeNotifier {
     final recent = {
       for (final e in (await songs.history()).take(80)) songTitleKey(e.title),
     }..remove('');
-    return pickRadio(lists, recent: recent, random: random);
+    // Who this listener already knows, so a quarter of the radio can go to
+    // someone they don't — a station that only replays familiar names stops
+    // being a recommendation.
+    final known = {
+      for (final e in profile.artists.entries)
+        if (e.value > 0) e.key.toLowerCase(),
+    };
+    return pickRadio(
+      lists,
+      recent: recent,
+      random: random,
+      skipped: profile.skippedSongs,
+      known: known,
+    );
   }
 
   /// The radio's songs, chosen out of each seed artist's catalogue.
@@ -1409,6 +1454,9 @@ class PlayerController extends ChangeNotifier {
     required Set<String> recent,
     required Random random,
     int take = 20,
+    Set<String> skipped = const {},
+    Set<String> known = const {},
+    int maxPerArtist = 3,
   }) {
     final seen = <String>{};
     final pool = <Track>[];
@@ -1420,18 +1468,78 @@ class PlayerController extends ChangeNotifier {
         if (key.isNotEmpty && seen.add(key)) pool.add(l[i]);
       }
     }
-    // What was just heard is the complaint — skip it, unless skipping leaves
-    // too little for a radio (a small catalogue), where repeats beat silence.
-    var rest = pool.where((t) => !recent.contains(songTitleKey(t.title))).toList();
-    if (rest.length < take) rest = [...pool];
+    // A song they walked out of does not come back round — not even to fill a
+    // thin radio. This one is never relaxed, because an unwanted song
+    // returning is the complaint, and silence is not what happens instead:
+    // the rest of the pool still plays.
+    final wanted =
+        pool.where((t) => !skipped.contains(songTitleKey(t.title))).toList();
+    // What was just heard is a weaker complaint — leave it out, unless that
+    // leaves too little for a radio (a small catalogue), where repeats beat
+    // running dry.
+    var rest =
+        wanted.where((t) => !recent.contains(songTitleKey(t.title))).toList();
+    if (rest.length < take) rest = [...wanted];
     final out = <Track>[];
+    final perArtist = <String, int>{};
+    var last = '';
+    // Three songs each is the aim, but a radio built from four artists cannot
+    // honour it — the cap rises to whatever an even share would be, so the
+    // rule shapes a wide pool and never starves a narrow one.
+    final voices = rest.map(_leadArtist).where((a) => a.isNotEmpty).toSet().length;
+    final cap = voices == 0
+        ? take
+        : max(maxPerArtist, (take + voices - 1) ~/ voices);
     while (out.length < take && rest.isNotEmpty) {
-      // r² keeps the draw near the front of what is left (the best-ranked
-      // songs) while still reaching the whole catalogue.
-      final r = random.nextDouble();
-      out.add(rest.removeAt((r * r * rest.length).floor()));
+      // One slot in four goes to an artist this listener has never played, so
+      // a radio widens instead of circling the same five names. Only when the
+      // profile knows who the familiar ones ARE — with no history every artist
+      // is new and the rule is a no-op.
+      final exploring = known.isNotEmpty && out.length % 4 == 3;
+      bool spaced(Track t) {
+        final a = _leadArtist(t);
+        return a.isEmpty || a != last;
+      }
+
+      bool under(Track t) => (perArtist[_leadArtist(t)] ?? 0) < cap;
+      int? i;
+      if (exploring) {
+        i = _drawRadio(rest, random,
+            (t) => spaced(t) && under(t) && !known.contains(_leadArtist(t)));
+      }
+      i ??= _drawRadio(rest, random, (t) => spaced(t) && under(t));
+      // Give up the share before the spacing: hearing the same artist twice
+      // running is the thing a listener actually notices.
+      i ??= _drawRadio(rest, random, spaced);
+      i ??= _drawRadio(rest, random, (_) => true);
+      final picked = rest.removeAt(i!);
+      final a = _leadArtist(picked);
+      perArtist[a] = (perArtist[a] ?? 0) + 1;
+      last = a;
+      out.add(picked);
     }
     return out;
+  }
+
+  /// Draw one index out of [rest] among the songs [ok] allows, biased toward
+  /// the front — `r²` keeps the pick near the best-ranked songs while still
+  /// reaching the whole catalogue. Null when nothing qualifies.
+  static int? _drawRadio(
+      List<Track> rest, Random random, bool Function(Track) ok) {
+    final eligible = <int>[];
+    for (var i = 0; i < rest.length; i++) {
+      if (ok(rest[i])) eligible.add(i);
+    }
+    if (eligible.isEmpty) return null;
+    final r = random.nextDouble();
+    return eligible[(r * r * eligible.length).floor()];
+  }
+
+  /// The lead credit, lowercased — "Arijit Singh, Shreya Ghoshal" and "Arijit
+  /// Singh" are the same artist for spacing, which is what a listener hears.
+  static String _leadArtist(Track t) {
+    final names = artistNames(t.artist);
+    return names.isEmpty ? '' : names.first.toLowerCase();
   }
 
   /// The offline backup queue: every CACHED song, most-recently-played first.
@@ -1576,11 +1684,40 @@ class PlayerController extends ChangeNotifier {
   /// Pull the account's combined cross-device play log so recommendations span
   /// every device. Cheap and fail-open: a guest or a failed read just leaves the
   /// local log in play. Notifies so any FutureBuilder on [recommended] refreshes.
+  /// The listening profile, built from every play this account has logged
+  /// (this device's log plus the account's combined one) and the liked songs.
+  /// Cached until something new is heard, liked or synced — building it walks
+  /// a few thousand small records, which is cheap but not free, and every
+  /// shelf asks for it.
+  Future<TasteProfile> taste() async {
+    final cached = _taste;
+    if (cached != null) return cached;
+    final local = (await playLog?.events()) ?? const <PlayEvent>[];
+    final seen = <String>{};
+    final events = <PlayEvent>[];
+    for (final e in [..._recEvents, ...local]) {
+      if (e.videoId.isNotEmpty && e.ts > 0 && seen.add('${e.videoId}|${e.ts}')) {
+        events.add(e);
+      }
+    }
+    final likes = await songs.liked();
+    final built = buildTasteProfile(
+      events,
+      likedArtists: [for (final l in likes) if (l.artist != null) l.artist!],
+      likedSongKeys: {
+        for (final l in likes) songTitleKey(l.title),
+      }..remove(''),
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    return _taste = built;
+  }
+
   Future<void> warmRecommendations() async {
     final combined = await sync?.fetchCombinedInsights();
     final events = combined?.events ?? const <PlayEvent>[];
     if (events.isEmpty) return;
     _recEvents = events;
+    _taste = null; // the combined log changed — rebuild the profile from it
     _recVersion++;
     notifyListeners();
   }
@@ -1622,6 +1759,27 @@ class PlayerController extends ChangeNotifier {
   /// listener's history), for a "Because you listened to {artist}" shelf. Only
   /// artists with at least [minSongs] played count, so a one-off doesn't show.
   Future<List<String>> topArtists({int limit = 2, int minSongs = 2}) async {
+    // What they LISTEN to, not what has passed through the player: the profile
+    // counts a skip against an artist and lets old listening fade, so one
+    // wrong tap no longer earns a shelf of its own. Falls back to the plain
+    // history tally when there is no log to profile yet (a fresh install, or
+    // an account whose listening predates the play log).
+    final profile = await taste();
+    final ranked = profile.topArtists(limit: limit * 3);
+    if (ranked.isNotEmpty) {
+      final entries = await songs.history();
+      final played = <String, int>{};
+      for (final e in entries) {
+        for (final n in artistNames(e.artist)) {
+          played[n] = (played[n] ?? 0) + 1;
+        }
+      }
+      // [minSongs] still means what it says — one play is not a favourite
+      // artist — but it is counted per NAME now, so a credit shared with
+      // someone else counts for both.
+      final picks = ranked.where((a) => (played[a] ?? 0) >= minSongs).toList();
+      if (picks.isNotEmpty) return picks.take(limit).toList();
+    }
     final entries = await songs.history();
     final tally = <String, int>{};
     final order = <String>[]; // first-seen order (history is recency-first)
@@ -1631,7 +1789,9 @@ class PlayerController extends ChangeNotifier {
       if (!tally.containsKey(a)) order.add(a);
       tally[a] = (tally[a] ?? 0) + 1;
     }
-    final picks = order.where((a) => (tally[a] ?? 0) >= minSongs).toList()
+    final picks = order
+        .where((a) => (tally[a] ?? 0) >= minSongs && !profile.isCooled(a))
+        .toList()
       ..sort((a, b) => (tally[b] ?? 0).compareTo(tally[a] ?? 0));
     return picks.take(limit).toList();
   }
@@ -1734,15 +1894,25 @@ class PlayerController extends ChangeNotifier {
       SettingsService s, {int limit = 12}) async {
     // Candidates in priority order; dedupeArtists keeps the first of each name,
     // so a played artist (with a cover) beats a later art-less seed of the same.
+    final profile = await taste();
+    // A song's credit is often several names ("Anirudh Ravichander, Singer
+    // Prabha"); each becomes its own artist, or a Daily Mix tile would carry
+    // the whole credit and a search for it would find nothing.
+    final played = <({String name, String? art})>[
+      for (final e in await songs.history())
+        for (final n in artistNames(e.artist)) (name: n, art: e.toTrack().thumbnail),
+    ];
+    // Best-loved first inside that tier, rather than whatever happened to play
+    // last: a mix row should lead with the artists they come back to. A stable
+    // sort, so equal scores keep their recency order.
+    mergeSort<({String name, String? art})>(played,
+        compare: (a, b) =>
+            profile.scoreFor(b.name).compareTo(profile.scoreFor(a.name)));
     final cands = <({String name, String? art})>[
       // Artists the listener just searched/opened come first, so a fresh search
       // shows in the row right away (then their played artists, taste, genres).
       for (final r in await recentArtists.all()) (name: r.name, art: r.art),
-      // A song's credit is often several names ("Anirudh Ravichander, Singer
-      // Prabha"); each becomes its own artist, or a Daily Mix tile would carry
-      // the whole credit and a search for it would find nothing.
-      for (final e in await songs.history())
-        for (final n in artistNames(e.artist)) (name: n, art: e.toTrack().thumbnail),
+      ...played,
       for (final a in s.tasteArtists) (name: a, art: null),
       for (final id in s.tasteGenres)
         for (final a in genreById(id, market())?.artists ?? const <String>[])
@@ -1750,6 +1920,9 @@ class PlayerController extends ChangeNotifier {
       for (final g in genresFor(market()))
         if (g.artists.isNotEmpty) (name: g.artists.first, art: null),
     ];
+    // An artist they keep skipping does not get a row of their own, however
+    // often the player has passed through them.
+    cands.removeWhere((c) => profile.isCooled(c.name));
     return dedupeArtists(cands, limit);
   }
 
@@ -2194,6 +2367,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> toggleLike(Track track) async {
     await songs.toggleLike(track);
+    _taste = null; // a like is the strongest thing they ever say about an artist
     // Re-read rather than patching the set by hand: the store decides which key
     // the like landed on (id or name), and only it knows.
     await _loadLikedCache();

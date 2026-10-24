@@ -158,6 +158,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // Crossfade runs off the raw stream (before the 1/s broadcast throttle
       // below) so the fade stays smooth. A no-op unless the listener enabled it.
       _tickCrossfade(pos);
+      // How much of this song has actually been heard. Read here because this
+      // is the only place that sees the position while the song is still the
+      // current one — by the time the next one loads, it is gone.
+      if (!adPlaying.value && identical(current, _heardTrack)) {
+        final ms = pos.inMilliseconds;
+        if (ms > _heardMs) _heardMs = ms;
+        final len = _player.duration?.inMilliseconds ?? 0;
+        if (len > _heardLenMs) _heardLenMs = len;
+      }
       if ((pos - _lastPosBroadcast).abs() < const Duration(milliseconds: 900)) return;
       _lastPosBroadcast = pos;
       _broadcastState(_player.playbackEvent);
@@ -290,6 +299,19 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// A song (never an ad) started playing. The ads service counts these to
   /// decide when a spot is due; nothing else listens.
   void Function()? onSongStarted;
+
+  /// A song stopped being the current one, with how far the listener actually
+  /// got in it and how long it was (both in ms). This is the difference
+  /// between "they played it" and "they skipped it three seconds in" — the
+  /// signal every recommendation downstream needs and never used to have.
+  void Function(Track track, int heardMs, int lengthMs)? onSongLeft;
+
+  /// The song being timed, and the furthest point reached in it. Furthest,
+  /// not last: seeking back to hear a bit again must not count as leaving
+  /// early.
+  Track? _heardTrack;
+  int _heardMs = 0;
+  int _heardLenMs = 0;
 
   void Function()? onOfflineMiss;
 
@@ -2654,8 +2676,24 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         playable: true,
       );
 
+  /// The song being timed has changed: report how much of the previous one was
+  /// heard, then start timing the new one. Called with the song that is taking
+  /// over — identical ones (a buffering update for the same track) are a no-op,
+  /// so a single play is reported once.
+  void _noteSongLeft(Track next) {
+    if (identical(next, _heardTrack)) return;
+    final left = _heardTrack;
+    final heard = _heardMs;
+    final len = _heardLenMs;
+    _heardTrack = next;
+    _heardMs = 0;
+    _heardLenMs = 0;
+    if (left != null && heard > 0) onSongLeft?.call(left, heard, len);
+  }
+
   void _setMediaItem(Track track, {required bool buffering}) {
     onSongStarted?.call();
+    _noteSongLeft(track);
     mediaItem.add(MediaItem(
       id: track.videoId ?? track.searchQuery,
       title: track.title,

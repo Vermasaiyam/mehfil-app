@@ -369,6 +369,48 @@ widget then showed the right title over the wrong artwork. The path a push
 writes now always holds that song's own bytes, and a cover that arrives after
 the song has changed is dropped rather than published.
 
+## What the recommendations are built on
+
+Everything that recommends music — the auto-radio, "Because you listened to…",
+the Daily Mix row, the artist circles — used to count PLAYS: a song became the
+current one, so its artist gained weight. A song skipped after three seconds
+counted exactly as much as one played to the end, and a twenty-song radio left
+running in an empty room counted twenty times. One stray tap could steer the
+whole home screen for weeks.
+
+- `services/play_log.dart` now records **how much of each song was heard**.
+  `PlayEvent.heardMs`/`lengthMs` are written by `noteHeard` when the song stops
+  being the current one; `MehfilAudioHandler.onSongLeft` reports it, measured
+  from the position stream (the furthest point reached, so seeking back is not
+  "leaving early"). Both fields are optional, so an event from before this —
+  or from a copy of the app that was killed mid-song — is simply *unknown*,
+  which is scored lower than a listen but is not a skip.
+- `services/taste_profile.dart` turns that log into a signed score per artist:
+  a real listen (30 s, or half the song) is positive, a song left at once is
+  negative, a like is worth more and never fades, and everything else decays
+  with a three-week half-life. It is pure and injected with `nowMs`.
+  `PlayerController.taste()` builds it from this device's log plus the
+  account's combined one, caches it, and clears the cache when a song is heard
+  out, liked, or the cross-device log is refreshed.
+- `topArtists`, `artistCircles` and the radio seeds all read it, so an artist
+  the listener keeps skipping stops being seeded anywhere at once.
+- `pickRadio` keeps the station listenable: a song they walked out of never
+  comes back (never relaxed), the same artist never plays twice running, no
+  artist takes more than an even share, and one slot in four goes to an artist
+  they have never played. Each rule gives way in that order rather than
+  handing back a short radio.
+
+The website mirrors all of it (`lib/tasteProfile.ts`, `lib/radioPick.ts`), and
+the two share the account's event log, so a skip recorded on the phone cools
+that artist on the website too. The web only logs a play after thirty seconds,
+so it contributes listens rather than skips — the app is where the negative
+signal comes from.
+
+There is no collaborative filtering here and there cannot be: Mehfil has no
+cross-user listening data, so this is content-based ranking over one
+listener's own history. Say that plainly rather than implying parity with a
+service that has millions of users to compare against.
+
 ## Scheduled notifications run on the phone's clock, not UTC
 
 `tzdata.initializeTimeZones()` loads the database and leaves **`tz.local` as

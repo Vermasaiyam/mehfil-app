@@ -9,17 +9,46 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// Compact on purpose (`ts/v/t/a`) — this is an append-only log and stays small.
 class PlayEvent {
-  const PlayEvent(this.ts, this.videoId, this.title, this.artist);
+  const PlayEvent(this.ts, this.videoId, this.title, this.artist,
+      {this.heardMs, this.lengthMs});
   final int ts; // epoch ms
   final String videoId;
   final String? title;
   final String? artist;
+
+  /// HOW MUCH OF IT WAS ACTUALLY HEARD, and how long it was — filled in when
+  /// the song stops being the current one. Without these a song skipped after
+  /// three seconds and a song played to the end are the same event, which is
+  /// how one bad tap used to steer a week of recommendations. Null on an event
+  /// written before this existed, or when the app was killed mid-song: unknown
+  /// is not the same as "skipped" (see [TasteProfile]).
+  final int? heardMs;
+  final int? lengthMs;
+
+  /// A real listen by the usual streaming rule: half a minute, or half the
+  /// song, whichever comes first. Null (unknown) is not a listen and not a
+  /// skip.
+  bool? get listened => heardMs == null
+      ? null
+      : heardMs! >= 30000 || (lengthMs != null && lengthMs! > 0 && heardMs! * 2 >= lengthMs!);
+
+  /// Left almost at once: under twenty seconds AND under a third of the song.
+  /// That is the listener saying no.
+  bool get skipped =>
+      heardMs != null &&
+      heardMs! < 20000 &&
+      (lengthMs == null || lengthMs! <= 0 || heardMs! * 3 < lengthMs!);
+
+  PlayEvent withHeard(int heard, int length) => PlayEvent(ts, videoId, title, artist,
+      heardMs: heard, lengthMs: length > 0 ? length : null);
 
   Map<String, dynamic> toJson() => {
         'ts': ts,
         'v': videoId,
         if (title != null) 't': title,
         if (artist != null) 'a': artist,
+        if (heardMs != null) 'ms': heardMs,
+        if (lengthMs != null) 'd': lengthMs,
       };
 
   factory PlayEvent.fromJson(Map<String, dynamic> j) => PlayEvent(
@@ -27,6 +56,8 @@ class PlayEvent {
         (j['v'] as String?) ?? '',
         j['t'] as String?,
         j['a'] as String?,
+        heardMs: (j['ms'] as num?)?.toInt(),
+        lengthMs: (j['d'] as num?)?.toInt(),
       );
 }
 
@@ -82,6 +113,33 @@ class PlayLog {
     if (list.length > _maxEvents) {
       list.removeRange(0, list.length - _maxEvents);
     }
+    await _flush(list);
+  }
+
+  /// How much of [videoId] was actually heard, written onto the play it
+  /// belongs to. Called when the song stops being the current one, so the
+  /// event that started as "this began playing" ends up saying whether it was
+  /// listened to or walked out on. Only the newest matching play inside the
+  /// last six hours is touched — a replay tomorrow is its own event.
+  Future<void> noteHeard(String videoId, int heardMs, int lengthMs,
+      {int? nowMs}) async {
+    if (videoId.isEmpty || heardMs <= 0) return;
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final list = await events();
+    for (var i = list.length - 1; i >= 0; i--) {
+      final e = list[i];
+      if (e.videoId != videoId) continue;
+      if (now - e.ts > 6 * 60 * 60 * 1000) return; // too old to be this play
+      // Keep the furthest point reached: a song left and resumed should not
+      // be demoted to the shorter of the two listens.
+      final best = (e.heardMs ?? 0) > heardMs ? e.heardMs! : heardMs;
+      list[i] = e.withHeard(best, lengthMs > 0 ? lengthMs : (e.lengthMs ?? 0));
+      await _flush(list);
+      return;
+    }
+  }
+
+  Future<void> _flush(List<PlayEvent> list) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_key, jsonEncode(list.map((e) => e.toJson()).toList()));
