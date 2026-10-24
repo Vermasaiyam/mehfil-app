@@ -25,7 +25,7 @@ void main() {
     final named = MehfilAudioHandler.prewarmName('q:Kesariya|Arijit Singh');
     expect(named.contains(':'), isFalse);
     expect(named.contains('|'), isFalse);
-    expect(named.startsWith('pre_'), isTrue);
+    expect(named.startsWith('pre.'), isTrue);
     // Different songs, different files — or one would be played as the other.
     expect(named, isNot(MehfilAudioHandler.prewarmName('q:Chaleya|Arijit Singh')));
   });
@@ -36,6 +36,10 @@ void main() {
     expect(MehfilAudioHandler.isPrewarmFile(MehfilAudioHandler.prewarmName('x')), isTrue);
     expect(MehfilAudioHandler.isPrewarmFile(MehfilAudioHandler.muxedKey('dQw4w9WgXcQ')), isTrue);
     expect(MehfilAudioHandler.isPrewarmFile('dQw4w9WgXcQ'), isFalse);
-    expect(MehfilAudioHandler.isPrewarmFile('_pre_fix'), isFalse); // a real id can start with _
+    // A video id is 11 characters of [A-Za-z0-9_-] and can legally begin with
+    // the same letters as the prefix. Only the DOT puts these names outside
+    // id-space — without it the sweep would delete a saved song.
+    expect(MehfilAudioHandler.isPrewarmFile('pre_abc1234'), isFalse);
+    expect(MehfilAudioHandler.isPrewarmFile('_pre_fix'), isFalse);
   });
 }

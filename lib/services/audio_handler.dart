@@ -1621,13 +1621,16 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   /// The filename a prewarmed audio file is kept under. Hashed because a song
   /// key can be a NAME (`q:title|artist`, with characters a filename cannot
-  /// take) and prefixed so it can never look like a video id — the offline
-  /// index holds ids alone, so these files are never listed, counted or
-  /// evicted as saved songs. They are swept by Clear offline with everything
-  /// else in the directory.
+  /// take), and prefixed with a DOT because that is the one character a video
+  /// id cannot contain: the sweep deletes by this prefix, and a saved song
+  /// whose id merely began with the same letters ("pre_abc1234" is a perfectly
+  /// legal id) would otherwise be deleted out from under its owner. Being
+  /// outside id-space also keeps these files out of the offline index, so they
+  /// are never listed, counted or evicted as saved songs — Clear offline
+  /// sweeps them with everything else in the directory.
   @visibleForTesting
   static String prewarmName(String songKey) =>
-      'pre_${songKey.hashCode.toUnsigned(32).toRadixString(16)}';
+      'pre.${songKey.hashCode.toUnsigned(32).toRadixString(16)}';
 
   /// PULL THE NEXT SONG'S BYTES, NOT JUST ITS ADDRESS.
   ///
@@ -1704,7 +1707,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// index holds — so nothing saved can ever match.
   @visibleForTesting
   static bool isPrewarmFile(String name) =>
-      name.startsWith('pre_') || name.endsWith('.mux');
+      name.startsWith('pre.') || name.endsWith('.mux');
 
   /// The cache key a prewarmed muxed file is kept under. A dot cannot appear in
   /// a YouTube video id, so this file can never be taken for the song's cached
