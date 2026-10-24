@@ -1337,47 +1337,53 @@ class PlayerController extends ChangeNotifier {
   /// when there's no listening yet. De-duplicated; empty offline / on failure.
   Future<List<Track>> _radioTracks() async {
     if (!online) return const [];
-    final seeds = <String>[];
+    final random = Random();
+    // Seeds come in two kinds, and the difference matters.
+    //   deep — the artists of the song that just played. Read from their OWN
+    //          catalogue (50 a page), because the listener asked for them and
+    //          wants more than the three hits a name search keeps returning.
+    //   wide — artists of the same GENRE. Read with a plain search, i.e. their
+    //          best-known songs: a catalogue read goes deep enough to surface
+    //          their devotional or qawwali work, which is not what a Bollywood
+    //          song leads into (measured — "Kesariya" brought back bhajans).
+    final deep = <String>[];
+    final wide = <String>[];
     // A credit is a LIST of names ("Pritam, Arijit Singh"), and an artist's
     // catalogue is found by EXACT name — the joined string matches nobody, so
     // seeding it raw quietly fell back to a plain song search. Split it.
-    void addSeeds(String? credit) {
+    void add(List<String> into, String? credit) {
       for (final n in artistNames(credit)) {
-        if (!seeds.contains(n)) seeds.add(n);
+        if (!deep.contains(n) && !wide.contains(n)) into.add(n);
       }
     }
 
-    // The song that just played leads the seeds — so a radio after a searched
-    // song explores THAT artist first, matching what the listener just chose,
-    // rather than an unrelated top artist from their history.
-    final random = Random();
-    addSeeds(current?.artist);
-    // …and the GENRE it belongs to, not only its own names: two other artists
-    // of that genre, drawn at RANDOM, so a searched song leads into its own
-    // kind of music — and into a different corner of it every time. This is
-    // what keeps a Bollywood search Bollywood instead of wandering off into
-    // whatever the listener happened to play last week.
+    add(deep, current?.artist);
+    // Two other artists of the song's own genre, drawn at RANDOM, so a search
+    // leads into its own kind of music — and a different corner of it each run.
     for (final id in genresFromArtists(artistNames(current?.artist)).take(2)) {
       final mates = [...?genreById(id, market())?.artists]..shuffle(random);
       for (final m in mates.take(2)) {
-        addSeeds(m);
+        if (wide.length < 3) add(wide, m);
       }
     }
-    for (final a in await topArtists(limit: 3, minSongs: 1)) {
-      addSeeds(a);
-      if (seeds.length >= 5) break;
+    // History and the queue that just ended are the FALLBACK, not a co-seed:
+    // when the listener has just chosen a song, the radio is about that song.
+    // Mixing in last week's favourites is how a Bollywood search came back
+    // half Punjabi.
+    if (deep.length + wide.length < 3) {
+      for (final a in await topArtists(limit: 3, minSongs: 1)) {
+        add(wide, a);
+      }
+      for (final t in tracks) {
+        add(wide, t.artist);
+        if (deep.length + wide.length >= 4) break;
+      }
     }
-    for (final t in tracks) {
-      addSeeds(t.artist);
-      if (seeds.length >= 5) break;
-    }
-    if (seeds.isEmpty) seeds.addAll(popularSeedsFor(market()).take(3));
-    // The artists' own catalogues (50 songs a page), not a search of their
-    // names: a name search returns the same handful of mega-hits every time,
-    // which is exactly the "same list plays again" report. jioSaavnArtistSongs
-    // falls back to the plain search, so this is never worse than before.
-    final lists = await Future.wait(
-        seeds.take(5).map((a) => handler.jioSaavnArtistSongs(a)));
+    if (deep.isEmpty && wide.isEmpty) wide.addAll(popularSeedsFor(market()).take(3));
+    final lists = await Future.wait([
+      ...deep.take(2).map((a) => handler.jioSaavnArtistSongs(a)),
+      ...wide.take(3).map(searchJioSaavn),
+    ]);
     // The songs played most recently — kept out of the radio, so it opens with
     // something new rather than what just finished.
     final recent = {

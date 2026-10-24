@@ -323,11 +323,15 @@ is found by exact name, so a joined "Pritam, Arijit Singh" matched nobody),
 reads each one's own CATALOGUE (`jioSaavnArtistSongs`, 50 a page; a search of
 an artist's NAME only repeats their mega-hits) and hands the lists to
 `PlayerController.pickRadio`: interleaved by rank, the last 80 played songs
-dropped, then a random draw biased toward the front. Two more seeds come from
-the GENRE the current artists belong to (`genresFromArtists` → two of that
-genre's other artists, drawn at random), so a searched song leads into its own
-kind of music and into a different corner of it each run — the seeds vary, not
-just the order. Relevance kept, repetition gone. Mirrored in the website's `lib/radioPick.ts` — change one and
+dropped, then a random draw biased toward the front. Up to three more seeds come
+from the GENRE the current artists belong to (`genresFromArtists` → that
+genre's other artists, drawn at random) and are read with a PLAIN SEARCH,
+their best-known songs: a catalogue read of a genre mate goes deep enough to
+surface their devotional and qawwali work, which a Bollywood song does not
+lead into (measured — "Kesariya" came back with bhajans). History seeds are a
+fallback now, not a co-seed. So a searched song leads into its own kind of
+music, and into a different corner of it each run — the seeds vary, not just
+the order. Relevance kept, repetition gone. Mirrored in the website's `lib/radioPick.ts` — change one and
 change the other, or the same listener gets a different radio on each device.
 
 `tasteForEditing` validates a saved taste against **every** market's artists, not
