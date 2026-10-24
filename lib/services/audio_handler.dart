@@ -2029,8 +2029,20 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   @override
   Future<void> onTaskRemoved() async {
     await stop();
+    // AWAITED, unlike every other state push. The home-screen widget hears
+    // about playback through a stream listener nobody waits for, and the
+    // process is about to end — so the widget kept showing a pause button over
+    // a song that had stopped. This is the one push that must land first.
+    try {
+      await onPlaybackGone?.call();
+    } catch (_) {/* a widget must never hold up a shutdown */}
     await super.onTaskRemoved();
   }
+
+  /// Called once playback is over for good — the app swiped out of recents —
+  /// while there is still a moment to tell anything outside the app. Awaited:
+  /// see [onTaskRemoved].
+  Future<void> Function()? onPlaybackGone;
 
   /// The index the queue would advance to next — honouring shuffle order and
   /// wrap-around under Repeat-All — so the controller can PRE-WARM that exact

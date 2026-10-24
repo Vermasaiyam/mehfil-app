@@ -35,6 +35,11 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                 val playing = widgetData.getBoolean("playing", false)
                 val liked = widgetData.getBoolean("liked", false)
                 val suggest = widgetData.getBoolean("suggest", false)
+                // False once the app has been swiped out of recents: playback
+                // is over and the media session with it, so a transport key
+                // would land nowhere. Defaults to true, which is how every
+                // widget that has never seen this flag keeps behaving.
+                val alive = widgetData.getBoolean("alive", true)
                 val artPath = widgetData.getString("artPath", null)
 
                 setTextViewText(R.id.widget_title, title)
@@ -74,7 +79,11 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
 
                 // Controls → the media session audio_service already owns.
                 setOnClickPendingIntent(
-                    R.id.widget_prev, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                    R.id.widget_prev,
+                    if (alive) mediaButton(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                    else HomeWidgetLaunchIntent.getActivity(
+                        context, MainActivity::class.java, Uri.parse("mehfil://widget/open")
+                    )
                 )
                 // Idle suggestion: a media key does nothing with no queue, so the
                 // play button instead launches the app to START the suggestion.
@@ -86,13 +95,28 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                             context, MainActivity::class.java, Uri.parse("mehfil://widget/play-recommended")
                         )
                     )
+                } else if (!alive) {
+                    // Nothing is running to receive a media key — the app was
+                    // swiped away. Bring it back and let it pick the song up
+                    // where it stopped, rather than leaving a button that
+                    // looks live and does nothing.
+                    setOnClickPendingIntent(
+                        R.id.widget_playpause,
+                        HomeWidgetLaunchIntent.getActivity(
+                            context, MainActivity::class.java, Uri.parse("mehfil://widget/resume")
+                        )
+                    )
                 } else {
                     setOnClickPendingIntent(
                         R.id.widget_playpause, mediaButton(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                     )
                 }
                 setOnClickPendingIntent(
-                    R.id.widget_next, mediaButton(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+                    R.id.widget_next,
+                    if (alive) mediaButton(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+                    else HomeWidgetLaunchIntent.getActivity(
+                        context, MainActivity::class.java, Uri.parse("mehfil://widget/open")
+                    )
                 )
 
                 // "Up next" strip: one square thumbnail per upcoming song (Flutter

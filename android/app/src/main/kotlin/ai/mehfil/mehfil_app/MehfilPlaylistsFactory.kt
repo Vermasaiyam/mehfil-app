@@ -21,11 +21,16 @@ class MehfilPlaylistsFactory(private val context: Context) :
 
     private var rows = JSONArray()
 
+    private var alive = true
+
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
         val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
         val json = prefs.getString("playlists", "[]") ?: "[]"
+        // False once the app has been swiped out of recents: nothing is playing
+        // any more, so no row may keep claiming it is. Defaults to true.
+        alive = prefs.getBoolean("alive", true)
         rows = try {
             JSONArray(json)
         } catch (e: Exception) {
@@ -43,7 +48,7 @@ class MehfilPlaylistsFactory(private val context: Context) :
 
         // The list playing right now gets a gold "playing" glyph in place of the
         // play triangle — kept in step with the now-playing widget.
-        if (row.optString("state", "") == "playing") {
+        if (alive && row.optString("state", "") == "playing") {
             views.setImageViewResource(R.id.row_play, R.drawable.widget_ic_pause)
             views.setInt(R.id.row_play, "setColorFilter", 0xFFE7C46A.toInt())
         } else {

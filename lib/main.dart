@@ -353,6 +353,10 @@ Future<void> bootstrap() async {
     final homeWidget = HomeWidgetService();
     audioHandler.mediaItem.listen((_) => homeWidget.updateFrom(audioHandler));
     audioHandler.playbackState.listen((_) => homeWidget.updateFrom(audioHandler));
+    // The last word, awaited by the handler before the service goes: those two
+    // listeners are fire-and-forget, so on a swipe-out of recents the process
+    // died mid-write and the widget kept a pause button over a stopped song.
+    audioHandler.onPlaybackGone = () => homeWidget.pushGone(audioHandler);
 
     // Analytics: count a LISTENER as an active user, even in the background.
     // Firebase auto-logs engagement only while the app is in the FOREGROUND, so a
@@ -672,6 +676,39 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     }
   }
 
+  /// The widget's play button after the app was swiped out of recents: there
+  /// was no media session left to take a transport key, so the button opened
+  /// the app instead (see MehfilWidgetProvider) and lands here.
+  ///
+  /// The saved queue is restored asynchronously during startup, so this
+  /// usually arrives before there is anything to play. Waiting for the restore
+  /// — briefly, and only until the first song appears — is the difference
+  /// between the button working and the app opening on a silent player.
+  void _resumeFromWidget() {
+    void start() {
+      if (_controller.playing || _controller.tracks.isEmpty) return;
+      unawaited(_controller.toggle().then((_) {
+        if (!mounted) return;
+        final nav = navigatorKey.currentState;
+        if (nav != null) pushOnceNav(nav, PlayerScreen.route());
+      }));
+    }
+
+    if (_controller.tracks.isNotEmpty) return start();
+    Timer? giveUp;
+    void onReady() {
+      if (_controller.tracks.isEmpty) return;
+      _controller.removeListener(onReady);
+      giveUp?.cancel();
+      start();
+    }
+
+    _controller.addListener(onReady);
+    // Nothing to resume (no saved session, or a restore that failed): stop
+    // listening rather than playing something minutes later out of nowhere.
+    giveUp = Timer(const Duration(seconds: 8), () => _controller.removeListener(onReady));
+  }
+
   /// The listener's most-recent artist (for a personalised come-back nudge), or
   /// null when none is known yet. Fails soft — a nudge without it is generic.
   Future<String?> _favArtist() async {
@@ -691,6 +728,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     switch (uri.pathSegments.first) {
       case 'like':
         unawaited(_controller.toggleLikeCurrent());
+      case 'resume':
+        _resumeFromWidget();
+      case 'open':
+        break; // the launch itself is the whole action
       case 'play-recommended':
         // The now-playing widget's idle suggestion: start On Repeat and show the
         // player. A media key can't do this with no queue, so it launches here.

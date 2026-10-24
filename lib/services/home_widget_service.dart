@@ -24,7 +24,18 @@ class HomeWidgetService {
   String? _lastArtUrl;
   String? _lastQueueSig;
 
-  Future<void> updateFrom(MehfilAudioHandler handler) async {
+  /// Set once [pushGone] has run: there is no media session left. The stream
+  /// listener behind us can still emit a state or two on the way down, and
+  /// those must not advertise a session that has gone — so this outlasts them.
+  /// Lifted if something is genuinely playing again, since Android does not
+  /// promise the process actually dies after the task is removed.
+  bool _gone = false;
+
+  /// [force] pushes even when nothing changed, and [alive] says whether a media
+  /// session is still there to receive the widget's buttons. Both are for the
+  /// last push of all — see [pushGone].
+  Future<void> updateFrom(MehfilAudioHandler handler,
+      {bool force = false, bool alive = true}) async {
     final t = handler.current;
     final title = t?.title ?? 'Nothing playing';
     final artist = t?.artist ?? '';
@@ -38,10 +49,13 @@ class HomeWidgetService {
     // The upcoming songs (absolute queue index + cover) for the "up next" strip.
     final upcoming = _upcoming(handler);
     final queueSig = upcoming.map((e) => '${e.key}:${e.value}').join(',');
-    final key = '$title|$artist|$playing|$liked|$queueSig';
-    if (key == _last && artUrl == _lastArtUrl) return;
+    if (_gone && playing) _gone = false; // a session is back
+    final live = alive && !_gone;
+    final key = '$title|$artist|$playing|$liked|$queueSig|$live';
+    if (!force && key == _last && artUrl == _lastArtUrl) return;
     _last = key;
     try {
+      await HomeWidget.saveWidgetData<bool>('alive', live);
       await HomeWidget.saveWidgetData<String>('title', title);
       await HomeWidget.saveWidgetData<String>('artist', artist);
       await HomeWidget.saveWidgetData<bool>('playing', playing);
@@ -92,6 +106,32 @@ class HomeWidgetService {
     return out;
   }
 
+  /// THE LAST PUSH, AND THE ONE THAT USED TO BE LOST.
+  ///
+  /// Swiping the app out of recents stops playback, and the widget heard about
+  /// it the same way as any other change: through a stream listener nobody
+  /// awaits. The process died mid-write, so the widget kept the last state it
+  /// had been told — a pause button over a song that had stopped — until
+  /// something else happened to play.
+  ///
+  /// This is that push, awaited by the handler before it lets the service go,
+  /// forced past the de-dupe (the listener may already have claimed the same
+  /// key without finishing its writes), and carrying `alive: false`: there is
+  /// no media session left for a transport button to reach, so the widget
+  /// switches its play button to opening the app instead of sending a key into
+  /// nothing.
+  Future<void> pushGone(MehfilAudioHandler handler) async {
+    _gone = true;
+    await updateFrom(handler, force: true, alive: false);
+    // The playlists widget marks the row that is playing, and it reads the same
+    // flag — but it is a different provider, so it has to be told to redraw or
+    // it keeps a gold "playing" glyph on a list that stopped.
+    try {
+      await HomeWidget.updateWidget(
+          androidName: _playlistsAndroidName, iOSName: _playlistsIOSName);
+    } catch (_) {/* a widget must never hold up a shutdown */}
+  }
+
   /// When nothing is playing, offer the top "On Repeat" recommendation on the
   /// now-playing widget — its play button starts it — instead of a dead-end
   /// "Nothing playing". De-duped by the suggested song, and skipped the moment a
@@ -115,6 +155,7 @@ class HomeWidgetService {
       // suggest=true tells the provider to make the play button START this
       // recommendation (a widget-launch the app handles), not send a media key.
       await HomeWidget.saveWidgetData<bool>('suggest', true);
+      await HomeWidget.saveWidgetData<bool>('alive', true);
       // Nothing is queued in the idle state — clear any leftover "up next" strip.
       _lastQueueSig = '';
       await HomeWidget.saveWidgetData<String>('queueArt', '[]');
