@@ -888,9 +888,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     _cancelStall(); // a new load supersedes any pending stall check
     _broadcastState(_player.playbackEvent); // flip the button to pause at once
     await _player.pause();
-    try {
-      await _player.seek(Duration.zero);
-    } catch (_) {/* nothing loaded yet — there is no clock to rewind */}
+    // NOT AWAITED. Rewinding a stream makes just_audio re-buffer at position
+    // zero — measured at ~370ms on a real phone (12:49:13 on the Redmi) — and
+    // every millisecond of it is spent on the song we are about to throw away,
+    // before the new one is even asked for. The clock still resets, we just
+    // stop queueing behind it; while [_loading] is set the broadcast reports
+    // the new song's position anyway, and the new source starts at zero.
+    unawaited(_player.seek(Duration.zero).catchError((_) {
+      /* nothing loaded yet — there is no clock to rewind */
+    }));
     if (token != _loadToken) {
       mlog('SWITCH', 'SUPERSEDED during reset token=$token — aborting (a newer tap won)');
       return; // a newer tap superseded us while the old song was being silenced
