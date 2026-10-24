@@ -18,4 +18,24 @@ void main() {
     expect(RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(key), isFalse);
     expect(key.startsWith(id), isTrue); // still says which song it belongs to
   });
+
+  test('a pulled-ahead audio file is named outside the space of video ids', () {
+    // The key can be a NAME ("q:Kesariya|Arijit Singh"), whose characters a
+    // filename cannot take — so the name is hashed, never the key itself.
+    final named = MehfilAudioHandler.prewarmName('q:Kesariya|Arijit Singh');
+    expect(named.contains(':'), isFalse);
+    expect(named.contains('|'), isFalse);
+    expect(named.startsWith('pre_'), isTrue);
+    // Different songs, different files — or one would be played as the other.
+    expect(named, isNot(MehfilAudioHandler.prewarmName('q:Chaleya|Arijit Singh')));
+  });
+
+  test('the sweep knows its own files from a song saved offline', () {
+    // Everything this class pulls ahead, and nothing else: a saved song is
+    // stored under its bare video id, which neither shape can ever look like.
+    expect(MehfilAudioHandler.isPrewarmFile(MehfilAudioHandler.prewarmName('x')), isTrue);
+    expect(MehfilAudioHandler.isPrewarmFile(MehfilAudioHandler.muxedKey('dQw4w9WgXcQ')), isTrue);
+    expect(MehfilAudioHandler.isPrewarmFile('dQw4w9WgXcQ'), isFalse);
+    expect(MehfilAudioHandler.isPrewarmFile('_pre_fix'), isFalse); // a real id can start with _
+  });
 }

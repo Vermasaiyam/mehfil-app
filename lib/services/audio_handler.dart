@@ -986,6 +986,23 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         }
       }
 
+      // 1b. Pulled by the prewarm while the song before this one played: the
+      //     same bytes the source below would fetch, already on disk.
+      final warmKey = songKey(track);
+      final warm = warmKey == null ? null : _prewarmed[warmKey];
+      if (warm != null && await warm.exists()) {
+        try {
+          await _player.setFilePath(warm.path);
+          if (!videoMode) await _player.play();
+          mlog('play', 'played from prewarm "${track.title}"');
+          mlog('SWITCH', 'PREWARMED "${track.title}" straight off disk');
+          return;
+        } catch (e) {
+          mlog('play', 'prewarm file failed "${track.title}": '
+              '${e.toString().split("\n").first} — resolving');
+        }
+      }
+
       // 2. JioSaavn — the primary source. A direct CDN URL that plays instantly
       //    in the player, with none of YouTube's PO-token/IP-lock/rate-limit
       //    problems, and it needs only the song name (no videoId). Falls through
@@ -1155,6 +1172,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           await (await audioCache.fileFor(videoId)).exists()) {
         return; // bytes already on disk — the play is instant anyway
       }
+      // A track picked from JioSaavn search already carries the exact URL the
+      // play path will use — no search needed, just the bytes.
+      final hint = track.saavnUrl;
+      if (hint != null) return _prefetchAudio(track, hint);
       // Primary: JioSaavn (memoised). A hit means YouTube is never used, so stop.
       // Keep the duration gate even for an uploader single (see _playViaJioSaavn)
       // so a wrong-length cover of the same title is refused here too — else this
@@ -1169,7 +1190,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         // recording over the real song — audio then always matches the video.
         strictLength: track.videoId != null,
       );
-      if (js != null) return;
+      if (js != null) return _prefetchAudio(track, js);
       // Backing off after a rate limit — do NOT warm YouTube; a prewarm request
       // during the limit only restarts its clock. A JioSaavn miss under the
       // back-off means this song can't play right now (audio AND video both
@@ -1587,6 +1608,103 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     mlog('play', 'no audio and no video for "${track.title}" → skip');
     _skipUnplayable(track);
   }
+
+  /// songKey → audio bytes already on disk, pulled by the prewarm. At most a
+  /// couple at a time: each new pull drops every file that is neither itself
+  /// nor the song currently playing.
+  final Map<String, File> _prewarmed = {};
+
+  /// The song a pull is running for. A pull for a different song replaces it,
+  /// which cancels the old one — a skip must not leave the song nobody is
+  /// waiting for still downloading.
+  String? _pullingKey;
+
+  /// The filename a prewarmed audio file is kept under. Hashed because a song
+  /// key can be a NAME (`q:title|artist`, with characters a filename cannot
+  /// take) and prefixed so it can never look like a video id — the offline
+  /// index holds ids alone, so these files are never listed, counted or
+  /// evicted as saved songs. They are swept by Clear offline with everything
+  /// else in the directory.
+  @visibleForTesting
+  static String prewarmName(String songKey) =>
+      'pre_${songKey.hashCode.toUnsigned(32).toRadixString(16)}';
+
+  /// PULL THE NEXT SONG'S BYTES, NOT JUST ITS ADDRESS.
+  ///
+  /// Resolving a song ahead of time only ever saved the lookup; the player
+  /// still opened a connection and waited for its first buffer at the gap
+  /// between two songs, which is where the whole wait was. JioSaavn is a plain
+  /// CDN, so its file comes down in a fraction of a song — fetch it during the
+  /// previous one and the switch is a local file read.
+  ///
+  /// The same bytes either way, moved earlier. Best-effort in every direction:
+  /// no pull while one is running for another song, none for a song already
+  /// saved offline (a file read already), and a failure just leaves the play
+  /// path to stream as it always did.
+  Future<void> _prefetchAudio(Track track, String url) async {
+    final key = songKey(track);
+    if (key == null || _prewarmed.containsKey(key) || _pullingKey == key) return;
+    final vid = track.videoId;
+    if (vid != null &&
+        await audioCache.isCached(vid) &&
+        await (await audioCache.fileFor(vid)).exists()) {
+      return; // already on disk as a saved song
+    }
+    _pullingKey = key;
+    try {
+      final file = await audioCache.fileFor(prewarmName(key));
+      final ok = await _resolver.downloadUrlTo(url, file,
+          cancelled: () => _pullingKey != key);
+      if (!ok || _pullingKey != key) return;
+      _prewarmed[key] = file;
+      mlog('play', 'prewarm: audio ready "${track.title}" bytes=${await file.length()}');
+    } catch (_) {/* best-effort */} finally {
+      if (_pullingKey == key) _pullingKey = null;
+      await _dropPrewarmed(keep: key);
+    }
+  }
+
+  /// Delete every pulled-ahead file except [keep], the one the player may be
+  /// reading right now — the song playing — and the muxed file waiting for a
+  /// video-only song.
+  ///
+  /// It sweeps the directory too, not just this run's map: the map is memory,
+  /// so after a restart nothing claims the files the last run left and nothing
+  /// would ever delete them. They are not in the offline index either, so the
+  /// cache's own eviction does not see them — this is the only thing that does.
+  Future<void> _dropPrewarmed({required String keep}) async {
+    final current =
+        _index >= 0 && _index < _queue.length ? songKey(_queue[_index]) : null;
+    final live = <String>{};
+    for (final k in _prewarmed.keys.toList()) {
+      if (k == keep || k == current) {
+        live.add(_prewarmed[k]!.path);
+        continue;
+      }
+      final f = _prewarmed.remove(k);
+      try {
+        await f?.delete();
+      } catch (_) {/* already gone */}
+    }
+    final mux = _muxedReady?.file.path;
+    if (mux != null) live.add(mux);
+    try {
+      await for (final e in (await audioCache.fileFor('x')).parent.list()) {
+        final name = e.path.split('/').last;
+        if (!isPrewarmFile(name) || live.contains(e.path)) continue;
+        try {
+          await e.delete();
+        } catch (_) {/* already gone */}
+      }
+    } catch (_) {/* a sweep is never worth an error */}
+  }
+
+  /// A file this class pulled ahead, rather than a song saved offline. Both
+  /// shapes are outside the space of video ids — the only thing the offline
+  /// index holds — so nothing saved can ever match.
+  @visibleForTesting
+  static bool isPrewarmFile(String name) =>
+      name.startsWith('pre_') || name.endsWith('.mux');
 
   /// The cache key a prewarmed muxed file is kept under. A dot cannot appear in
   /// a YouTube video id, so this file can never be taken for the song's cached
