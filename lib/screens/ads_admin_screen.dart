@@ -138,8 +138,22 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
           'useBuiltin': c.audio.useBuiltin,
           'maxSeconds': c.audio.maxSeconds,
           'item': c.audio.item.toMap(),
+          'items': _audioSpots(c),
         },
       };
+
+  /// The audio spots as the editor holds them. A document written before an
+  /// admin could add more than one has its single clip and card here as the
+  /// first spot, so opening this screen and saving does not quietly drop it.
+  static List<Map<String, Object?>> _audioSpots(AdsConfig c) {
+    if (c.audio.items.isNotEmpty) {
+      return [for (final i in c.audio.items) i.toMap()];
+    }
+    if (c.audio.clipUrl.isEmpty) return [];
+    return [
+      {...c.audio.item.toMap(), 'clipUrl': c.audio.clipUrl}
+    ];
+  }
 
   Map<String, Object?> _sec(String name) =>
       (_doc[name] as Map).cast<String, Object?>();
@@ -155,7 +169,8 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
   /// uses — an admin is still a person typing into a box.
   String? _profanity() {
     for (final section in const [
-      'banner', 'popup', 'corner', 'listCard', 'playerStrip', 'searchEmpty'
+      'banner', 'popup', 'corner', 'listCard', 'playerStrip', 'searchEmpty',
+      'audio'
     ]) {
       for (final item in _items(section)) {
         for (final key in const ['title', 'subtitle', 'cta']) {
@@ -609,18 +624,24 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         ),
       );
 
-  Widget _itemsEditor(String section) {
+  Widget _itemsEditor(String section, {bool audio = false}) {
     final items = _items(section);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           items.isEmpty
-              ? 'No creatives — the built-in NirmaanAI card is shown.'
-              : 'Creatives (${items.length}/$kMaxAdItems)',
+              ? (audio
+                  ? 'No spots of your own — only the built-in NirmaanAI one plays.'
+                  : 'No creatives — the built-in NirmaanAI card is shown.')
+              : audio
+                  ? 'Spots (${items.length}/$kMaxAdItems) — they play in turn, '
+                      'one per break'
+                  : 'Creatives (${items.length}/$kMaxAdItems)',
           style: TextStyle(color: Cream.c400, fontSize: 12),
         ),
-        for (var i = 0; i < items.length; i++) _itemEditor(section, i, items[i]),
+        for (var i = 0; i < items.length; i++)
+          _itemEditor(section, i, items[i], audio: audio),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
@@ -628,14 +649,15 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                 ? null
                 : () => setState(() => items.add({'kind': 'builtin'})),
             icon: const Icon(Icons.add),
-            label: const Text('Add creative'),
+            label: Text(audio ? 'Add a spot' : 'Add creative'),
           ),
         ),
       ],
     );
   }
 
-  Widget _itemEditor(String section, int index, Map<String, Object?> item) {
+  Widget _itemEditor(String section, int index, Map<String, Object?> item,
+      {bool audio = false}) {
     final kind = (item['kind'] ?? 'builtin').toString();
     final preview = AdItem.parse(item) ?? const AdItem();
     return Padding(
@@ -667,6 +689,13 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                 ),
               ],
             ),
+            if (audio)
+              _text(
+                label: 'Sound file (https, mp3/m4a/ogg — blank = the built-in '
+                    'NirmaanAI clip)',
+                value: (item['clipUrl'] ?? '').toString(),
+                onChanged: (v) => setState(() => item['clipUrl'] = v),
+              ),
             if (kind != 'builtin')
               _text(
                 label: kind == 'video'
@@ -794,14 +823,11 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         SwitchListTile(
           value: a['useBuiltin'] != false,
           onChanged: (v) => _set('audio', 'useBuiltin', v),
-          title: const Text('Use the built-in NirmaanAI clip'),
-          subtitle: const Text('Off = play the clip URL below.'),
+          title: const Text('Include the built-in NirmaanAI spot'),
+          subtitle: const Text(
+              'It plays in turn with your own spots below. Off = only yours.'),
         ),
-        _text(
-          label: 'Clip URL (https, mp3/m4a/ogg)',
-          value: (a['clipUrl'] ?? '').toString(),
-          onChanged: (v) => _set('audio', 'clipUrl', v),
-        ),
+        _itemsEditor('audio', audio: true),
       ],
     ]);
   }

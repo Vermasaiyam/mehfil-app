@@ -474,6 +474,14 @@ document, so one change lands on both.
 - `screens/ads_admin_screen.dart` — reachable from the account sheet, and only
   for an admin. The rules gate the write; the UI gate is just manners.
 
+**The spots rotate.** `audio.items` is a LIST of creatives, each with its own
+sound (`AdItem.clipUrl`) and its own card, and `audio.useBuiltin` keeps the
+bundled `assets/audio/nirmaan_spot.m4a` in that rotation rather than instead of
+it. `AdsConfig.audioCreatives` resolves the order (built-in first, then theirs,
+with the old single `clipUrl` document folded in as one spot) and the service
+walks it one per break, remembering where it got to in
+`mehfil.ads.audio.ix.v1`. Keeping none is a real answer: no spot plays.
+
 **An ad is never a song.** Audio ads play on a second `AudioPlayer` inside
 `MehfilAudioHandler`, so the queue, history, On Repeat, the song index and the
 listening stats never see one. They are blocked during a jam, during the

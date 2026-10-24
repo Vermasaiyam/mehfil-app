@@ -32,6 +32,7 @@ class AdItem {
     this.link = '',
     this.overlay = true,
     this.showCta = true,
+    this.clipUrl = '',
   });
 
   final AdKind kind;
@@ -55,6 +56,12 @@ class AdItem {
   /// so filling the text fields is all it takes; off leaves the picture bare
   /// for a creative that already has its message burnt in.
   final bool overlay;
+
+  /// The SOUND, for a spot between songs: an https audio file the admin
+  /// uploaded somewhere. Empty on an audio creative means the bundled
+  /// NirmaanAI spot, which is why "use the built-in" is a creative like any
+  /// other and can sit in the rotation beside their own.
+  final String clipUrl;
 
   /// Whether this creative has anything to say over its picture.
   bool get hasWords =>
@@ -86,6 +93,7 @@ class AdItem {
       link: safeAdLink(raw['link']),
       overlay: raw['overlay'] != false,
       showCta: raw['showCta'] != false,
+      clipUrl: safeAdLink(raw['clipUrl']),
     );
   }
 
@@ -98,6 +106,7 @@ class AdItem {
         if (link.isNotEmpty) 'link': link,
         if (!overlay) 'overlay': false,
         if (!showCta) 'showCta': false,
+        if (clipUrl.isNotEmpty) 'clipUrl': clipUrl,
       };
 }
 
@@ -275,6 +284,7 @@ class AudioAdConfig {
     this.useBuiltin = true,
     this.maxSeconds = 30,
     this.item = const AdItem(),
+    this.items = const [],
   });
   final bool enabled;
   final bool app;
@@ -295,14 +305,25 @@ class AudioAdConfig {
 
   /// Skippable after this many seconds; 0 = not skippable (clip ≤ 15 s).
   final int skipAfterSeconds;
+  /// A single clip — the ONLY way to set a sound before an admin could add
+  /// more than one. Still read, so a document written by the old screen keeps
+  /// playing; [AdsConfig.audioCreatives] folds it into the rotation.
   final String clipUrl;
+
+  /// Keep the bundled NirmaanAI spot in the rotation. On by default, so there
+  /// is always something to play, and it sits alongside the admin's own clips
+  /// rather than instead of them.
   final bool useBuiltin;
 
   /// Longest a clip may run; the player stops it at this regardless.
   final int maxSeconds;
 
-  /// The card shown while it plays.
+  /// The card shown while the single [clipUrl] plays. Superseded by [items].
   final AdItem item;
+
+  /// The spots, rotated one per break the way a real ad server does: each one
+  /// its own sound ([AdItem.clipUrl]) and its own card.
+  final List<AdItem> items;
 }
 
 class AdsConfig {
@@ -345,6 +366,52 @@ class AdsConfig {
   /// The built-in creatives the admin kept, as creatives.
   List<AdItem> get houseCreatives =>
       [for (final id in houseAds) if (kHouseAdsById[id] != null) kHouseAdsById[id]!];
+
+  /// THE SPOTS BETWEEN SONGS, in the order they rotate.
+  ///
+  /// The bundled NirmaanAI clip comes first whenever it is kept, so there is
+  /// always something to play and an admin who has uploaded nothing still
+  /// gets a working spot. Their own clips follow, and the player walks the
+  /// list one per break — the way an ad server rotates creatives, rather than
+  /// playing the same thirty seconds every time.
+  ///
+  /// A creative with no sound of its own plays the bundled clip, so a card
+  /// without a file is still a usable spot rather than silence. The old
+  /// single-clip document (`clipUrl` + `item`, written before an admin could
+  /// add more than one) folds in here as one creative.
+  List<AdItem> get audioCreatives {
+    final out = <AdItem>[];
+    if (audio.useBuiltin) {
+      // The built-in spot wears whichever built-in card the admin kept, so
+      // the words on screen are the ones they chose.
+      final card = houseCreatives.isNotEmpty ? houseCreatives.first : kHouseAds.first;
+      out.add(AdItem(
+        title: card.title,
+        subtitle: card.subtitle,
+        cta: card.cta,
+        link: card.link,
+        showCta: card.showCta,
+      ));
+    }
+    for (final i in audio.items) {
+      out.add(i);
+    }
+    if (audio.items.isEmpty && audio.clipUrl.isNotEmpty) {
+      final card = audio.item;
+      out.add(AdItem(
+        kind: card.kind,
+        url: card.url,
+        title: card.title,
+        subtitle: card.subtitle,
+        cta: card.cta,
+        link: card.link,
+        overlay: card.overlay,
+        showCta: card.showCta,
+        clipUrl: audio.clipUrl,
+      ));
+    }
+    return out;
+  }
 
   /// Everything off — what the app renders with no document, a broken
   /// document, or no network and nothing cached.
@@ -444,6 +511,7 @@ class AdsConfig {
         useBuiltin: audio['useBuiltin'] != false,
         maxSeconds: _num(audio['maxSeconds'], 30, 5, 30),
         item: AdItem.parse(audio['item']) ?? const AdItem(),
+        items: _items(audio['items']),
       ),
     );
   }

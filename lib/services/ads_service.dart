@@ -30,6 +30,7 @@ class AdsService extends ChangeNotifier {
   static const _cacheKey = 'mehfil.ads.config.v1';
   static const _popupAtKey = 'mehfil.ads.popup.lastAt.v1';
   static const _audioLogKey = 'mehfil.ads.audio.log.v1'; // epoch ms, newest last
+  static const _audioIxKey = 'mehfil.ads.audio.ix.v1'; // which spot plays next
 
   /// A debug-only override, passed at build time. Never read in release-from-CI
   /// builds because nothing passes it there; see the class comment.
@@ -268,24 +269,41 @@ extension AudioAds on AdsService {
         'session=${_session.songsThisSession} hour=$adsThisHour/${cfg.maxPerHour} '
         'day=${log.length}/${cfg.maxPerDay}');
     if (!due) return null;
-    final useBuiltin = cfg.useBuiltin || cfg.clipUrl.isEmpty;
+    // The spots, in rotation order — the bundled NirmaanAI clip when it is
+    // kept, then whatever the admin uploaded. Turning every one of them off
+    // is a real answer: no sound plays, and the music simply goes on.
+    final creatives = config.audioCreatives;
+    if (creatives.isEmpty) return null;
+    final spot = creatives[_takeAudioSlot(creatives.length)];
     _session.songsSinceAd = 0;
     _session.lastAdAt = now;
     markAudioAdPlayed();
     trackAd('ad_impression', 'audio', 0);
     return AudioAdSpec(
-      assetPath: useBuiltin ? builtinClipAsset : null,
-      url: useBuiltin ? null : cfg.clipUrl,
-      // No card of its own: use a built-in the admin actually kept, not
-      // whichever one happens to be first in the code.
-      item: cfg.item.title.isEmpty && cfg.item.subtitle.isEmpty
-          ? (config.houseCreatives.isNotEmpty
+      // No clip of its own means the bundled one: a card an admin wrote
+      // without uploading a file is still a usable spot, not silence.
+      assetPath: spot.clipUrl.isEmpty ? builtinClipAsset : null,
+      url: spot.clipUrl.isEmpty ? null : spot.clipUrl,
+      // Nothing to show and nothing to say: fall back to a built-in the admin
+      // actually kept, not whichever one happens to be first in the code.
+      item: spot.hasWords || !spot.isBuiltin
+          ? spot
+          : (config.houseCreatives.isNotEmpty
               ? config.houseCreatives.first
-              : kHouseAds.first)
-          : cfg.item,
+              : kHouseAds.first),
       skipAfterSeconds: cfg.skipAfterSeconds,
       maxSeconds: cfg.maxSeconds,
     );
+  }
+
+  /// Which spot plays this time, and move the pointer on. Kept on the device
+  /// so the rotation survives a restart — otherwise every session would open
+  /// with the same spot and the later ones would hardly ever be heard.
+  int _takeAudioSlot(int count) {
+    if (count <= 1) return 0;
+    final at = (_prefs?.getInt(AdsService._audioIxKey) ?? 0) % count;
+    _prefs?.setInt(AdsService._audioIxKey, (at + 1) % count);
+    return at < 0 ? 0 : at;
   }
 
   /// For tests and for a fresh launch: forget this session's counting.

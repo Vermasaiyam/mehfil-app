@@ -271,6 +271,82 @@ void main() {
     });
   });
 
+  group('the spots between songs rotate', () {
+    AdsConfig withAudio(Map<String, Object?> audio) =>
+        AdsConfig.parse({'enabled': true, 'audio': {'enabled': true, ...audio}});
+
+    test('the built-in NirmaanAI spot is there by default', () {
+      final spots = withAudio(const {}).audioCreatives;
+      expect(spots, hasLength(1));
+      expect(spots.first.clipUrl, isEmpty); // empty = the bundled clip
+      expect(spots.first.title, kHouseAds.first.title);
+    });
+
+    test('their own spots play in turn, after the built-in one', () {
+      final spots = withAudio({
+        'items': [
+          {'kind': 'builtin', 'title': 'One', 'clipUrl': 'https://x.test/1.mp3'},
+          {'kind': 'builtin', 'title': 'Two', 'clipUrl': 'https://x.test/2.mp3'},
+        ],
+      }).audioCreatives;
+      expect(spots.map((s) => s.title), ['Want your own app?', 'One', 'Two']);
+      expect(spots.map((s) => s.clipUrl),
+          ['', 'https://x.test/1.mp3', 'https://x.test/2.mp3']);
+    });
+
+    test('the built-in one can be dropped, leaving only theirs', () {
+      final spots = withAudio({
+        'useBuiltin': false,
+        'items': [
+          {'kind': 'builtin', 'title': 'Mine', 'clipUrl': 'https://x.test/1.mp3'},
+        ],
+      }).audioCreatives;
+      expect(spots.map((s) => s.title), ['Mine']);
+    });
+
+    test('no built-in and no spots of their own means no spot at all', () {
+      expect(withAudio(const {'useBuiltin': false}).audioCreatives, isEmpty);
+    });
+
+    test('a spot with words but no file of its own plays the built-in clip', () {
+      final spots = withAudio({
+        'useBuiltin': false,
+        'items': [
+          {'kind': 'builtin', 'title': 'Words only'},
+        ],
+      }).audioCreatives;
+      expect(spots, hasLength(1));
+      expect(spots.first.clipUrl, isEmpty);
+    });
+
+    test('a sound file must be https, like every other link', () {
+      final spots = withAudio({
+        'useBuiltin': false,
+        'items': [
+          {'kind': 'builtin', 'title': 'Bad', 'clipUrl': 'javascript:alert(1)'},
+        ],
+      }).audioCreatives;
+      expect(spots.first.clipUrl, isEmpty);
+    });
+
+    test('a document from before this folds its single clip in as one spot', () {
+      final spots = withAudio({
+        'useBuiltin': false,
+        'clipUrl': 'https://x.test/old.mp3',
+        'item': {'kind': 'builtin', 'title': 'Old card'},
+      }).audioCreatives;
+      expect(spots, hasLength(1));
+      expect(spots.first.title, 'Old card');
+      expect(spots.first.clipUrl, 'https://x.test/old.mp3');
+    });
+
+    test('the sound file survives a save and load', () {
+      final item = AdItem.parse(
+          {'kind': 'builtin', 'title': 'A', 'clipUrl': 'https://x.test/a.mp3'})!;
+      expect(AdItem.parse(item.toMap())!.clipUrl, 'https://x.test/a.mp3');
+    });
+  });
+
   test('the button on a creative is a choice', () {
     expect(AdItem.parse({'kind': 'builtin', 'title': 'Hi'})!.showCta, isTrue);
     final off = AdItem.parse({
