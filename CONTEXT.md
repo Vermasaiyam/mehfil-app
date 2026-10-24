@@ -148,6 +148,28 @@ bounded to one sweep of the queue (`keepLooking`), then pause with the
 
 - Every played song caches to disk; offline it replays from disk. Search still
   works (local index) and a cached hit plays straight from disk.
+- **How a song is kept, and under what name.** The primary source streams
+  through `LockCachingAudioSource`, which is the same single fetch written to
+  disk as it plays — the part already heard and the rest of the song, which
+  keeps coming down while paused. A song pulled ahead by the prewarm is kept
+  too, rather than swept after use. Both land under `prewarmName(songKey)`,
+  because the cache's own key is the videoId and the primary source resolves
+  by NAME with no videoId at all — which is why, before this, nothing played
+  from it was ever kept despite the line above.
+  - The name is **FNV-1a, not `String.hashCode`**: these files outlive the
+    process, and Dart does not promise hashCode is the same next run. A test
+    pins the literal.
+  - A song is looked up under **both** of its keys (videoId and
+    `q:title|artist`). `songKey` prefers the videoId and a track GAINS one when
+    the resolver fills it in, so a song kept while nameless was later asked for
+    by id and downloaded all over again.
+  - All three read paths must agree — the play path, the restore path and the
+    **offline branch**, which returns early and so needs its own copy of the
+    lookup. It had only the videoId check, so with no connection the app
+    skipped past songs sitting on its own disk.
+  - `autoBackup` off means stream and keep nothing: the switch says "keeps the
+    app from using storage on its own", so the streaming path falls back to
+    plain `setUrl`. Pinned downloads are unaffected either way.
 - **Blocked offline, with a friendly popup** (`blockedOffline` → `offline_dialog`):
   opening new music (paste / stations / mix / import), Add to queue, Connectors,
   sign-in, sign-out (it must push first), and loading a not-yet-downloaded synced

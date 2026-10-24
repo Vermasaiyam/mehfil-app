@@ -776,6 +776,20 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           cued = true;
           mlog('restore', 'cued from cache id=$videoId');
         }
+        // 1b. Kept from an earlier listen. The same lookup the play path uses,
+        //     so reopening the app resumes from a local file rather than
+        //     resolving and streaming the song over again — and it is what
+        //     makes a restart work with no connection at all.
+        if (!cued) {
+          for (final k in _songKeys(track)) {
+            final name = prewarmName(k);
+            if (!await audioCache.isCached(name)) continue;
+            await _player.setFilePath((await audioCache.fileFor(name)).path);
+            cued = true;
+            mlog('restore', 'cued from kept "${track.title}"');
+            break;
+          }
+        }
         // 2. JioSaavn cue (primary; title only, no autoplay on cold start).
         if (!cued && await _playViaJioSaavn(track, token, play: false)) {
           if (token != _loadToken) return;
@@ -924,25 +938,36 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // Local playback from here; the online resolve's loading guard doesn't
       // apply, and the returns below don't run its finally, so clear it now.
       _loading = false;
-      if (videoId == null) {
-        mlog('play', 'offline, no videoId for "${track.title}" → skip');
+      // EVERYTHING WE ACTUALLY HOLD, not just the videoId file. This asked
+      // only the videoId-keyed cache, and a song kept from the primary source
+      // has no videoId at all — so with no connection the app skipped past
+      // songs that were sitting on the disk, and "offline" meant almost
+      // nothing. Measured on the Redmi: `offline id=cl0a3i2wFcc cached=false`
+      // for a song played off that very disk a minute earlier.
+      File? local;
+      if (videoId != null) {
+        final f = await audioCache.fileFor(videoId);
+        if (await audioCache.isCached(videoId) && await f.exists()) local = f;
+      }
+      if (local == null) {
+        for (final k in _songKeys(track)) {
+          if (!await audioCache.isCached(prewarmName(k))) continue;
+          local = await audioCache.fileFor(prewarmName(k));
+          break;
+        }
+      }
+      mlog('play', 'offline "${track.title}" local=${local != null}');
+      if (local == null) {
+        onOfflineMiss?.call();
         return _skipUnplayable(track);
       }
-      final file = await audioCache.fileFor(videoId);
-      final cached = await audioCache.isCached(videoId) && await file.exists();
-      mlog('play', 'offline id=$videoId cached=$cached');
-      if (cached) {
-        _setMediaItem(track, buffering: false);
-        try {
-          await _player.setFilePath(file.path);
-          await _startIfWanted();
-          mlog('play', 'offline setFilePath+play ok id=$videoId');
-        } catch (e) {
-          mlog('play', 'offline setFilePath FAILED id=$videoId error=$e → skip');
-          return _skipUnplayable(track);
-        }
-      } else {
-        onOfflineMiss?.call();
+      _setMediaItem(track, buffering: false);
+      try {
+        await _player.setFilePath(local.path);
+        await _startIfWanted();
+        mlog('play', 'offline setFilePath+play ok "${track.title}"');
+      } catch (e) {
+        mlog('play', 'offline setFilePath FAILED "${track.title}" error=$e → skip');
         return _skipUnplayable(track);
       }
       return;
@@ -1000,10 +1025,39 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         }
       }
 
+      // 1a. Kept from an earlier listen. Step 1 can only look a song up by
+      //     videoId, which the primary source never has — so without this a
+      //     song you have played a hundred times still streamed every time.
+      String? keptName;
+      for (final k in _songKeys(track)) {
+        if (await audioCache.isCached(prewarmName(k))) {
+          keptName = prewarmName(k);
+          break;
+        }
+      }
+      if (keptName == null) {
+        mlog('play', 'kept miss "${track.title}" keys=${_songKeys(track)}');
+      }
+      if (keptName != null) {
+        final kept = await audioCache.fileFor(keptName);
+        try {
+          await _player.setFilePath(kept.path);
+          await _startIfWanted();
+          mlog('play', 'played from kept "${track.title}"');
+          mlog('SWITCH', 'KEPT "${track.title}" straight off disk');
+          return;
+        } catch (e) {
+          mlog('play', 'kept file failed "${track.title}": '
+              '${e.toString().split("\n").first} — resolving');
+        }
+      }
+
       // 1b. Pulled by the prewarm while the song before this one played: the
       //     same bytes the source below would fetch, already on disk.
-      final warmKey = songKey(track);
-      final warm = warmKey == null ? null : _prewarmed[warmKey];
+      final warmKey = _songKeys(track).firstWhere(
+          (k) => _prewarmed.containsKey(k),
+          orElse: () => songKey(track) ?? '');
+      final warm = _prewarmed[warmKey];
       final warmHere = warm != null && await warm.exists();
       // A MISS IS THE INTERESTING CASE and it used to say nothing at all: the
       // switch simply took the slow path and the log looked normal. Say why.
@@ -1017,6 +1071,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           await _startIfWanted();
           mlog('play', 'played from prewarm "${track.title}"');
           mlog('SWITCH', 'PREWARMED "${track.title}" straight off disk');
+          // These bytes were about to be swept. They are a whole song, already
+          // downloaded and just listened to — keep them, under the cache's own
+          // ceiling, and the next play of this song is a local file read.
+          if (warmKey.isNotEmpty && autoBackup) {
+            unawaited(audioCache.markCached(prewarmName(warmKey)));
+          }
           return;
         } catch (e) {
           mlog('play', 'prewarm file failed "${track.title}": '
@@ -1365,6 +1425,89 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
 
   /// once playing/cued (or superseded by a newer track); false when JioSaavn has
   /// no match, so the caller falls back to YouTube.
+  /// The file a song is KEPT in once it has been heard, and the name the
+  /// pull-ahead already uses — so a song pulled early and a song kept after
+  /// listening are the same file, never two copies.
+  ///
+  /// It cannot be the cache's usual key. That is the videoId, and the primary
+  /// source resolves by NAME with no videoId at all, so every song played from
+  /// it was invisible to the cache and nothing you listened to was ever kept.
+  String? _keptName(Track track) {
+    final key = songKey(track);
+    return key == null ? null : prewarmName(key);
+  }
+
+  /// EVERY KEY THIS SONG COULD HAVE BEEN FILED UNDER.
+  ///
+  /// [songKey] prefers the videoId, and a track GAINS a videoId part way
+  /// through its life — the resolver fills it in the first time the song is
+  /// looked up on YouTube, and a radio queue arrives carrying ids a search
+  /// result did not have. So a song pulled ahead (or kept) while it was still
+  /// nameless is filed under `q:title|artist`, and the next play asks for
+  /// `<videoId>` and finds nothing: it downloads a song that was already on
+  /// disk, which is exactly the miss measured on 24 Oct 2026
+  /// (`key=5PoptCZnS6A`, kept as the name key). Looking under both names costs
+  /// one map read and makes the hit rate what it was supposed to be.
+  List<String> _songKeys(Track track) {
+    final keys = <String>[];
+    final id = track.videoId;
+    if (id != null && id.isNotEmpty) keys.add(id);
+    final named = nameKey(track.title, track.artist);
+    if (named != null && !keys.contains(named)) keys.add(named);
+    return keys;
+  }
+
+  /// The file currently being written by a streaming play, which the sweep
+  /// must not delete out from under the download.
+  String? _writingName;
+  StreamSubscription<double>? _writeWatch;
+
+  /// PLAY IT AND KEEP IT, IN ONE FETCH.
+  ///
+  /// `setUrl` streams and keeps nothing: the bytes arrive, play once and are
+  /// gone, so the same song streamed again from scratch every time and nothing
+  /// you had actually listened to worked offline. just_audio's
+  /// LockCachingAudioSource is the same single download, written to disk as it
+  /// plays — the part already heard AND the rest of the song, which keeps
+  /// coming down even while paused. No second request, no extra data.
+  ///
+  /// It is marked cached only when the download REALLY finishes: just_audio
+  /// writes to a `.part` file and renames on completion, so a song abandoned
+  /// halfway can never be mistaken for a complete one and played truncated.
+  Future<void> _setStreamingSource(Track track, String url) async {
+    final name = _keptName(track);
+    // "Off keeps the app from using storage on its own" — so when automatic
+    // backup is off we stream and keep nothing, exactly as before. Writing the
+    // file anyway would be using their storage against the switch they set.
+    if (name == null || !autoBackup) {
+      await _player.setUrl(url).timeout(_setUrlTimeout);
+      return;
+    }
+    final file = await audioCache.fileFor(name);
+    // A LEFTOVER THAT NOBODY VOUCHED FOR IS NOT A SONG. LockCachingAudioSource
+    // trusts an existing cache file to be complete — it only ever creates one
+    // by renaming its own finished `.part`. The pull-ahead writes this same
+    // filename directly, so a pull cancelled mid-song can leave a truncated
+    // file here, and serving that would play a song that stops early. Anything
+    // the cache has not marked complete is deleted before we start.
+    if (await file.exists() && !audioCache.isCachedSync(name)) {
+      try {
+        await file.delete();
+      } catch (_) {/* gone already, or in use — the source will re-fetch */}
+    }
+    final source = LockCachingAudioSource(Uri.parse(url), cacheFile: file);
+    _writingName = name;
+    await _writeWatch?.cancel();
+    _writeWatch = source.downloadProgressStream.listen((p) {
+      if (p < 1.0) return;
+      unawaited(audioCache.markCached(name));
+      mlog('play', 'kept "${track.title}" offline');
+      unawaited(_writeWatch?.cancel());
+      _writeWatch = null;
+    });
+    await _player.setAudioSource(source).timeout(_setUrlTimeout);
+  }
+
   Future<bool> _playViaJioSaavn(Track track, int token, {bool play = true}) async {
     // Fast path: a track picked from JioSaavn search already carries its exact
     // media URL, so play it straight away — no second search/resolve round-trip
@@ -1374,7 +1517,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     if (hint != null) {
       try {
         if (token != _loadToken) return true;
-        await _player.setUrl(hint).timeout(_setUrlTimeout);
+        await _setStreamingSource(track, hint);
         if (token != _loadToken) return true;
         if (play) await _startIfWanted();
         mlog('play', 'jiosaavn hint ${play ? "playing" : "cued"} "${track.title}"');
@@ -1414,7 +1557,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (url == null) return false;
       if (token != _loadToken) return true; // superseded — stop, don't skip
       mlog('play', 'jiosaavn setUrl "${track.title}"');
-      await _player.setUrl(url).timeout(_setUrlTimeout); // plain CDN — no headers
+      await _setStreamingSource(track, url); // plain CDN — no headers
       if (token != _loadToken) return true;
       if (play) await _startIfWanted();
       mlog('play', 'jiosaavn ${play ? "playing" : "cued"} "${track.title}" '
@@ -1650,8 +1793,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// are never listed, counted or evicted as saved songs — Clear offline
   /// sweeps them with everything else in the directory.
   @visibleForTesting
-  static String prewarmName(String songKey) =>
-      'pre.${songKey.hashCode.toUnsigned(32).toRadixString(16)}';
+  static String prewarmName(String songKey) {
+    // FNV-1a, NOT String.hashCode. These files outlive the process now that a
+    // song you have listened to is kept, and Dart does not promise hashCode is
+    // the same in the next run — a name that changes at restart is a song
+    // silently downloaded all over again, and an orphan left on disk. This is
+    // the same number on every run, every platform.
+    var h = 0x811c9dc5;
+    for (final unit in songKey.codeUnits) {
+      h = ((h ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return 'pre.${h.toRadixString(16)}';
+  }
 
   /// PULL THE NEXT SONG'S BYTES, NOT JUST ITS ADDRESS.
   ///
@@ -1668,6 +1821,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   Future<void> _prefetchAudio(Track track, String url) async {
     final key = songKey(track);
     if (key == null || _prewarmed.containsKey(key) || _pullingKey == key) return;
+    if (_songKeys(track).any((k) => audioCache.isCachedSync(prewarmName(k)))) {
+      return; // already kept from an earlier listen, under either name
+    }
+    if (prewarmName(key) == _writingName) {
+      return; // the song playing is already writing this very file
+    }
     final vid = track.videoId;
     if (vid != null &&
         await audioCache.isCached(vid) &&
@@ -1706,6 +1865,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         continue;
       }
       final f = _prewarmed.remove(k);
+      final name = f?.uri.pathSegments.last;
+      // Kept songs belong to the cache now, which has its own ceiling and its
+      // own eviction — this sweep only owns the pulls nobody kept.
+      if (name != null && audioCache.isCachedSync(name)) continue;
       try {
         await f?.delete();
       } catch (_) {/* already gone */}
@@ -1715,7 +1878,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     try {
       await for (final e in (await audioCache.fileFor('x')).parent.list()) {
         final name = e.path.split('/').last;
-        if (!isPrewarmFile(name) || live.contains(e.path)) continue;
+        // A kept song is the cache's to evict, and the file a streaming play
+        // is writing right now (plus just_audio's `.part` for it) must survive
+        // or the download dies mid-song.
+        if (!isPrewarmFile(name) ||
+            live.contains(e.path) ||
+            audioCache.isCachedSync(name) ||
+            (_writingName != null && name.startsWith(_writingName!))) {
+          continue;
+        }
         try {
           await e.delete();
         } catch (_) {/* already gone */}

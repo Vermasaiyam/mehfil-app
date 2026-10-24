@@ -28,6 +28,12 @@ void main() {
     expect(named.startsWith('pre.'), isTrue);
     // Different songs, different files — or one would be played as the other.
     expect(named, isNot(MehfilAudioHandler.prewarmName('q:Chaleya|Arijit Singh')));
+    // THE NAME IS A STORED CONTRACT, not an implementation detail. A song you
+    // have listened to is kept under it, so it has to mean the same thing in
+    // the next run of the app and in the next build — change the algorithm and
+    // every kept song on every phone turns into an orphan nothing can find and
+    // the sweep eventually deletes. Hence a literal, not a round trip.
+    expect(named, 'pre.35d30b7f');
   });
 
   test('the sweep knows its own files from a song saved offline', () {
