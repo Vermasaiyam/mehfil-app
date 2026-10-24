@@ -298,6 +298,23 @@ ticked as it was left. Mirrored in the website's `lib/market.ts` and
 `lib/tasteGenres.ts`; the two rules must stay identical or the same person gets
 a different home on their phone and their laptop.
 
+## The home-screen widgets outlive the app, so they must be told when it goes
+
+Both widgets (`MehfilWidgetProvider`, `MehfilPlaylistsProvider`) are fed by
+`HomeWidgetService` from the `mediaItem` / `playbackState` streams, through
+listeners **nobody awaits** — fine for every change except the last one. On a
+swipe out of recents the process died mid-write and the widget kept a pause
+button over a stopped song, so `onTaskRemoved` awaits one final push
+(`pushGone`) before letting the service go.
+
+That push also writes `alive: false`. There is no media session left once the
+app is gone, so a transport key would land nowhere: the widget's buttons open
+the app instead (`mehfil://widget/resume` picks the queue up, waiting out the
+asynchronous session restore), and the playlists widget stops marking a row as
+playing. Anything that starts playing again lifts the flag. A process Android
+kills for memory never runs `onTaskRemoved`, so that case can still go stale —
+nothing is alive to say otherwise.
+
 ## Scheduled notifications run on the phone's clock, not UTC
 
 `tzdata.initializeTimeZones()` loads the database and leaves **`tz.local` as
