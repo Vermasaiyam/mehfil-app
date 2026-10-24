@@ -351,6 +351,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// from under the retry loop (see the listener in the constructor).
   bool _loading = false;
 
+  /// When the current load began — the switch stopwatch. The gap between songs
+  /// is the number people actually feel, so the log states it outright rather
+  /// than leaving it to be worked out from two timestamps.
+  DateTime _loadStartedAt = DateTime.now();
+
   /// Whether the track now loading is meant to START PLAYING once its source is
   /// ready (a tap / skip / auto-advance), as opposed to being merely cued (the
   /// cold-start restore, which sits paused at a saved position). `just_audio`
@@ -835,6 +840,8 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   void _endLoading(int token) {
     if (token != _loadToken || !_loading) return;
     _loading = false;
+    mlog('SWITCH',
+        'READY in ${DateTime.now().difference(_loadStartedAt).inMilliseconds}ms');
     _broadcastState(_player.playbackEvent);
   }
 
@@ -845,6 +852,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     }
     _index = index;
     _stopped = false;
+    _loadStartedAt = DateTime.now();
     final token = ++_loadToken;
     final track = _queue[index];
     mlog('play', 'playAt($index) "${track.title}" videoId=${track.videoId} token=$token');
@@ -996,7 +1004,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       //     same bytes the source below would fetch, already on disk.
       final warmKey = songKey(track);
       final warm = warmKey == null ? null : _prewarmed[warmKey];
-      if (warm != null && await warm.exists()) {
+      final warmHere = warm != null && await warm.exists();
+      // A MISS IS THE INTERESTING CASE and it used to say nothing at all: the
+      // switch simply took the slow path and the log looked normal. Say why.
+      if (!warmHere) {
+        mlog('play', 'prewarm miss "${track.title}" key=$warmKey '
+            'inMap=${warm != null} held=${_prewarmed.length}');
+      }
+      if (warmHere) {
         try {
           await _player.setFilePath(warm.path);
           await _startIfWanted();
