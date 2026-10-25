@@ -2182,8 +2182,14 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         // (no-op outside Theater, where onInterruption is null).
         onInterruption?.call(false);
         pause();
-      });
-      session.interruptionEventStream.listen(_handleInterruption);
+        // A platform event channel can deliver an ERROR as well as an event,
+        // and a stream error nobody handles is an app-wide crash report (see
+        // the download watcher above for the same lesson). Nothing here is
+        // worth more than a line in the log: the session is advisory, and
+        // playback carries on without it.
+      }, onError: (Object e) => mlog('audio', 'noisy stream error: $e'));
+      session.interruptionEventStream.listen(_handleInterruption,
+          onError: (Object e) => mlog('audio', 'interruption stream error: $e'));
     } catch (e) {
       // No session (or a platform without one) must never stop playback.
       mlog('audio', 'audio session unavailable: $e');

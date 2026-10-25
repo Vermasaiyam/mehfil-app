@@ -494,8 +494,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // song's like through the running player, so the app, the notification and
     // the widget all stay in step (a background isolate could not, see the
     // widget provider). Both the launch that started the app and later taps.
-    HomeWidget.widgetClicked.listen(_onWidgetAction);
-    unawaited(HomeWidget.initiallyLaunchedFromHomeWidget().then(_onWidgetAction));
+    // Both guarded: these come over a platform channel, and an error from one
+    // — a widget tap arriving while the engine is still starting, say — is an
+    // unhandled stream error, which is reported as a crash. A missed tap is a
+    // missed tap.
+    HomeWidget.widgetClicked.listen(_onWidgetAction, onError: (_) {});
+    unawaited(HomeWidget.initiallyLaunchedFromHomeWidget()
+        .then(_onWidgetAction)
+        .catchError((_) {}));
     // Refresh the playlists widget whenever the library or likes change (the
     // controller notifies on both). Cheap: it returns early unless the list of
     // playlists actually changed. Once now, so the widget fills on first run.
@@ -631,7 +637,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         // cold-launching the app) → approve that person now.
         final approve = reminderService.consumePendingJamApprove();
         if (approve != null) unawaited(_jam.approveJoin(approve.code, approve.uid));
-      }));
+        // Notifications are the most device-specific thing the app touches —
+        // a manufacturer that refuses an exact alarm, a channel a ROM will not
+        // create. None of that is worth a crash report, and none of it stops
+        // the music.
+      }).catchError((_) {}));
     }
     WidgetsBinding.instance.addObserver(this);
     // The handler starts out "not on screen" (see MehfilAudioHandler.inForeground)

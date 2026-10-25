@@ -19,7 +19,12 @@ class ConnectivityService extends ChangeNotifier {
   Future<void> _init() async {
     try {
       _apply(await Connectivity().checkConnectivity());
-      _sub = Connectivity().onConnectivityChanged.listen(_apply);
+      // The plugin's event channel can deliver an error, and an unhandled
+      // stream error is reported as a crash. Not knowing the connection is the
+      // state this service already defaults to: online, blocking nothing.
+      _sub = Connectivity()
+          .onConnectivityChanged
+          .listen(_apply, onError: (_) => _online = true);
     } catch (_) {
       _online = true; // if we can't tell, don't block anything.
     }

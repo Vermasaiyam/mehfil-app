@@ -53,7 +53,11 @@ class AuthService extends ChangeNotifier {
         onSignedOut?.call(prevUid!); // wipe the device copy off a shared phone
       }
       prevUid = newUid;
-    });
+      // An error on this stream (the SDK failing to refresh a token on a
+      // network that eats it) is not a crash: nobody is signed in that second,
+      // which `ready` already says, and the next emission fixes it. Unhandled,
+      // it would be filed as one.
+    }, onError: (_) => ready = true);
   }
 
   Account _toAccount(User u) => Account(
