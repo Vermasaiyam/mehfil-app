@@ -33,7 +33,7 @@ enum RepeatMode { off, all, one }
 /// resolved to an audio URL only when it is about to play, so an imported list
 /// of a thousand song names costs nothing until you reach each one.
 class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
-  MehfilAudioHandler() {
+  MehfilAudioHandler({this.withAudioEffects = false}) {
     _player.playbackEventStream.listen(_broadcastState, onError: (e, _) {
       mlog('player', 'playbackEvent ERROR $e');
       // A source error means the stream URL died in the player (e.g. a mid-play
@@ -201,6 +201,22 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   final AndroidLoudnessEnhancer _loudness = AndroidLoudnessEnhancer();
   AndroidEqualizer get equalizer => _equalizer;
 
+  /// WHETHER THE ANDROID AUDIO EFFECTS ARE IN THIS SESSION'S PIPELINE AT ALL.
+  ///
+  /// They used to be, always — and an effect in the pipeline is CREATED on the
+  /// device whether or not anything has it enabled. On a Galaxy Tab A9 that
+  /// killed the app outright: building the loudness enhancer threw
+  /// "AudioEffect: set/get parameter error" from `LoudnessEnhancer.setTargetGain`
+  /// inside just_audio's own player initialisation, where no `catch` of ours can
+  /// reach it, so every attempt to play anything crashed (1.4.8+33).
+  ///
+  /// Both features are OFF by default, so for almost everyone this was a
+  /// native object built, and a crash risked, for nothing. [main] passes true
+  /// only when the listener's saved settings actually use one of them; the
+  /// equalizer sheet says so and asks for a restart on the session that turns
+  /// them on.
+  final bool withAudioEffects;
+
   /// THE AUDIO AD BETWEEN SONGS.
   ///
   /// Asked at a natural track boundary — and nowhere else, so a song is never
@@ -264,7 +280,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // round trip through a local socket on its way to the player.
     useProxyForRequestHeaders: false,
     audioPipeline: AudioPipeline(
-      androidAudioEffects: [_loudness, _equalizer],
+      androidAudioEffects: withAudioEffects ? [_loudness, _equalizer] : const [],
     ),
   );
 

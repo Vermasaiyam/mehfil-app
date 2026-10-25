@@ -307,7 +307,13 @@ Future<void> bootstrap() async {
         .configure(const AudioSessionConfiguration.music());
 
     audioHandler = await AudioService.init(
-      builder: () => MehfilAudioHandler(),
+      // The Android audio effects go in the pipeline only when the listener
+      // already uses one of them: an effect that is merely PRESENT is still
+      // created on the device, and on some phones creating the loudness
+      // enhancer throws where nothing can catch it and no song can play. See
+      // MehfilAudioHandler.withAudioEffects. `settings` is loaded above.
+      builder: () => MehfilAudioHandler(
+          withAudioEffects: settings.eqEnabled || settings.bassBoost > 0),
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'ai.mehfil.audio',
         androidNotificationChannelName: 'Mehfil playback',

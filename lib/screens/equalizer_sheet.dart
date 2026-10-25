@@ -29,6 +29,17 @@ class _EqualizerSheetState extends State<EqualizerSheet> {
   }
 
   Future<void> _load() async {
+    // The effects are not in this session's pipeline — they are attached only
+    // when the saved settings already use one (see
+    // MehfilAudioHandler.withAudioEffects), because merely having them there
+    // stops some devices playing at all. Switching the equalizer on below
+    // saves that choice; the effects are built on the next launch.
+    if (!audioHandler.withAudioEffects) {
+      setState(() => _error =
+          'Switch the equalizer on here, then reopen Mehfil — the equalizer '
+          'and bass boost start with the app.');
+      return;
+    }
     try {
       // Parameters are only readable while the effect is active — turn it on to
       // read the band layout, then (in the finally) honour the saved on/off state.
