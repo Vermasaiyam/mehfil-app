@@ -9,6 +9,22 @@ import 'package:flutter/foundation.dart';
 /// or `?v=…`), a `mehfil://` link, or any YouTube/Spotify/… URL shared to it.
 /// Whatever it is, the raw string is handed to [onLink], which passes it to the
 /// player's `open()` — that already knows how to parse every form.
+/// A page on Mehfil's own website that has nothing in it to play — /about,
+/// /privacy, a page named in a notification.
+///
+/// Mehfil is a VERIFIED app-link handler for its own domain, which means
+/// Android never sends one of those links to a browser: it hands it to this
+/// app, even when the app is the thing that asked for it to be opened. The
+/// fallthrough then treats the URL as words to search for, and plays a song
+/// that has nothing to do with the link — which is exactly what a broadcast
+/// notification's "read more" did before this.
+bool isOwnSitePage(String url, String siteHost) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.queryParameters.isNotEmpty) return false;
+  if (siteHost.isEmpty || u.host != siteHost) return false;
+  return u.path.replaceAll('/', '').isNotEmpty;
+}
+
 class DeepLinkService {
   final AppLinks _links = AppLinks();
   StreamSubscription<Uri>? _sub;
