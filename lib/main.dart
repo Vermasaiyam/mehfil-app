@@ -510,6 +510,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       ));
     });
     unawaited(PushService.instance.start());
+    // A tap that COLD-LAUNCHED the app arrives before this widget has built a
+    // navigator, so the push in _onBroadcast lands on nothing and the message
+    // is silently lost — the commonest way a notification is opened, and it
+    // did exactly that on a Redmi. Anything held back is shown on the first
+    // frame instead.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showHeldMessage());
     // The home-screen widget's like button routes here — toggle the CURRENT
     // song's like through the running player, so the app, the notification and
     // the widget all stay in step (a background isolate could not, see the
@@ -830,6 +836,22 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       unawaited(_openWebPage(m.link));
       return;
     }
+    final nav = navigatorKey.currentState;
+    if (nav == null) {
+      // Too early: a cold-launch tap. Held for the first frame.
+      _heldMessage = m;
+      return;
+    }
+    nav.push(MessageScreen.route(m));
+  }
+
+  /// A message that arrived before there was anywhere to put it.
+  Broadcast? _heldMessage;
+
+  void _showHeldMessage() {
+    final m = _heldMessage;
+    if (m == null) return;
+    _heldMessage = null;
     navigatorKey.currentState?.push(MessageScreen.route(m));
   }
 
