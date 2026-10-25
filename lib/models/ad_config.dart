@@ -30,6 +30,7 @@ class AdItem {
     this.subtitle = '',
     this.cta = '',
     this.link = '',
+    this.noLink = false,
     this.overlay = true,
     this.showCta = true,
     this.clipUrl = '',
@@ -51,6 +52,12 @@ class AdItem {
 
   /// Tap target. Empty means "use the global default link".
   final String link;
+
+  /// A card that opens NOTHING. Without this, "no link" could only mean
+  /// "inherit the default", so a merchant who wanted one plain message among
+  /// several linked cards had nowhere to say so. On, the creative is drawn
+  /// with no button and no tap target at all, whatever the default is.
+  final bool noLink;
 
   /// Draw the words (and the CTA) over an image or a video. On by default,
   /// so filling the text fields is all it takes; off leaves the picture bare
@@ -91,6 +98,7 @@ class AdItem {
       subtitle: _str(raw['subtitle']),
       cta: _str(raw['cta']),
       link: safeAdLink(raw['link']),
+      noLink: raw['noLink'] == true,
       overlay: raw['overlay'] != false,
       showCta: raw['showCta'] != false,
       clipUrl: safeAdLink(raw['clipUrl']),
@@ -104,6 +112,7 @@ class AdItem {
         if (subtitle.isNotEmpty) 'subtitle': subtitle,
         if (cta.isNotEmpty) 'cta': cta,
         if (link.isNotEmpty) 'link': link,
+        if (noLink) 'noLink': true,
         if (!overlay) 'overlay': false,
         if (!showCta) 'showCta': false,
         if (clipUrl.isNotEmpty) 'clipUrl': clipUrl,
@@ -433,9 +442,14 @@ class AdsConfig {
     final freq = _str(popup['frequency']).toLowerCase();
     return AdsConfig(
       enabled: raw['enabled'] == true,
-      defaultLink: safeAdLink(raw['defaultLink']).isEmpty
-          ? kDefaultAdLink
-          : safeAdLink(raw['defaultLink']),
+      // A document that CARRIES the key is obeyed, including when it is
+      // empty: that is the merchant saying "these ads go nowhere" — a poster,
+      // not a button. Only a document that never mentions a default (an old
+      // one, or none at all) falls back to the built-in link, so the house
+      // cards keep working exactly as before.
+      defaultLink: raw.containsKey('defaultLink')
+          ? safeAdLink(raw['defaultLink'])
+          : kDefaultAdLink,
       utmCampaign: _str(raw['utmCampaign']),
       banner: BannerConfig(
         enabled: banner['enabled'] == true,
@@ -539,6 +553,7 @@ class AdsConfig {
   /// UTM fields appended when a campaign is set. Empty when nothing is
   /// tappable, and the caller then renders the ad without a tap target.
   String linkFor(AdItem item, String medium) {
+    if (item.noLink) return ''; // a card that is only a message
     final base = item.link.isNotEmpty ? item.link : defaultLink;
     final safe = safeAdLink(base);
     if (safe.isEmpty) return '';

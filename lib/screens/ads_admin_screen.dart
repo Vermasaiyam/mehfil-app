@@ -235,10 +235,13 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                     'on the phone or the website.'),
               ),
               _text(
-                label: 'Default link (https)',
+                label: 'Default link (https, optional)',
                 value: (_doc['defaultLink'] ?? '').toString(),
                 onChanged: (v) => setState(() => _doc['defaultLink'] = v),
                 hint: 'https://nirmaan.ai',
+                help: 'Where an ad goes when it has no link of its own. Leave '
+                    'it blank and ads open nothing unless you give one a link '
+                    '— a poster rather than a button.',
               ),
               _text(
                 label: 'UTM campaign (optional)',
@@ -606,21 +609,33 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
     required String value,
     required ValueChanged<String> onChanged,
     String? hint,
+    String? help,
   }) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: TextFormField(
-          initialValue: value,
-          onChanged: onChanged,
-          maxLength: kMaxAdString,
-          style: const TextStyle(fontSize: 14),
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: hint,
-            counterText: '',
-            isDense: true,
-            border: const OutlineInputBorder(),
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              initialValue: value,
+              onChanged: onChanged,
+              maxLength: kMaxAdString,
+              style: const TextStyle(fontSize: 14),
+              decoration: InputDecoration(
+                labelText: label,
+                hintText: hint,
+                counterText: '',
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (help != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(help,
+                    style: TextStyle(color: Cream.c400, fontSize: 11.5)),
+              ),
+          ],
         ),
       );
 
@@ -725,11 +740,17 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                 value: (item['cta'] ?? '').toString(),
                 onChanged: (v) => setState(() => item['cta'] = v),
               ),
-            _text(
-              label: 'Link (https, blank = default link)',
-              value: (item['link'] ?? '').toString(),
-              onChanged: (v) => setState(() => item['link'] = v),
+            _check(
+              label: 'This one opens nothing (a plain message)',
+              value: item['noLink'] == true,
+              onChanged: (v) => setState(() => item['noLink'] = v),
             ),
+            if (item['noLink'] != true)
+              _text(
+                label: 'Link (https, blank = the default link)',
+                value: (item['link'] ?? '').toString(),
+                onChanged: (v) => setState(() => item['link'] = v),
+              ),
             // Your own picture AND the wording, rather than one or the other.
             if (kind != 'builtin')
               SwitchListTile(

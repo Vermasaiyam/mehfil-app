@@ -60,6 +60,37 @@ void main() {
     expect(uri.queryParameters['utm_campaign'], 'diwali');
   });
 
+  group('an ad does not have to go anywhere', () {
+    test('a default link cleared by the admin stays cleared', () {
+      final cfg = AdsConfig.parse({'enabled': true, 'defaultLink': ''});
+      expect(cfg.defaultLink, '');
+      expect(cfg.linkFor(const AdItem(), 'popup'), '');
+    });
+
+    test('a document that never mentions one still gets the built-in link', () {
+      final cfg = AdsConfig.parse({'enabled': true});
+      expect(cfg.defaultLink, kDefaultAdLink);
+    });
+
+    test('one plain card among linked ones opens nothing', () {
+      final cfg = AdsConfig.parse({
+        'enabled': true,
+        'defaultLink': 'https://nirmaan.ai',
+      });
+      expect(cfg.linkFor(const AdItem(noLink: true), 'banner'), '');
+      // Its neighbours are untouched.
+      expect(cfg.linkFor(const AdItem(), 'banner'), startsWith('https://nirmaan.ai'));
+    });
+
+    test('no link survives a round trip through the document', () {
+      const item = AdItem(kind: AdKind.image, url: 'https://x.test/a.png', noLink: true);
+      final back = AdItem.parse(item.toMap());
+      expect(back?.noLink, isTrue);
+      // And the default — false — is not written at all.
+      expect(const AdItem().toMap().containsKey('noLink'), isFalse);
+    });
+  });
+
   test('placement: nothing ticked means nowhere', () {
     expect(screenTicked(const [], 'home'), isFalse);
     expect(screenTicked(const ['home'], 'home'), isTrue);
