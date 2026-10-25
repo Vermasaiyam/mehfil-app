@@ -54,7 +54,11 @@ class PushService {
 
   /// Ask, subscribe, and listen. Safe to call more than once.
   Future<void> start() async {
+    // Android only. On the web build this would pop the browser's permission
+    // dialog the moment the page loads — the website asks properly, 45 seconds
+    // in and only once — and topic subscription is not supported there anyway.
     if (_started || !FirebaseService.enabled) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     _started = true;
     try {
       // Android 13+ runtime permission. The reminders ask for the same one at
@@ -80,7 +84,6 @@ class PushService {
   }
 
   Future<void> _ensureChannel() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
       // FlutterLocalNotificationsPlugin() is a singleton, so this is the same
       // plugin ReminderService already initialised; creating a channel needs
