@@ -37,7 +37,12 @@ class FirebaseService {
   static void track(String name, [Map<String, Object>? params]) {
     if (!_enabled) return;
     try {
-      _analytics?.logEvent(name: name, parameters: params);
+      // logEvent is `async`, so a bad name does NOT throw here: it completes
+      // the future with an error nothing is awaiting, and an unawaited error
+      // is a FATAL crash through PlatformDispatcher.onError. That is exactly
+      // how a mistyped analytics name took the whole app down mid-tap
+      // (`ad_click`, a name Firebase reserves). Catch it on the future too.
+      _analytics?.logEvent(name: name, parameters: params).catchError((_) {});
     } catch (_) {/* analytics must never break playback */}
   }
 
