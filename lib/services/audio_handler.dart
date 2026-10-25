@@ -1577,6 +1577,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       mlog('play', 'kept "${track.title}" offline');
       unawaited(_writeWatch?.cancel());
       _writeWatch = null;
+    }, onError: (Object e) {
+      // THE DOWNLOAD DIED, THE SONG DID NOT. just_audio writes to a `.part`
+      // and renames it when the bytes are all here; if that file went away
+      // underneath it — Clear offline, an eviction, the prewarm sweep — the
+      // rename throws PathNotFoundException. With no handler the stream error
+      // has nowhere to go and the zone turns it into a FATAL crash, in the
+      // middle of listening, over a file nobody asked to keep. Playback holds
+      // (ExoPlayer still has the handle); the song simply is not kept.
+      mlog('play', 'keep failed "${track.title}": ${e.toString().split("\n").first}');
+      unawaited(_writeWatch?.cancel());
+      _writeWatch = null;
+      if (_writingName == name) _writingName = null;
     });
     await _player.setAudioSource(source).timeout(_setUrlTimeout);
   }
