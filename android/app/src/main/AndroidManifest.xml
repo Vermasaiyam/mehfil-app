@@ -215,6 +215,18 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <!-- Broadcast notifications (a message to everyone with Mehfil).
+             Android draws these itself when the app is not in front, so the
+             channel and the small icon have to be named here rather than in
+             Dart. The channel is created by PushService; if it somehow is not,
+             Firebase falls back to one of its own. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="mehfil_broadcast" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_mehfil" />
+
         <!-- Android Auto: declares Mehfil as a media app so a car head unit can
              browse (audio_service's MediaBrowserService above) and play through
              the MediaSession. Real-car use also needs Play Store delivery +

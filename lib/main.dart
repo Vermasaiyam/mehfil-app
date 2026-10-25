@@ -10,11 +10,14 @@ import 'package:flutter/services.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'nav.dart';
 import 'screens/force_update_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
+import 'screens/message_screen.dart';
+import 'models/broadcast.dart';
 import 'models/track.dart';
 import 'screens/artist_screen.dart';
 import 'screens/player_screen.dart';
@@ -40,6 +43,7 @@ import 'services/security_service.dart';
 import 'services/settings_service.dart';
 import 'services/perf.dart';
 import 'services/play_log.dart';
+import 'services/push_service.dart';
 import 'services/reminder_service.dart';
 import 'services/scenes.dart';
 import 'services/songs_service.dart';
@@ -490,6 +494,21 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         unawaited(reminderService.notifyJamRequest(code: code, uid: uid, name: name));
     // A shared playlist/song link (mehfil://… or the web URL) opens in-app.
     unawaited(_deepLinks.init(_onDeepLink));
+    // A message sent to everyone with Mehfil. A tap goes to its link, or to
+    // the message itself; one that arrives while the app is open is a line at
+    // the bottom rather than a system notification over the screen in use.
+    PushService.instance.onOpened = _onBroadcast;
+    PushService.instance.current.addListener(() {
+      final m = PushService.instance.current.value;
+      if (m == null) return;
+      PushService.instance.dismiss();
+      rootMessenger.showSnackBar(SnackBar(
+        content: Text(m.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(label: 'See', onPressed: () => _onBroadcast(m)),
+        duration: const Duration(seconds: 8),
+      ));
+    });
+    unawaited(PushService.instance.start());
     // The home-screen widget's like button routes here — toggle the CURRENT
     // song's like through the running player, so the app, the notification and
     // the widget all stay in step (a background isolate could not, see the
@@ -802,6 +821,18 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   }
 
   /// Open a link that launched or was sent to the app, then show the player.
+  /// A broadcast whose notification was tapped: its own link if it has one,
+  /// otherwise the message screen. Link-opening failures are the launcher's to
+  /// report — a message is not worth a crash.
+  void _onBroadcast(Broadcast m) {
+    if (m.link.isNotEmpty) {
+      unawaited(launchUrl(Uri.parse(m.link), mode: LaunchMode.externalApplication)
+          .catchError((_) => false));
+      return;
+    }
+    navigatorKey.currentState?.push(MessageScreen.route(m));
+  }
+
   Future<void> _onDeepLink(String url) async {
     if (url.trim().isEmpty) return;
     // A "share all playlists" link carries the whole library — a short ?s=code

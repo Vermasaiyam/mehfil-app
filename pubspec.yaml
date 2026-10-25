@@ -108,6 +108,10 @@ dependencies:
   # CAMERA permission; used nowhere else. See jam_scan_screen.dart.
   mobile_scanner: ^5.2.3
   firebase_crashlytics: ^4.3.10
+  # Broadcast notifications: one message to everyone with the app, sent from
+  # the admin screen (or the website's /admin/notify) to the `all` topic.
+  # Subscribed to on launch, for guests too — nothing here needs an account.
+  firebase_messaging: ^15.1.6
 
 dev_dependencies:
   flutter_test:
