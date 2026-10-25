@@ -474,6 +474,23 @@ through `onMessageOpenedApp` or `getInitialMessage`. In the foreground nothing
 is drawn by the system, so the app shows a snackbar with a **See** button — a
 system notification over the app someone is looking at is noise.
 
+**A link in a message never goes through Android.** Mehfil is a VERIFIED
+app-link handler for `mehfilmusic.vercel.app` (`adb shell pm get-app-links`
+says so), which means Android hands every link to our own domain back to this
+app rather than to a browser — including links the app itself asks to open. An
+external launch therefore came back in through `app_links` and the deep-link
+fallthrough searched for the URL and played an unrelated song; a custom tab did
+the same and then looped, ten intents a second, because each arrival launched
+it again. `_openWebPage` in main.dart uses an in-app web view, which starts an
+activity by explicit component and so cannot resolve back to us, and
+`isOwnSitePage` keeps our own non-playable pages out of the search path. Both
+were found on a phone, and neither shows up in a test.
+
+**A tap that cold-launches the app** arrives before the widget tree has a
+navigator, so the message is held in `_heldMessage` and shown on the first
+frame. Without that the commonest case of all — app killed, tap the
+notification — opened Home and showed nothing.
+
 `models/broadcast.dart` is the pure twin of the website's `lib/broadcast.ts`:
 same limits, same https-only rule on every link, same video-by-extension test.
 Everything in a message is untrusted text off the network, so a bad link means
