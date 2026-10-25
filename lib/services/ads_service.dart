@@ -212,8 +212,13 @@ class AdsService extends ChangeNotifier {
 
   // ── analytics ────────────────────────────────────────────────────────────
 
-  /// `ad_impression` / `ad_click`, with the format and the item index and
-  /// nothing else — no identity, no link, nothing about the listener.
+  /// `promo_impression` / `promo_click`, with the format and the item index
+  /// and nothing else — no identity, no link, nothing about the listener.
+  ///
+  /// NOT `ad_impression` / `ad_click`: Firebase RESERVES both of those names
+  /// for its own ad SDKs, and logging one throws — which crashed the app the
+  /// moment anyone tapped a card (Crashlytics, 1.4.8). The names mean the same
+  /// thing to us and are ours to use.
   void trackAd(String event, String format, int index) =>
       FirebaseService.track(event, {'format': format, 'item': index});
 }
@@ -278,7 +283,7 @@ extension AudioAds on AdsService {
     _session.songsSinceAd = 0;
     _session.lastAdAt = now;
     markAudioAdPlayed();
-    trackAd('ad_impression', 'audio', 0);
+    trackAd('promo_impression', 'audio', 0);
     return AudioAdSpec(
       // No clip of its own means the bundled one: a card an admin wrote
       // without uploading a file is still a usable spot, not silence.

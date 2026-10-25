@@ -191,7 +191,7 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
     if (widget.onTapOverride == null && link.isEmpty) return body;
     return GestureDetector(
       onTap: () {
-        ads.trackAd('ad_click', widget.format, 0);
+        ads.trackAd('promo_click', widget.format, 0);
         if (widget.onTapOverride != null) {
           widget.onTapOverride!();
         } else {
@@ -461,7 +461,7 @@ class _AdRotatorState extends State<_AdRotator> {
     super.initState();
     _arm();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<AdsService>().trackAd('ad_impression', widget.format, 0);
+      if (mounted) context.read<AdsService>().trackAd('promo_impression', widget.format, 0);
     });
   }
 
@@ -481,7 +481,7 @@ class _AdRotatorState extends State<_AdRotator> {
     _timer = Timer.periodic(Duration(seconds: secs), (_) {
       if (!mounted) return;
       setState(() => _i = (_i + 1) % widget.items.length);
-      context.read<AdsService>().trackAd('ad_impression', widget.format, _i);
+      context.read<AdsService>().trackAd('promo_impression', widget.format, _i);
     });
   }
 
@@ -803,7 +803,7 @@ class _AdModalState extends State<_AdModal> {
   @override
   void initState() {
     super.initState();
-    widget.ads.trackAd('ad_impression', widget.format, 0);
+    widget.ads.trackAd('promo_impression', widget.format, 0);
     if (!_closable) {
       _timer = Timer(Duration(seconds: widget.closeAfterSeconds), () {
         if (mounted) setState(() => _closable = true);
@@ -887,7 +887,7 @@ class _AdModalState extends State<_AdModal> {
                       foregroundColor: Colors.white,
                     ),
                     onPressed: () {
-                      widget.ads.trackAd('ad_click', widget.format, 0);
+                      widget.ads.trackAd('promo_click', widget.format, 0);
                       _open(link);
                     },
                     child: Text(widget.item.cta.isEmpty
@@ -1125,7 +1125,7 @@ class _AdPlayerTakeoverState extends State<AdPlayerTakeover>
                 shape: const StadiumBorder(),
               ),
               onPressed: () {
-                ads.trackAd('ad_click', 'audio', 0);
+                ads.trackAd('promo_click', 'audio', 0);
                 _open(link);
               },
               child: Text(item.cta.isEmpty ? 'Get started' : item.cta),
