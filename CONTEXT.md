@@ -217,6 +217,16 @@ RSA-in-transit (Firebase Auth handles it), at-rest PII crypto + secure-storage
   exists, so the app builds before Firebase is set up.
 - CI: `.github/workflows/release-apk.yml` → signed APK → GitHub Releases.
 - **Manual steps**: `docs/APP_SETUP.md` (§0 = Firebase). Roadmap: `docs/ROADMAP.md`.
+- **How hard the app pushes its own updates is a DOCUMENT, not a constant.**
+  `config/updates` (`models/update_policy.dart`, read by `UpdateService.loadPolicy`
+  on launch, cached in prefs) carries a master switch and the three allowances —
+  launches a major / minor / patch update may be passed over before it is forced.
+  The defaults are the old hardcoded 0 / 6 / 12, so an app that never reads the
+  document behaves exactly as it did; `-1` means never force. Edited in
+  `screens/update_admin_screen.dart` or on the website at `/admin/updates`, and
+  bounded by the Firestore rules because this is the one setting that can lock a
+  listener out of their music. The manual "check for updates" row ignores the
+  master switch — the listener asked — but never forces.
 
 ## Where the listener is, and what leads the home
 

@@ -605,7 +605,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // blocks the app — and only surfaces a prompt (or the forced gate) if there
       // genuinely is a newer/too-old build. See UpdateService.
       // Load the auto-update choice first so the check can act on it, then check.
-      unawaited(updateService.loadPrefs().then((_) => updateService.check()));
+      // The policy (config/updates) first, then the check — otherwise the
+      // first launch after a merchant changes the numbers would still use the
+      // built-in ones, which is the launch that matters most.
+      unawaited(updateService
+          .loadPrefs()
+          .then((_) => updateService.loadPolicy())
+          .then((_) => updateService.check())
+          .catchError((_) {}));
       // Also check for an update in the BACKGROUND on a schedule (every ~6h) so a
       // build shipped while the app is closed still gets its notification — the
       // on-open check above can't fire when the app isn't open. See

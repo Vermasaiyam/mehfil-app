@@ -11,9 +11,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'firebase_service.dart';
 import 'reminder_service.dart';
 
 import '../config.dart';
+import '../models/update_policy.dart';
 
 /// IN-APP UPDATE for the sideloaded APK.
 ///
@@ -109,6 +113,40 @@ class UpdateService extends ChangeNotifier {
   // on resume doesn't pop the install prompt again and again. In-memory only —
   // a fresh launch retries if the update is still not applied.
   int? _autoInstalledCode;
+
+  // ── the merchant's policy ─────────────────────────────────────────────────
+  /// How hard to push an update, read from `config/updates`. The standard
+  /// policy is the behaviour this app has always had, so nothing changes until
+  /// an admin writes the document.
+  UpdatePolicy policy = UpdatePolicy.standard;
+  static const _policyKey = 'mehfil.update.policy.v1';
+
+  /// Read the policy before the first [check]. The last one read is cached, so
+  /// a launch with no network still uses the merchant's numbers rather than
+  /// silently reverting to the built-in ones; a device that has never managed
+  /// to read it uses the standard policy, which is the gentler default anyway.
+  Future<void> loadPolicy() async {
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString(_policyKey);
+      if (cached != null) {
+        policy = UpdatePolicy.parse(jsonDecode(cached) as Object?);
+      }
+    } catch (_) {/* no cache — the standard policy stands */}
+    if (!FirebaseService.enabled) return;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('config')
+          .doc('updates')
+          .get()
+          .timeout(const Duration(seconds: 8));
+      final data = snap.data();
+      if (data == null) return; // no document = the standard policy
+      policy = UpdatePolicy.parse(data);
+      await prefs?.setString(_policyKey, jsonEncode(policy.toMap()));
+    } catch (_) {/* offline, or rules said no: the cache (or standard) stands */}
+  }
 
   /// Load the saved auto-update choice (call once at startup so the toggle shows
   /// the right state). Cheap and fail-soft.
@@ -211,8 +249,9 @@ class UpdateService extends ChangeNotifier {
   ///   • minor (x.1.x → x.2.x)  → forced on the 7th
   ///   • patch (x.x.1 → x.x.2)  → forced on the 13th
   @visibleForTesting
-  static bool forcedAfterWaits(int bump, int waits) =>
-      waits > (bump == 3 ? 0 : (bump == 2 ? 6 : 12));
+  static bool forcedAfterWaits(int bump, int waits,
+          [UpdatePolicy policy = UpdatePolicy.standard]) =>
+      policy.forced(bump, waits);
 
   static int _bumpKind(List<int> from, List<int> to) {
     if (to[0] != from[0]) return to[0] > from[0] ? 3 : 0;
@@ -242,7 +281,10 @@ class UpdateService extends ChangeNotifier {
     return count;
   }
 
-  Future<void> check() async {
+  /// [manual] is the Settings row's own "check for updates": the listener
+  /// asked, so it runs even when the merchant has the prompts switched off —
+  /// it just never gates them.
+  Future<void> check({bool manual = false}) async {
     // A debug build's versionCode is a placeholder (1), not the CI run number a
     // release APK carries — so it always reads as "behind latest" and nags for
     // an update that would only replace it with a release build. Never check on
@@ -250,6 +292,10 @@ class UpdateService extends ChangeNotifier {
     if (kDebugMode) return;
     // Sideloaded APK updates are Android-only; iOS cannot install one this way.
     if (!Platform.isAndroid) return;
+    // The merchant has turned the whole thing off for now (config/updates).
+    // Nothing is checked, nothing is offered, nothing is forced — unless the
+    // listener asked in person.
+    if (!policy.enabled && !manual) return;
     try {
       final res = await http
           .get(Uri.parse(_manifestUrl))
@@ -287,8 +333,9 @@ class UpdateService extends ChangeNotifier {
       final UpdateStatus status;
       if (bump > 0) {
         final waits = await _bumpWaits((j['versionName'] as String?) ?? '');
-        status =
-            forcedAfterWaits(bump, waits) ? UpdateStatus.forced : UpdateStatus.optional;
+        status = (policy.enabled && forcedAfterWaits(bump, waits, policy))
+            ? UpdateStatus.forced
+            : UpdateStatus.optional;
       } else if (installed < latestCode) {
         // Same version NAME (bump == 0) is the NORMAL state: every CI build
         // reuses the pubspec name and only moves the build number. Such a build
@@ -372,7 +419,7 @@ class UpdateService extends ChangeNotifier {
       final installed = int.tryParse(pkg.buildNumber) ?? 0;
       if (installed <= 1) return "This build doesn't receive updates.";
     } catch (_) {/* fall through and try the real check */}
-    await check();
+    await check(manual: true);
     final i = _info;
     if (i == null) {
       return "Couldn't check right now — check your connection and try again.";

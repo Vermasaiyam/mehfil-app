@@ -11,6 +11,7 @@ import '../services/ads_service.dart';
 import '../services/firebase_service.dart';
 import '../services/update_service.dart';
 import 'ads_admin_screen.dart';
+import 'update_admin_screen.dart';
 import 'insights_screen.dart';
 import 'playlist_share_sheet.dart' show showAppShareSheet;
 import '../services/greeting.dart';
@@ -115,34 +116,18 @@ class AccountSheet extends StatelessWidget {
             // with an `admin/{uid}` document and for nobody else; the Firestore
             // rules refuse the write to everyone else regardless.
             if (context.watch<AdsService>().isAdmin) ...[
-              InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () =>
-                    Navigator.of(context).push(AdsAdminScreen.route()),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: AppInk.c600,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.campaign_rounded,
-                          color: Gold.c400, size: 20),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text('Ads',
-                            style: TextStyle(
-                                color: Cream.c50,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w600)),
-                      ),
-                      Icon(Icons.chevron_right_rounded,
-                          color: Cream.c400, size: 22),
-                    ],
-                  ),
-                ),
+              _AdminRow(
+                icon: Icons.campaign_rounded,
+                label: 'Ads',
+                route: AdsAdminScreen.route,
+              ),
+              const SizedBox(height: 10),
+              // How hard the app pushes its own updates — the same numbers
+              // that used to need a new build to change.
+              _AdminRow(
+                icon: Icons.system_update_rounded,
+                label: 'Updates',
+                route: UpdateAdminScreen.route,
               ),
               const SizedBox(height: 10),
             ],
@@ -578,4 +563,44 @@ class _CheckUpdatesRowState extends State<_CheckUpdatesRow> {
       ),
     );
   }
+}
+
+
+/// One row in the admin block: an icon, a name and a chevron, opening a back
+/// office screen. The rows only exist for an account with an `admin/{uid}`
+/// document, and the Firestore rules refuse every write without one — this is
+/// a door, not a lock.
+class _AdminRow extends StatelessWidget {
+  const _AdminRow({required this.icon, required this.label, required this.route});
+
+  final IconData icon;
+  final String label;
+  final Route<void> Function() route;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(route()),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+          decoration: BoxDecoration(
+            color: AppInk.c600,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: Gold.c400, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(label,
+                    style: const TextStyle(
+                        color: Cream.c50,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600)),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Cream.c400, size: 22),
+            ],
+          ),
+        ),
+      );
 }
