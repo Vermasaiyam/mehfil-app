@@ -164,6 +164,35 @@ void main() {
     });
   });
 
+  test('a file deleted under a write is weather, not a crash', () {
+    expect(
+      triageZoneError(const PathNotFoundException(
+          '/data/user/0/ai.mehfil.mehfil_app/files/mehfil_audio/pre.8d23ae75.part',
+          OSError('No such file or directory', 2))),
+      CrashReport.nonFatal,
+    );
+    // The general case too: anything the listener or the system can clear.
+    expect(
+      triageZoneError(const FileSystemException('Cannot open', '/tmp/x')),
+      CrashReport.nonFatal,
+    );
+  });
+
+  test('an audio effect the device refuses is not a crash', () {
+    expect(
+      triageZoneError(PlatformException(
+          code: 'error',
+          message: 'AudioEffect: set/get parameter error',
+          details: null)),
+      CrashReport.nonFatal,
+    );
+    // An unrecognised platform error still is one.
+    expect(
+      triageZoneError(PlatformException(code: 'error', message: 'something new')),
+      CrashReport.fatal,
+    );
+  });
+
   test('an image stream disposed mid-read is weather, not a crash', () {
     expect(
       triageZoneError(StateError(

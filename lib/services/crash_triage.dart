@@ -145,6 +145,34 @@ CrashReport triageZoneError(Object error, [StackTrace? stack]) {
     return CrashReport.nonFatal;
   }
 
+  /// A FILE SOMETHING ELSE DELETED WHILE THE APP WAS WRITING IT.
+  ///
+  /// The offline keep streams into `<name>.part` and renames it when the last
+  /// byte lands; Clear offline, the cache's own eviction and the pull-ahead
+  /// sweep all delete inside that same directory, so a download that finishes
+  /// a moment too late finds its file gone — `PathNotFoundException` out of
+  /// `renameSync`, five of them on 1.4.8+33. The listener keeps hearing the
+  /// song (the player still holds the handle); the copy nobody asked for is
+  /// simply not kept.
+  ///
+  /// 1.5.1 handles it where it happens, so this should not fire. It stays
+  /// because every path this app writes — the cache, the downloaded APK, the
+  /// log — is one the system or the listener can clear underneath it, and
+  /// none of those is the app breaking.
+  if (error is FileSystemException) return CrashReport.nonFatal;
+
+  /// AN AUDIO EFFECT THE DEVICE REFUSED.
+  ///
+  /// `AudioEffect: set/get parameter error` from `LoudnessEnhancer` killed
+  /// every play on a Galaxy Tab A9 — thrown inside just_audio's own
+  /// initialisation. 1.5.1 stops putting the effects in the pipeline unless
+  /// the listener actually uses one; if a device then refuses one that IS
+  /// wanted, the sound is unshaped and the music plays on.
+  if (error is PlatformException &&
+      (error.message ?? '').contains('AudioEffect')) {
+    return CrashReport.nonFatal;
+  }
+
   /// The network, in its normal state of being unreliable. None of these is a
   /// programming error and none of them stopped the app.
   ///
