@@ -11,6 +11,7 @@ import '../services/ads_service.dart';
 import '../services/firebase_service.dart';
 import '../services/update_service.dart';
 import 'ads_admin_screen.dart';
+import 'notify_admin_screen.dart';
 import 'update_admin_screen.dart';
 import 'insights_screen.dart';
 import 'playlist_share_sheet.dart' show showAppShareSheet;
@@ -128,6 +129,14 @@ class AccountSheet extends StatelessWidget {
                 icon: Icons.system_update_rounded,
                 label: 'Updates',
                 route: UpdateAdminScreen.route,
+              ),
+              const SizedBox(height: 10),
+              // One message to everyone with Mehfil — phones and browsers,
+              // signed in or not.
+              _AdminRow(
+                icon: Icons.notifications_active_rounded,
+                label: 'Notifications',
+                route: NotifyAdminScreen.route,
               ),
               const SizedBox(height: 10),
             ],
