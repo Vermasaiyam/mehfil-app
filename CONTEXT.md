@@ -54,6 +54,9 @@ its Firebase project.
 - `services/ads_service.dart` — the `config/ads` listener (see **Ads** below),
   plus the per-session audio-ad counters. Caches the last good document so a
   cold start is never a blank where an ad belongs.
+- `services/push_service.dart` — the `all` FCM topic: subscribes on launch
+  (guests too), shows a line in-app for a message that arrives while Mehfil is
+  open, and routes a tapped one to its link or `screens/message_screen.dart`.
 - `services/lyrics_service.dart` — LRCLIB synced lyrics.
 - `services/library_service.dart` — `SavedList` + shared_preferences; auto-saved
   playlists, pinned-first, rename/pin.
@@ -448,6 +451,33 @@ mocks the channel and holds the contract.
 instant, and a relative `now().add(...)` (the come-back nudges) never cared.
 Verified against `adb shell dumpsys alarm`: 09:00 and 20:00 local, where they
 used to sit at 14:30 and 01:30.
+
+## A message to everyone, and the one topic behind it
+
+`services/push_service.dart` subscribes every copy of the app to a single FCM
+topic, `all`, on launch — signed in or not, because word of a new release is
+not an account feature. There is no device list anywhere and no per-person
+send; the topic IS the audience, which is also why none of this knows who
+anybody is.
+
+**The app never sends.** Sending is `/api/push/send` on the website, which
+mints an OAuth token from a service account (FCM's HTTP v1 API takes nothing
+else since the legacy server key went) and checks the caller's ID token
+against `admin/{uid}` itself. `screens/notify_admin_screen.dart` is a compose
+screen that posts there — with the `Origin` header, like every other call out
+of this app.
+
+Three arrivals, two paths: Android draws the notification itself when the app
+is not in front (hence the `com.google.firebase.messaging.default_*` meta-data
+and the `mehfil_broadcast` channel in the manifest), and a tap comes back
+through `onMessageOpenedApp` or `getInitialMessage`. In the foreground nothing
+is drawn by the system, so the app shows a snackbar with a **See** button — a
+system notification over the app someone is looking at is noise.
+
+`models/broadcast.dart` is the pure twin of the website's `lib/broadcast.ts`:
+same limits, same https-only rule on every link, same video-by-extension test.
+Everything in a message is untrusted text off the network, so a bad link means
+a message with no button, never a crash (`test/broadcast_test.dart`).
 
 ## Ads, and the switch that has to leave no trace
 
