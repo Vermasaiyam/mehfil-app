@@ -1,0 +1,18 @@
+<!--
+  Repeat OFF. The notification tints every action icon to one colour, so the
+  three modes cannot be told apart by colour the way they are in the app —
+  off and all shared this glyph and the button read as dead. The difference
+  has to be in the shape, so off is the repeat arrows struck through.
+
+  The strike is drawn twice: a wide diagonal taken OUT of the arrows with
+  evenOdd, then a narrower one filled inside that gap, so the bar reads as its
+  own stroke instead of merging into the arrowheads at notification size.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4zM4.13,0.87L22.13,18.87L19.87,21.13L1.87,3.13Z"/>
+  <path android:fillColor="#FFFFFFFF"
+        android:pathData="M3.67,1.33L21.67,19.33L20.33,20.67L2.33,2.67Z"/>
+</vector>

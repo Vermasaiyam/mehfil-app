@@ -539,6 +539,20 @@ with the old single `clipUrl` document folded in as one spot) and the service
 walks it one per break, remembering where it got to in
 `mehfil.ads.audio.ix.v1`. Keeping none is a real answer: no spot plays.
 
+**Three repeat modes, three glyphs.** The media notification tints every action
+icon to one colour, so a mode cannot be shown there the way the in-app button
+shows it — and off and all shared `ic_repeat`, which left the button looking
+identical whether repeat was on or off, with no way to tell from the shade what
+pressing it would do. Off is now `ic_repeat_off`, the arrows struck through
+(the strike is drawn as a wide diagonal cut out of the arrows with `evenOdd`
+and a narrower one filled inside it, so the bar does not merge into the
+arrowheads at notification size). The label names the mode that is ON —
+"Repeat all", not "Repeat" — which is the half a screen reader gets, and what a
+long press shows. `playbackState` also carries `repeatMode` and `shuffleMode`
+now: Android Auto, Assistant and the lock screens that draw their own repeat
+control read those, and with them unset every one of those surfaces showed
+repeat as off whatever the app was doing.
+
 **An ad is never a song.** Audio ads play on a second `AudioPlayer` inside
 `MehfilAudioHandler`, so the queue, history, On Repeat, the song index and the
 listening stats never see one. The notification is the exception that has to

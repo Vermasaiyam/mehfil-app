@@ -2672,9 +2672,26 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// in-app buttons (which fire no playback event of their own).
   void refreshMediaState() => _broadcastState(_player.playbackEvent);
 
+  /// THREE MODES, THREE GLYPHS.
+  ///
+  /// The notification tints every action icon to a single colour, so the state
+  /// cannot be shown the way the in-app button shows it. Off and all used to
+  /// share this glyph, which left the button looking the same whether repeat
+  /// was on or off — there was no way to tell from the shade what pressing it
+  /// would do. Off is now struck through.
   String get _repeatIcon => switch (repeat) {
         RepeatMode.one => 'drawable/ic_repeat_one',
-        _ => 'drawable/ic_repeat', // off and all share the glyph (monochrome)
+        RepeatMode.all => 'drawable/ic_repeat',
+        RepeatMode.off => 'drawable/ic_repeat_off',
+      };
+
+  /// Names the mode that is ON, not the button. Android reads this aloud and
+  /// shows it on a long press, which is the other half of telling the three
+  /// apart — and the only half a screen reader gets.
+  String get _repeatLabel => switch (repeat) {
+        RepeatMode.one => 'Repeat one',
+        RepeatMode.all => 'Repeat all',
+        RepeatMode.off => 'Repeat off',
       };
 
   /// Can this track play RIGHT NOW? No if it's gone (missing). No, either, if
@@ -2853,7 +2870,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       MediaControl.skipToPrevious,
       if (playing) MediaControl.pause else MediaControl.play,
       MediaControl.skipToNext,
-      MediaControl.custom(androidIcon: _repeatIcon, label: 'Repeat', name: 'repeat'),
+      MediaControl.custom(androidIcon: _repeatIcon, label: _repeatLabel, name: 'repeat'),
     ];
     playbackState.add(playbackState.value.copyWith(
       // Like on the left, repeat on the right, transport in the middle — the
@@ -2866,6 +2883,18 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         MediaAction.seekBackward,
       },
       androidCompactActionIndices: compactIndices(controls),
+      // The session's OWN repeat/shuffle state. Our custom button is an Android
+      // notification detail; Android Auto, Assistant and the lock screens that
+      // draw their own repeat control read these instead, and with them unset
+      // every one of those surfaces showed repeat as off whatever the app was
+      // doing.
+      repeatMode: switch (repeat) {
+        RepeatMode.one => AudioServiceRepeatMode.one,
+        RepeatMode.all => AudioServiceRepeatMode.all,
+        RepeatMode.off => AudioServiceRepeatMode.none,
+      },
+      shuffleMode:
+          shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
       processingState: reportedState(_player.processingState,
           loading: _loading, hasSong: current != null, stopped: _stopped),
       playing: playing,
