@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../models/broadcast.dart';
 import 'firebase_service.dart';
+import 'inbox_service.dart';
 
 /// MESSAGES FROM WHOEVER RUNS MEHFIL, to everyone who has it.
 ///
@@ -25,6 +29,37 @@ import 'firebase_service.dart';
 ///
 /// FAILS SILENT: no Firebase, no permission, no network — each leaves the app
 /// exactly as it is. Nothing here is on the path to playing a song.
+/// A MESSAGE THAT ARRIVED WHILE THE APP WAS AWAY.
+///
+/// Android drew the notification itself, from the message's own `notification`
+/// block, without this running — but the shade is not storage. Swipe it away
+/// and the message is gone, and these carry the offers, so it is kept here
+/// too. Nothing is DRAWN from this handler: the system already drew it, and
+/// drawing a second one is how an app ends up double-notifying.
+///
+/// Runs in an isolate of its own, started by Android. Nothing of the app is
+/// alive in it — no controllers, no navigator — so it does the one thing it
+/// can do from cold: initialise Firebase and write to the store.
+///
+/// `vm:entry-point` keeps it through tree-shaking in a release build; without
+/// it the handler is compiled away and nothing is recorded.
+@pragma('vm:entry-point')
+Future<void> mehfilPushBackgroundHandler(RemoteMessage message) async {
+  try {
+    // Required of any isolate the plugin starts, even though the parse below
+    // only reads the map Android already decoded.
+    await Firebase.initializeApp();
+  } catch (_) {
+    /* no config here — the message can still be read and kept */
+  }
+  try {
+    final b = Broadcast.parse(message.data);
+    if (b != null) await InboxService.instance.add(b);
+  } catch (e) {
+    if (kDebugMode) debugPrint('Mehfil: push background failed: $e');
+  }
+}
+
 class PushService {
   PushService._();
   static final PushService instance = PushService._();
@@ -65,6 +100,10 @@ class PushService {
       // startup, so for most people this is already answered and shows nothing.
       await FirebaseMessaging.instance.requestPermission();
       await _ensureChannel();
+      // Records anything that lands while the app is in the background or gone,
+      // so the Notifications screen is not missing exactly the messages nobody
+      // was there to see. Android draws those itself; this only keeps them.
+      FirebaseMessaging.onBackgroundMessage(mehfilPushBackgroundHandler);
       await FirebaseMessaging.instance.subscribeToTopic(topic);
 
       FirebaseMessaging.onMessage.listen(
@@ -109,6 +148,9 @@ class PushService {
     // sender) is told apart by its words instead, which is enough to stop the
     // same card appearing twice in a session.
     final key = b.id.isNotEmpty ? b.id : '${b.title}|${b.body}';
+    // Kept whichever way it arrived. The inbox de-dupes on the same key, so a
+    // message recorded by the background handler and then tapped is one row.
+    unawaited(InboxService.instance.add(b));
     if (opened) {
       // A tap is an answer, not a duplicate: act on it even if the card showed.
       _seen.add(key);

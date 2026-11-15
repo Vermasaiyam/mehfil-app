@@ -23,6 +23,7 @@ import 'models/track.dart';
 import 'screens/artist_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/theater_screen.dart';
+import 'services/inbox_service.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
@@ -510,6 +511,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       ));
     });
     unawaited(PushService.instance.start());
+    // The badge on the bell, from what the background isolate recorded while
+    // the app was shut.
+    unawaited(InboxService.instance.refresh());
     // A tap that COLD-LAUNCHED the app arrives before this widget has built a
     // navigator, so the push in _onBroadcast lands on nothing and the message
     // is silently lost — the commonest way a notification is opened, and it
@@ -703,6 +707,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // three seconds for the tick — a device that has just woken is the one
     // furthest out of step.
     if (state == AppLifecycleState.resumed) _jam.resync();
+    // Messages that landed while the app was away were written by another
+    // isolate, so the count in this one is stale until it reads the store
+    // again.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(InboxService.instance.refresh());
+    }
     // A text box left focused with its keyboard already dismissed would bring
     // the keyboard back on resume — see dropStaleFocusOnLeave.
     if (state == AppLifecycleState.inactive) dropStaleFocusOnLeave();

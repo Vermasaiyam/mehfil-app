@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 
 import '../main.dart';
 import '../models/track.dart';
+import '../services/inbox_service.dart';
 import '../services/debug_log.dart';
 import 'theater_screen.dart' show miniVideo;
 import '../nav.dart';
@@ -33,6 +34,7 @@ import '../widgets/offline_dialog.dart';
 import '../widgets/profile_avatar.dart';
 import 'home_intro.dart';
 import 'library_sheet.dart';
+import 'notifications_screen.dart';
 import 'artist_screen.dart';
 import 'playlist_detail_screen.dart';
 import 'queue_sheet.dart';
@@ -617,10 +619,54 @@ class _HomeTabState extends State<_HomeTab> {
               padding: const EdgeInsets.only(right: 12),
               child: const ProfileAvatar(),
             ),
-            const Text('महफ़िल',
-                style: TextStyle(
-                    fontSize: 26, color: Cream.c50, height: 1, fontWeight: FontWeight.w700)),
+            // Flexible, capped at one line: the row carries four icons now and
+            // the name is the only part that can give way. Unbounded, it
+            // overflowed the row on a narrow phone instead of shortening.
+            const Flexible(
+              child: Text('महफ़िल',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 26,
+                      color: Cream.c50,
+                      height: 1,
+                      fontWeight: FontWeight.w700)),
+            ),
             const Spacer(),
+            // What Mehfil has sent this phone. A dot while any are unread —
+            // the shade forgets them, this does not.
+            ValueListenableBuilder<int>(
+              valueListenable: InboxService.instance.unread,
+              builder: (context, unread, _) => IconButton(
+                tooltip: unread > 0 ? 'Notifications ($unread new)' : 'Notifications',
+                onPressed: () => Navigator.of(context)
+                    .push(NotificationsScreen.route())
+                    .then((_) => InboxService.instance.refresh()),
+                visualDensity: VisualDensity.compact,
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications_none_rounded, color: Gold.c400),
+                    if (unread > 0)
+                      Positioned(
+                        right: -1,
+                        top: -1,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: Lamp.flame,
+                            shape: BoxShape.circle,
+                            // Ringed in the bar's own colour so the dot reads
+                            // as separate from the bell behind it.
+                            border: Border.all(color: AppInk.c900, width: 1.5),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
             IconButton(
               tooltip: 'Take a tour',
               onPressed: () => replayTour?.call(),

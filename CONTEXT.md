@@ -491,6 +491,20 @@ navigator, so the message is held in `_heldMessage` and shown on the first
 frame. Without that the commonest case of all — app killed, tap the
 notification — opened Home and showed nothing.
 
+**The shade is not storage, so the app keeps its own copy.** A notification is
+gone the moment it is swiped, and these carry the offers — so every broadcast
+is written to `services/inbox_service.dart` and listed by
+`screens/notifications_screen.dart`, reached from the bell in the home header
+(a dot on it while any are unread). Three ways in, one row: the foreground
+snackbar path, a tap, and `mehfilPushBackgroundHandler` — an
+`@pragma('vm:entry-point')` FCM background handler that records messages which
+arrive while the app is shut, so the screen is not missing exactly the ones
+nobody was there to see. It **draws nothing**; Android already drew it from the
+`notification` block, and a second one is how an app double-notifies. The
+handler runs in its own isolate with its own `SharedPreferences` cache, so
+every read in `InboxService` calls `reload()` first and the shell refreshes the
+badge on resume — without that, the badge counts only what this isolate saw.
+
 **How a broadcast LOOKS is settled on the server, not here.** A message with a
 `notification` block is drawn by Android without Dart ever waking, so nothing
 about its appearance can be fixed in the app. `fcmTopicMessage` in the
