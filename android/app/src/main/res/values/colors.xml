@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#07070A</color>
+    <!--
+      The tint Android puts on the small icon, and the accent line it draws
+      beside a notification. Undeclared, every Mehfil notification came through
+      in the system's default grey and read like any other app's. This is
+      Lamp.flame from lib/theme.dart — the one true gold in the palette; the
+      cream accent the app uses on its own dark screens all but disappears on a
+      light notification shade.
+    -->
+    <color name="notification_accent">#D4AF61</color>
 </resources>

@@ -226,6 +226,9 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_mehfil" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
 
         <!-- Android Auto: declares Mehfil as a media app so a car head unit can
              browse (audio_service's MediaBrowserService above) and play through

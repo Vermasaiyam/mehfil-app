@@ -491,6 +491,16 @@ navigator, so the message is held in `_heldMessage` and shown on the first
 frame. Without that the commonest case of all — app killed, tap the
 notification — opened Home and showed nothing.
 
+**How a broadcast LOOKS is settled on the server, not here.** A message with a
+`notification` block is drawn by Android without Dart ever waking, so nothing
+about its appearance can be fixed in the app. `fcmTopicMessage` in the
+website's `lib/broadcast.ts` therefore carries the lot: `image` (what makes it
+expand to a picture), `icon`, `color`, `notification_priority`,
+`default_sound`, `default_vibrate_timings` and `visibility`. The manifest's
+`default_notification_color` is the same gold, for a sender that sets none.
+Before that the small icon came through in the system's default grey and the
+message read like a line of plain text.
+
 `models/broadcast.dart` is the pure twin of the website's `lib/broadcast.ts`:
 same limits, same https-only rule on every link, same video-by-extension test.
 Everything in a message is untrusted text off the network, so a bad link means
