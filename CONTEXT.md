@@ -356,6 +356,26 @@ ticked as it was left. Mirrored in the website's `lib/market.ts` and
 `lib/tasteGenres.ts`; the two rules must stay identical or the same person gets
 a different home on their phone and their laptop.
 
+## Adding a widget without finding the launcher's drawer
+
+Both widgets shipped long before anyone could find them: finding them meant
+knowing to touch and hold the home screen and scroll a drawer. `Settings → Home
+screen widgets` (`screens/widgets_screen.dart`) shows a card each, with a
+DRAWING of what you get — not a screenshot, which would go stale the first time
+a widget's layout changed — and one button that asks the launcher to add it.
+
+`requestPinAppWidget` (MainActivity, `ai.mehfil/widgets`) raises the launcher's
+own "Add widget?" prompt. Two things it cannot do, and the screen is written
+around both:
+- It is **API 26+ and optional**: a launcher may refuse to support it at all.
+  `supported` is asked FIRST and the button stays disabled until the answer is
+  yes, with directions to the drawer shown instead — a button that silently
+  does nothing is worse than no button.
+- It **never reports whether the person accepted**. The platform takes an
+  optional callback and does not say yes or no, so `pin` answers "the prompt
+  was raised", and the snackbar says exactly that ("Look for the Add widget
+  prompt") rather than claiming a widget now exists.
+
 ## The home-screen widgets outlive the app, so they must be told when it goes
 
 Both widgets (`MehfilWidgetProvider`, `MehfilPlaylistsProvider`) are fed by

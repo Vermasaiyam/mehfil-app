@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,6 +13,7 @@ import '../theme.dart';
 import 'about_screen.dart';
 import 'equalizer_sheet.dart';
 import 'onboarding_screen.dart';
+import 'widgets_screen.dart';
 import 'playlist_share_sheet.dart' show showAppShareSheet;
 
 /// The listener's own controls — text size, playback (crossfade, equalizer,
@@ -228,6 +232,16 @@ class SettingsScreen extends StatelessWidget {
                 messenger.showSnackBar(SnackBar(content: Text(msg)));
               },
             ),
+            // Both widgets shipped long before this row did, and almost
+            // nobody had one — the launcher's widget drawer is not somewhere
+            // people look.
+            if (!kIsWeb && Platform.isAndroid)
+              _LinkRow(
+                icon: Icons.widgets_rounded,
+                title: 'Home screen widgets',
+                subtitle: 'Now playing, and your playlists',
+                onTap: () => pushOnce(context, WidgetsScreen.route()),
+              ),
             _LinkRow(
               icon: Icons.ios_share_rounded,
               title: 'Share Mehfil',

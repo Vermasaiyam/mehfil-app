@@ -1,6 +1,8 @@
 package ai.mehfil.mehfil_app
 
 import android.app.SearchManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -23,6 +25,7 @@ class MainActivity : AudioServiceActivity() {
     private val voiceChannel = "ai.mehfil/voice"
     private val powerChannel = "ai.mehfil/power"
     private val deviceChannel = "ai.mehfil/device"
+    private val widgetsChannel = "ai.mehfil/widgets"
 
     // Saving a finished download straight onto a plugged-in drive. Its own
     // file because a pendrive is not a folder — see UsbExport.
@@ -129,6 +132,27 @@ class MainActivity : AudioServiceActivity() {
         return query?.trim()
     }
 
+    /** Whether this launcher will take a pin request at all. */
+    private fun pinSupported(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            AppWidgetManager.getInstance(this)?.isRequestPinAppWidgetSupported == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Raise the launcher's own "Add widget?" prompt. True = it was raised. */
+    private fun requestPin(provider: Class<*>): Boolean {
+        if (!pinSupported()) return false
+        return try {
+            AppWidgetManager.getInstance(this)
+                ?.requestPinAppWidget(ComponentName(this, provider), null, null) == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         voice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, voiceChannel)
@@ -165,6 +189,42 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "zone" -> result.success(java.util.TimeZone.getDefault().id)
+                    else -> result.notImplemented()
+                }
+            }
+        /**
+         * ADDING A HOME-SCREEN WIDGET FROM INSIDE THE APP.
+         *
+         * Most people never find the launcher's widget drawer, so the Widgets
+         * screen asks the LAUNCHER to pin one instead: `requestPinAppWidget`
+         * puts up the launcher's own "Add widget?" prompt. It is API 26+, and
+         * a launcher may refuse to support it at all (the older ones, and some
+         * Chinese skins), which `isRequestPinAppWidgetSupported` reports — so
+         * the screen asks before it offers the button, and falls back to
+         * telling people where the widget drawer is.
+         *
+         * The result of the prompt never comes back: the API takes an optional
+         * callback and the platform does not say whether the person said yes.
+         * `pin` therefore answers "the prompt was raised", never "a widget was
+         * added", and the screen says exactly that.
+         */
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, widgetsChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "supported" -> result.success(pinSupported())
+                    "pin" -> {
+                        val which = call.argument<String>("which")
+                        val provider = when (which) {
+                            "playlists" -> MehfilPlaylistsProvider::class.java
+                            "now" -> MehfilWidgetProvider::class.java
+                            else -> null
+                        }
+                        if (provider == null) {
+                            result.error("unknown", "No widget named $which", null)
+                        } else {
+                            result.success(requestPin(provider))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
