@@ -23,6 +23,7 @@ import 'models/track.dart';
 import 'screens/artist_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/theater_screen.dart';
+import 'services/blocklist_service.dart';
 import 'services/inbox_service.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
@@ -295,6 +296,10 @@ Future<void> bootstrap() async {
     }
     await settings.load();
     await statsService.load();
+    // AWAITED, not fired and forgotten: `isBlocked` is read synchronously from
+    // the playback path, so a queue built before this returned would happily
+    // play something the listener had blocked.
+    await BlocklistService.instance.load();
     // The ads config: the cached copy first (instant), then a live listener.
     // Everything about it is off until an admin says otherwise, so this can
     // never delay or change a first launch.

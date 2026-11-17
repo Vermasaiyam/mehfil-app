@@ -6,6 +6,7 @@ import '../models/track.dart';
 import '../screens/add_to_playlist_sheet.dart';
 import '../screens/download_sheet.dart';
 import '../screens/playlist_share_sheet.dart';
+import '../services/blocklist_service.dart';
 import '../services/own_lists.dart' show sameSong;
 import '../state/player_controller.dart';
 import '../nav.dart';
@@ -184,6 +185,45 @@ class SongMenu extends StatelessWidget {
                             () => downloadFlow(context, [track])),
                       _menuRow(sheetCtx, Icons.ios_share_rounded, 'Share',
                           () => showSongShareSheet(context, track)),
+                      // NEVER PLAY THIS AGAIN. Blocking the song that is
+                      // playing has to move off it as well as remember it —
+                      // the blocklist stops the queue PICKING it, and the
+                      // track already loaded was picked before the block.
+                      if (!BlocklistService.instance.isSongBlocked(track.videoId) &&
+                          (track.videoId?.isNotEmpty ?? false))
+                        _menuRow(sheetCtx, Icons.block_rounded, 'Never play this song',
+                            () async {
+                          await BlocklistService.instance.blockSong(track);
+                          if (sameSong(c.current ?? track, track)) await c.next();
+                          messenger.showSnackBar(SnackBar(
+                            content: const Text('Blocked. It will not play again.'),
+                            action: SnackBarAction(
+                              label: 'Undo',
+                              onPressed: () => BlocklistService.instance
+                                  .unblockSong(track.videoId!),
+                            ),
+                          ));
+                        }),
+                      // One row per name in the credit, because "Arijit Singh,
+                      // Pritam" is two artists and blocking one must not
+                      // depend on the other. Capped so a song with a long
+                      // credit does not become a wall of block rows.
+                      for (final name in artistNames(track.artist).take(3))
+                        if (!BlocklistService.instance.isArtistBlocked(name))
+                          _menuRow(sheetCtx, Icons.person_off_rounded,
+                              'Never play $name', () async {
+                            await BlocklistService.instance.blockArtist(name);
+                            if (sameSong(c.current ?? track, track)) await c.next();
+                            messenger.showSnackBar(SnackBar(
+                              content: Text('$name blocked.',
+                                  maxLines: 2, overflow: TextOverflow.ellipsis),
+                              action: SnackBarAction(
+                                label: 'Undo',
+                                onPressed: () =>
+                                    BlocklistService.instance.unblockArtist(name),
+                              ),
+                            ));
+                          }),
                       // One remove row per own-list the song is in.
                       for (final l in inLists)
                         _menuRow(sheetCtx, Icons.remove_circle_outline_rounded, 'Remove from ${l.label}', () {

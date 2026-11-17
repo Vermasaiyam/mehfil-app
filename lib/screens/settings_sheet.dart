@@ -11,6 +11,7 @@ import '../services/update_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'about_screen.dart';
+import 'blocked_screen.dart';
 import 'equalizer_sheet.dart';
 import 'onboarding_screen.dart';
 import 'widgets_screen.dart';
@@ -231,6 +232,12 @@ class SettingsScreen extends StatelessWidget {
                 messenger.hideCurrentSnackBar();
                 messenger.showSnackBar(SnackBar(content: Text(msg)));
               },
+            ),
+            _LinkRow(
+              icon: Icons.block_rounded,
+              title: 'Blocked songs & artists',
+              subtitle: 'What will never play, and how to undo it',
+              onTap: () => pushOnce(context, BlockedScreen.route()),
             ),
             // Both widgets shipped long before this row did, and almost
             // nobody had one — the launcher's widget drawer is not somewhere

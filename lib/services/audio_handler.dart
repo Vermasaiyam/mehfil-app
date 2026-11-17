@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/ad_config.dart';
 import '../models/track.dart';
+import 'blocklist_service.dart';
 import 'interruptions.dart';
 import 'own_lists.dart';
 import 'audio_cache.dart';
@@ -2700,8 +2701,17 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// queue, ready to play as video the moment the app is in front again) rather
   /// than stalling on it. In the foreground a video-only song IS playable — it
   /// opens in Theater — so it's never skipped there.
+  ///
+  /// A BLOCKED song or artist is not playable, ever. This is the one place the
+  /// whole queue asks "can this play right now" — `_nextPlayable` walks it for
+  /// next, previous, the end of a track and the pre-warm — so blocking here
+  /// covers every route into a song, including the ones that never go near a
+  /// list the listener can see.
   bool _playableNow(Track t) =>
-      !t.missing && !t.unplayableNow && !(t.audioUnplayable && !inForeground);
+      !t.missing &&
+      !t.unplayableNow &&
+      !(t.audioUnplayable && !inForeground) &&
+      !BlocklistService.instance.isBlocked(t);
 
   int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;

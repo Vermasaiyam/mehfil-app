@@ -540,6 +540,40 @@ same limits, same https-only rule on every link, same video-by-extension test.
 Everything in a message is untrusted text off the network, so a bad link means
 a message with no button, never a crash (`test/broadcast_test.dart`).
 
+## Never play this — blocked songs and artists
+
+`services/blocklist_service.dart` holds two lists, both local to the phone:
+songs by video id (with the title and credit kept beside them, so the Blocked
+screen is readable rather than a column of `dQw4w9WgXcQ`) and artists by name.
+Blocking is done from a song's "…" menu; undoing it lives in `Settings →
+Blocked songs & artists`, because without somewhere to undo it a block made by
+accident is permanent and invisible.
+
+**One chokepoint does the whole job.** `_playableNow` in `MehfilAudioHandler` is
+where the queue asks "can this play right now" — `_nextPlayable` walks it for
+next, previous, the end of a track and the pre-warm — so the check goes there
+and covers every route into a song, including the ones that never go near a
+list the listener can see.
+
+**An artist is matched per NAME, not per credit.** "Arijit Singh, Pritam" is two
+artists, and blocking one must not depend on the other being there, so
+`artistNames` splits the credit first — the same split the app shows artists
+with.
+
+**Lowercase is the whole of the matching.** No fuzzy matching, no aliases:
+blocking "Honey Singh" does not block "Yo Yo Honey Singh". Guessing would
+silently hide songs nobody chose to hide, which is the one failure a listener
+cannot diagnose.
+
+`load()` is **awaited** at startup, not fired and forgotten: `isBlocked` is read
+synchronously from the playback path, so a queue built before it returned would
+happily play something the listener had blocked. A store that cannot be read is
+an EMPTY blocklist — erring toward playing something unwanted rather than toward
+silence, because the opposite failure is a queue that skips every song it has.
+
+The twin on the website is `lib/blocked.ts`, with the same rules and the same
+tests (`test/blocklist_test.dart` ↔ `lib/blocked.test.mts`).
+
 ## Ads, and the switch that has to leave no trace
 
 One Firestore document, `config/ads`, decides everything a listener can see:
