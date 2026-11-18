@@ -189,8 +189,8 @@ class SongMenu extends StatelessWidget {
                       // playing has to move off it as well as remember it —
                       // the blocklist stops the queue PICKING it, and the
                       // track already loaded was picked before the block.
-                      if (!BlocklistService.instance.isSongBlocked(track.videoId) &&
-                          (track.videoId?.isNotEmpty ?? false))
+                      if (!BlocklistService.instance.isBlockedSong(track) &&
+                          track.title.trim().isNotEmpty)
                         _menuRow(sheetCtx, Icons.block_rounded, 'Never play this song',
                             () async {
                           await BlocklistService.instance.blockSong(track);
@@ -200,7 +200,7 @@ class SongMenu extends StatelessWidget {
                             action: SnackBarAction(
                               label: 'Undo',
                               onPressed: () => BlocklistService.instance
-                                  .unblockSong(track.videoId!),
+                                  .unblockSongOf(track),
                             ),
                           ));
                         }),

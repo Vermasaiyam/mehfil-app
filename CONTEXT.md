@@ -543,11 +543,23 @@ a message with no button, never a crash (`test/broadcast_test.dart`).
 ## Never play this — blocked songs and artists
 
 `services/blocklist_service.dart` holds two lists, both local to the phone:
-songs by video id (with the title and credit kept beside them, so the Blocked
+songs by NAME (with the title and credit kept beside them, so the Blocked
 screen is readable rather than a column of `dQw4w9WgXcQ`) and artists by name.
-Blocking is done from a song's "…" menu; undoing it lives in `Settings →
-Blocked songs & artists`, because without somewhere to undo it a block made by
-accident is permanent and invisible.
+Blocking is done from a song's "…" menu — the list row's and the player's,
+which are two different menus; undoing it lives in `Settings → Blocked songs &
+artists`, because without somewhere to undo it a block made by accident is
+permanent and invisible.
+
+**A song is keyed by its name, not its video id, and this was learned twice.**
+A song only gets a video id when it PLAYS: most songs come from the catalogue
+and the id arrives from a separate on-device YouTube search. Keying blocks on
+the id meant a song could not be blocked until it had already been heard once
+(the "Never play this song" row simply vanished from the menu of anything
+unplayed), and a song blocked while playing went unrecognised the next time it
+appeared unresolved in a list. Likes and history hit exactly this and answered
+it with `own_lists.dart`'s `nameKey` — the blocklist now uses the same key, and
+still honours a bare video id so nothing blocked under the old scheme leaks.
+A phone found this, not the test suite: see `docs/DEVICE_CHECKS.md`.
 
 **One chokepoint does the whole job.** `_playableNow` in `MehfilAudioHandler` is
 where the queue asks "can this play right now" — `_nextPlayable` walks it for

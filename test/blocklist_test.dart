@@ -26,8 +26,10 @@ void main() {
   test('a blocked song never plays, and nothing else by them is touched',
       () async {
     await list.blockSong(_t('a1', title: 'One', artist: 'Arijit Singh'));
-    expect(list.isBlocked(_t('a1', artist: 'Arijit Singh')), isTrue);
-    expect(list.isBlocked(_t('a2', artist: 'Arijit Singh')), isFalse);
+    expect(list.isBlocked(_t('a1', title: 'One', artist: 'Arijit Singh')),
+        isTrue);
+    expect(list.isBlocked(_t('a2', title: 'Two', artist: 'Arijit Singh')),
+        isFalse);
   });
 
   test('a blocked artist blocks every song credited to them', () async {
@@ -62,7 +64,7 @@ void main() {
     await list.blockSong(_t('a1', artist: 'X'));
     await list.blockArtist('X');
     expect(list.isBlocked(_t('a1', artist: 'X')), isTrue);
-    await list.unblockSong('a1');
+    await list.unblockSongOf(_t('a1', artist: 'X'));
     await list.unblockArtist('X');
     expect(list.isBlocked(_t('a1', artist: 'X')), isFalse);
     expect(list.isEmpty, isTrue);
@@ -77,11 +79,15 @@ void main() {
     expect(list.artists, isEmpty);
   });
 
-  /// An unresolved import entry has no id yet — there is nothing to match on,
-  /// and storing an empty key would block every other track without one.
-  test('a track with no id cannot be blocked', () async {
+  /// A track with no id files under its NAME rather than being unblockable —
+  /// a song only gets a video id once it has played, and "you may block this
+  /// only after hearing it" is not a rule anyone would choose. What must stay
+  /// impossible is an EMPTY key, which would match every other track that has
+  /// nothing either: see 'a song with no title at all is not blockable'.
+  test('a track with no id blocks by name instead', () async {
     await list.blockSong(Track(title: 'Unresolved'));
-    expect(list.isEmpty, isTrue);
+    expect(list.isBlocked(Track(title: 'Unresolved')), isTrue);
+    expect(list.isBlocked(Track(title: 'Something Else')), isFalse);
   });
 
   test('blocking the same thing twice is one entry', () async {
@@ -100,8 +106,39 @@ void main() {
     list.resetForTest();
     await list.load();
     expect(list.isBlocked(_t('a9', artist: 'Arijit Singh')), isTrue);
-    expect(list.isSongBlocked('a1'), isTrue);
+    expect(list.isBlockedSong(_t('a1', title: 'One', artist: 'Arijit Singh')),
+        isTrue);
     expect(list.songs.first.title, 'One');
+  });
+
+  /// THE BUG THE PHONE FOUND. A song only gets a video id when it plays, so
+  /// keying a block on the id meant a song could not be blocked until it had
+  /// already been heard once — and a song blocked while playing was not
+  /// recognised the next time it appeared unresolved in a list. Likes and
+  /// history hit this first; the blocklist now files songs under a NAME the
+  /// same way.
+  test('a song blocked before it ever played stays blocked once it resolves',
+      () async {
+    final unresolved = Track(title: 'Raabta', artist: 'Pritam, Arijit Singh');
+    expect(unresolved.videoId, isNull);
+    await list.blockSong(unresolved);
+    expect(list.isBlocked(unresolved), isTrue);
+    // The same song, after a play resolved a video id for it.
+    expect(
+        list.isBlocked(
+            _t('vid123', title: 'Raabta', artist: 'Pritam, Arijit Singh')),
+        isTrue);
+  });
+
+  test('a song blocked while playing is still blocked unresolved', () async {
+    await list.blockSong(_t('vid123', title: 'Raabta', artist: 'Pritam'));
+    expect(
+        list.isBlocked(Track(title: 'Raabta', artist: 'Pritam')), isTrue);
+  });
+
+  test('a song with no title at all is not blockable', () async {
+    await list.blockSong(Track(title: '', artist: 'X'));
+    expect(list.songs, isEmpty);
   });
 
   test('clear empties both lists', () async {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track.dart';
+import 'own_lists.dart' show nameKey;
 
 /// One blocked song, with enough of it kept to show in a list.
 ///
@@ -150,8 +151,7 @@ class BlocklistService {
   /// choosing a track into an async walk. [load] runs at startup.
   bool isBlocked(Track track) {
     if (_songs.isEmpty && _artists.isEmpty) return false;
-    final id = track.videoId;
-    if (id != null && id.isNotEmpty && _songs.containsKey(id)) return true;
+    if (_songs.isNotEmpty && isBlockedSong(track)) return true;
     if (_artists.isEmpty) return false;
     for (final name in artistNames(track.artist)) {
       if (_artists.containsKey(name.trim().toLowerCase())) return true;
@@ -159,28 +159,55 @@ class BlocklistService {
     return false;
   }
 
-  bool isSongBlocked(String? videoId) =>
-      videoId != null && videoId.isNotEmpty && _songs.containsKey(videoId);
+  /// Is THIS SONG blocked — by name, or by a video id blocked before names
+  /// were the key.
+  ///
+  /// A song is keyed by its NAME, not its video id, because a song only gets
+  /// a video id when it is played: keying on the id meant a song could not be
+  /// blocked until it had already played once, and a song blocked while
+  /// playing went unrecognised the next time it turned up unresolved in a
+  /// list. Likes and history hit this first and answered it the same way —
+  /// see [nameKey].
+  bool isBlockedSong(Track track) {
+    if (_songs.isEmpty) return false;
+    final name = nameKey(track.title, track.artist);
+    if (name != null && _songs.containsKey(name)) return true;
+    final id = track.videoId;
+    return id != null && id.isNotEmpty && _songs.containsKey(id);
+  }
+
+  bool isSongBlocked(String? key) =>
+      key != null && key.isNotEmpty && _songs.containsKey(key);
 
   bool isArtistBlocked(String name) =>
       _artists.containsKey(name.trim().toLowerCase());
 
-  /// Block the song this track is. No-op for a track with no id yet — an
-  /// unresolved import entry is not a song anything could match on.
+  /// Block the song this track is, keyed by NAME so it does not matter
+  /// whether the song has ever played. No-op only for a track with no title,
+  /// which is not a song anything could match on.
   Future<void> blockSong(Track track) async {
-    final id = track.videoId;
-    if (id == null || id.isEmpty || _songs.containsKey(id)) return;
-    _songs[id] = BlockedSong(
-      id: id,
+    final key = nameKey(track.title, track.artist) ?? track.videoId;
+    if (key == null || key.isEmpty || _songs.containsKey(key)) return;
+    _songs[key] = BlockedSong(
+      id: key,
       title: track.title,
       artist: track.artist ?? '',
     );
     await _save();
   }
 
-  Future<void> unblockSong(String videoId) async {
-    if (_songs.remove(videoId) == null) return;
+  Future<void> unblockSong(String key) async {
+    if (_songs.remove(key) == null) return;
     await _save();
+  }
+
+  /// Undo for [blockSong] — it has to remove whichever key that stored, so
+  /// Undo cannot be left guessing between a name and a video id.
+  Future<void> unblockSongOf(Track track) async {
+    final name = nameKey(track.title, track.artist);
+    if (name != null && _songs.containsKey(name)) return unblockSong(name);
+    final id = track.videoId;
+    if (id != null && id.isNotEmpty) return unblockSong(id);
   }
 
   Future<void> blockArtist(String name) async {
