@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/taste_shelf.dart';
 import '../nav.dart';
+import '../widgets/blocked_block.dart';
 
 /// "Up next" — the whole queue, reorderable, with a box at the top to add a
 /// song or merge another playlist without interrupting what's playing. The
@@ -171,8 +172,14 @@ class _QueueListState extends State<_QueueList> {
       itemBuilder: (context, i) {
         final t = c.tracks[i];
         final active = i == c.currentIndex;
-        return ListTile(
+        return BlockedBlock(
+          // The key belongs on the TOP-LEVEL item, not on the ListTile inside:
+          // ReorderableListView asserts on every child it is handed, and with
+          // the key one layer down it throws the moment the queue opens.
           key: ValueKey('$i-${t.videoId ?? t.title}'),
+          track: t,
+          onAllowed: () => c.playAt(i),
+          child: ListTile(
           onTap: t.missing ? null : () => c.playAt(i),
           contentPadding: const EdgeInsets.symmetric(horizontal: 6),
           // The playing row gets a soft gray wash (plus its gold title and
@@ -237,7 +244,7 @@ class _QueueListState extends State<_QueueList> {
             child: const Icon(Icons.drag_handle_rounded,
                 color: Cream.c600, size: 20),
           ),
-        );
+        ));
       },
     );
   }

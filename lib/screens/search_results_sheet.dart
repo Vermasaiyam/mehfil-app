@@ -17,6 +17,7 @@ import '../widgets/song_menu.dart';
 import 'artist_screen.dart';
 import 'player_screen.dart';
 import 'playlist_detail_screen.dart';
+import '../widgets/blocked_block.dart';
 
 /// Shows YouTube matches for a plain search term so the listener picks which
 /// song to play — instead of the app guessing the first result. Dismiss the
@@ -335,7 +336,10 @@ class _ResultRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return BlockedBlock(
+      track: track,
+      onAllowed: onTap,
+      child: InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: Padding(
@@ -384,7 +388,7 @@ class _ResultRow extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

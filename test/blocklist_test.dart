@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mehfil_app/models/track.dart';
+import 'package:mehfil_app/services/audio_handler.dart';
 import 'package:mehfil_app/services/blocklist_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -158,5 +159,196 @@ void main() {
     await list.load();
     expect(list.isEmpty, isTrue);
     expect(list.isBlocked(_t('a1', artist: 'Anyone')), isFalse);
+  });
+
+  /// WHY a song is blocked, which decides what the listener is offered. A
+  /// "Unblock this song" button on a song held back by its ARTIST leaves the
+  /// row exactly as grey as it was — a button that does nothing reads as a bug.
+  group('why it is blocked, and lifting it', () {
+    test('the song itself, with no artist in the way', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      expect(list.isBlockedSong(t), isTrue);
+      expect(list.blockedArtistsOf(t), isEmpty);
+    });
+
+    test('the artist, not the song', () async {
+      final t = _t('a1', artist: 'Arijit Singh');
+      await list.blockArtist('Arijit Singh');
+      expect(list.isBlockedSong(t), isFalse);
+      expect(list.blockedArtistsOf(t), ['Arijit Singh']);
+    });
+
+    test('only the blocked half of a two-artist credit', () async {
+      await list.blockArtist('Pritam');
+      expect(list.blockedArtistsOf(_t('a1', artist: 'Arijit Singh, Pritam')),
+          ['Pritam']);
+    });
+
+    test('both halves when both are blocked', () async {
+      await list.blockArtist('Pritam');
+      await list.blockArtist('Arijit Singh');
+      expect(list.blockedArtistsOf(_t('a1', artist: 'Arijit Singh, Pritam')),
+          ['Arijit Singh', 'Pritam']);
+    });
+
+    /// The name comes back as the listener BLOCKED it, not as the credit
+    /// spells it: that is the spelling shown in Settings.
+    test('matched case-insensitively, reported as blocked', () async {
+      await list.blockArtist('Arijit Singh');
+      expect(list.blockedArtistsOf(_t('a1', artist: 'ARIJIT SINGH')),
+          ['Arijit Singh']);
+    });
+
+    /// A credit naming the same artist twice must not offer to unblock them
+    /// twice, which would read as two different people.
+    test('a repeated credit names the artist once', () async {
+      await list.blockArtist('Pritam');
+      expect(list.blockedArtistsOf(_t('a1', artist: 'Pritam, Pritam')),
+          ['Pritam']);
+    });
+
+    test('nothing blocked means nothing to lift', () async {
+      final lifted = await list.allowAgain(_t('a1', artist: 'Anyone'));
+      expect(lifted.song, isFalse);
+      expect(lifted.artists, isEmpty);
+    });
+
+    test('lifting a song block lets that song play, and only that song',
+        () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      await list.blockSong(_t('a2', title: 'Two', artist: 'Arijit Singh'));
+      final lifted = await list.allowAgain(t);
+      expect(lifted.song, isTrue);
+      expect(lifted.artists, isEmpty);
+      expect(list.isBlocked(t), isFalse);
+      expect(list.isBlocked(_t('a2', title: 'Two', artist: 'Arijit Singh')),
+          isTrue);
+    });
+
+    test('lifting an artist block lets their other songs back too', () async {
+      await list.blockArtist('Arijit Singh');
+      final lifted = await list.allowAgain(_t('a1', artist: 'Arijit Singh'));
+      expect(lifted.song, isFalse);
+      expect(lifted.artists, ['Arijit Singh']);
+      expect(list.isBlocked(_t('a2', artist: 'Arijit Singh')), isFalse);
+    });
+
+    /// Blocked twice over, so lifting one is not enough to play it. Both go.
+    test('song and artist blocked: both are lifted together', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      await list.blockArtist('Arijit Singh');
+      final lifted = await list.allowAgain(t);
+      expect(lifted.song, isTrue);
+      expect(lifted.artists, ['Arijit Singh']);
+      expect(list.isBlocked(t), isFalse);
+    });
+
+    /// Unblocking from a row reached before the song ever played: it has no
+    /// videoId, so the name key is the only handle on it.
+    test('a song blocked by name is unblocked by name', () async {
+      final t = Track(videoId: null, title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      expect(list.isBlocked(t), isTrue);
+      final lifted = await list.allowAgain(t);
+      expect(lifted.song, isTrue);
+      expect(list.isBlocked(t), isFalse);
+    });
+
+    /// What the Undo in the snackbar does. It must put back exactly what was
+    /// lifted — not more.
+    test('undo puts back exactly what was lifted', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      await list.blockArtist('Pritam');
+      final lifted = await list.allowAgain(t);
+      expect(lifted.artists, isEmpty, reason: 'Pritam is not on this credit');
+      if (lifted.song) await list.blockSong(t);
+      for (final name in lifted.artists) {
+        await list.blockArtist(name);
+      }
+      expect(list.isBlocked(t), isTrue);
+      expect(list.isArtistBlocked('Pritam'), isTrue);
+    });
+
+    test('lifting survives a reload', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      await list.allowAgain(t);
+      list.resetForTest();
+      await list.load();
+      expect(list.isBlocked(t), isFalse);
+    });
+  });
+
+  /// COLLABORATIONS ARE THE LOOPHOLE. A blocked artist turns up as a guest on
+  /// someone else's song, and the credit spells it a different way every time.
+  /// Every one of these is the blocked artist, so every one of them is blocked.
+  test('a blocked artist is blocked on every form of a shared credit',
+      () async {
+    await list.blockArtist('Pritam');
+    const credits = [
+      'Arijit Singh, Pritam',
+      'Pritam, Arijit Singh',
+      'Pritam & Shreya Ghoshal',
+      'Arijit Singh; Pritam',
+      'Arijit Singh x Pritam',
+      'Arijit Singh feat. Pritam',
+      'Arijit Singh feat Pritam',
+      'Arijit Singh ft. Pritam',
+      'Arijit Singh FT Pritam',
+      '  pritam  ',
+      'Pritam, Arijit Singh, Shreya Ghoshal',
+    ];
+    for (final c in credits) {
+      expect(list.isBlocked(_t('a1', artist: c)), isTrue, reason: c);
+    }
+  });
+
+  /// THE RULE THE ENGINE ACTUALLY ASKS. Every advance — next, previous, the end
+  /// of a song, the pre-warm — and playAt itself go through this, so a blocked
+  /// song answering "yes" here is a blocked song playing.
+  group('nothing blocked can ever be playable', () {
+    test('a blocked song is not playable', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      expect(MehfilAudioHandler.playableNow(t, inForeground: true), isTrue);
+      await list.blockSong(t);
+      expect(MehfilAudioHandler.playableNow(t, inForeground: true), isFalse);
+      expect(MehfilAudioHandler.playableNow(t, inForeground: false), isFalse);
+    });
+
+    test('a song by a blocked collaborator is not playable', () async {
+      await list.blockArtist('Pritam');
+      for (final c in ['Arijit Singh & Pritam', 'Pritam x Shreya Ghoshal']) {
+        expect(
+            MehfilAudioHandler.playableNow(_t('a1', artist: c),
+                inForeground: true),
+            isFalse,
+            reason: c);
+      }
+    });
+
+    test('a song blocked by name, before it ever played, is not playable',
+        () async {
+      final t = Track(videoId: null, title: 'Mangal Rang', artist: 'Someone');
+      await list.blockSong(t);
+      expect(MehfilAudioHandler.playableNow(t, inForeground: true), isFalse);
+      // The same song, met again with a video id this time: still blocked.
+      expect(
+          MehfilAudioHandler.playableNow(
+              Track(videoId: 'xyz', title: 'Mangal Rang', artist: 'Someone'),
+              inForeground: true),
+          isFalse);
+    });
+
+    test('an unblocked song is playable again', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockArtist('Arijit Singh');
+      expect(MehfilAudioHandler.playableNow(t, inForeground: true), isFalse);
+      await list.allowAgain(t);
+      expect(MehfilAudioHandler.playableNow(t, inForeground: true), isTrue);
+    });
   });
 }

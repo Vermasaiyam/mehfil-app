@@ -35,6 +35,13 @@ enum RepeatMode { off, all, one }
 /// of a thousand song names costs nothing until you reach each one.
 class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   MehfilAudioHandler({this.withAudioEffects = false}) {
+    // A BLOCK TAKES EFFECT AT ONCE, WHEREVER IT WAS MADE. Blocking the artist
+    // of the song playing — from a search row, a history row, the player, any
+    // surface that ever gains a block button — has to move off it, not wait
+    // for the song to end. ONE listener here covers every one of those
+    // surfaces; a `next()` at each call site covers only the ones that
+    // remembered to call it, which is how "blocked but still playing" happened.
+    BlocklistService.instance.revision.addListener(_leaveIfBlocked);
     _player.playbackEventStream.listen(_broadcastState, onError: (e, _) {
       mlog('player', 'playbackEvent ERROR $e');
       // A source error means the stream URL died in the player (e.g. a mid-play
@@ -2278,6 +2285,15 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     // interruption ending has nothing of ours to undo.
     _interrupted = false;
     _intendPlaying = true;
+    // A SONG BLOCKED WHILE IT SAT PAUSED MUST NOT COME BACK on the play
+    // button — on screen, on the lock screen, in the notification, over a
+    // headset or Bluetooth, or from Android Auto. Those transports call
+    // straight in here, nowhere near a list anyone can see. playAt refuses it
+    // and moves to something that can play (or stops, and says why).
+    final onDeck = current;
+    if (onDeck != null && BlocklistService.instance.isBlocked(onDeck)) {
+      return playAt(_index);
+    }
     // In Theater the video carries the sound and the audio engine is only cued —
     // a lock-screen / Bluetooth / Android Auto play must resume the VIDEO, not
     // start the silent engine on top of it (two streams at once).
@@ -2726,11 +2742,29 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// next, previous, the end of a track and the pre-warm — so blocking here
   /// covers every route into a song, including the ones that never go near a
   /// list the listener can see.
-  bool _playableNow(Track t) =>
+  bool _playableNow(Track t) => playableNow(t, inForeground: inForeground);
+
+  /// Static and pure so the rule can be read — and tested — without an engine:
+  /// building a handler needs the platform, and this is the one decision no
+  /// blocked song may ever come out of on the right side of.
+  static bool playableNow(Track t, {required bool inForeground}) =>
       !t.missing &&
       !t.unplayableNow &&
       !(t.audioUnplayable && !inForeground) &&
       !BlocklistService.instance.isBlocked(t);
+
+  /// The song playing has just been blocked — directly, or by one of its
+  /// artists. Leave it.
+  ///
+  /// Paused is left alone on purpose: nothing is being heard, and [play]
+  /// refuses to resume a blocked song — so blocking never starts audio nobody
+  /// asked for.
+  void _leaveIfBlocked() {
+    final t = current;
+    if (t == null || !BlocklistService.instance.isBlocked(t)) return;
+    if (!_player.playing && !_intendPlaying) return;
+    unawaited(playAt(_index));
+  }
 
   int? _nextPlayable({required bool forward, required bool loop}) {
     final step = forward ? 1 : -1;

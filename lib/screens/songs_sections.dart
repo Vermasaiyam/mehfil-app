@@ -12,6 +12,7 @@ import '../widgets/branded_footer.dart';
 import '../widgets/offline_dialog.dart';
 import 'playlist_share_sheet.dart' show showLikedShareSheet;
 import '../widgets/song_menu.dart';
+import '../widgets/blocked_block.dart';
 import '../widgets/song_tile.dart';
 import 'download_sheet.dart';
 import 'home_intro.dart' show PlaylistCover;
@@ -708,7 +709,10 @@ class _Card extends StatelessWidget {
     // The song playing now: gold ring + title, a Pause over the art, and a tap
     // toggles rather than restarting.
     final active = c.current?.videoId == song.videoId;
-    return GestureDetector(
+    return BlockedBlock(
+      track: song.toTrack(),
+      onAllowed: () => c.playSong(song),
+      child: GestureDetector(
       onTap: () => active ? c.toggle() : c.playSong(song),
       child: SizedBox(
         width: 116,
@@ -779,6 +783,7 @@ class _Card extends StatelessWidget {
                     color: active ? Gold.c400 : Cream.c200, fontSize: 12, height: 1.25)),
           ],
         ),
+      ),
       ),
     );
   }

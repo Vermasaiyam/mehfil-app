@@ -22,6 +22,7 @@ import '../widgets/auto_playlists.dart';
 import '../widgets/offline_block.dart';
 import '../widgets/offline_dialog.dart';
 import '../widgets/recap_card.dart';
+import '../widgets/blocked_block.dart';
 import '../widgets/song_menu.dart';
 import 'download_sheet.dart';
 import 'playlist_detail_screen.dart';
@@ -836,7 +837,10 @@ class PlaylistSongRow extends StatelessWidget {
         : (track.videoId != null && track.videoId!.isNotEmpty
             ? 'https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg'
             : null);
-    return InkWell(
+    return BlockedBlock(
+      track: track,
+      onAllowed: onPlay,
+      child: InkWell(
       onTap: onPlay,
       child: Container(
         color: active ? Gold.c400.withValues(alpha: 0.10) : null,
@@ -889,6 +893,7 @@ class PlaylistSongRow extends StatelessWidget {
             SongMenu(track: track, onQueue: onQueue),
           ],
         ),
+      ),
       ),
     );
   }

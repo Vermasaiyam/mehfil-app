@@ -11,6 +11,7 @@ import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'artwork.dart';
+import 'blocked_block.dart';
 import 'song_menu.dart';
 import '../services/market.dart';
 
@@ -233,7 +234,10 @@ class _Row extends StatelessWidget {
     // watch so the heart fills the moment a like resolves + records.
     final c = context.watch<PlayerController>();
     final liked = c.isTrackLiked(track);
-    return InkWell(
+    return BlockedBlock(
+      track: track,
+      onAllowed: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Padding(
@@ -273,6 +277,6 @@ class _Row extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }

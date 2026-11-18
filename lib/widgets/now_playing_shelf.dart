@@ -7,6 +7,7 @@ import '../screens/queue_sheet.dart';
 import '../state/player_controller.dart';
 import '../nav.dart';
 import '../theme.dart';
+import 'blocked_block.dart';
 
 /// The playing playlist, already open, at the top of home.
 ///
@@ -143,7 +144,10 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.read<PlayerController>();
     final playing = context.select<PlayerController, bool>((p) => p.playing);
-    return InkWell(
+    return BlockedBlock(
+      track: track,
+      onAllowed: () => c.playAt(at),
+      child: InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () => c.playAt(at),
       child: Opacity(
@@ -204,6 +208,6 @@ class _Row extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

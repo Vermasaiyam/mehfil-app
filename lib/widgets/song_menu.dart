@@ -185,16 +185,15 @@ class SongMenu extends StatelessWidget {
                             () => downloadFlow(context, [track])),
                       _menuRow(sheetCtx, Icons.ios_share_rounded, 'Share',
                           () => showSongShareSheet(context, track)),
-                      // NEVER PLAY THIS AGAIN. Blocking the song that is
-                      // playing has to move off it as well as remember it —
-                      // the blocklist stops the queue PICKING it, and the
-                      // track already loaded was picked before the block.
+                      // NEVER PLAY THIS AGAIN. Moving off it, if it is the
+                      // song playing, is the handler's job — it leaves any
+                      // song the moment a block reaches it, from here or from
+                      // anywhere else.
                       if (!BlocklistService.instance.isBlockedSong(track) &&
                           track.title.trim().isNotEmpty)
                         _menuRow(sheetCtx, Icons.block_rounded, 'Never play this song',
                             () async {
                           await BlocklistService.instance.blockSong(track);
-                          if (sameSong(c.current ?? track, track)) await c.next();
                           messenger.showSnackBar(SnackBar(
                             content: const Text('Blocked. It will not play again.'),
                             action: SnackBarAction(
@@ -213,7 +212,6 @@ class SongMenu extends StatelessWidget {
                           _menuRow(sheetCtx, Icons.person_off_rounded,
                               'Never play $name', () async {
                             await BlocklistService.instance.blockArtist(name);
-                            if (sameSong(c.current ?? track, track)) await c.next();
                             messenger.showSnackBar(SnackBar(
                               content: Text('$name blocked.',
                                   maxLines: 2, overflow: TextOverflow.ellipsis),

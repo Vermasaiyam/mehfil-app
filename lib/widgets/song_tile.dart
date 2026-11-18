@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../services/songs_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
+import 'blocked_block.dart';
 import 'offline_block.dart';
 import 'song_menu.dart';
 
@@ -46,7 +47,11 @@ class SongTile extends StatelessWidget {
     // before nor downloaded) greys out and can't be tapped. Not while selecting.
     final blocked =
         !selecting && c.offlineRestricted && !c.isSongCached(song.videoId);
-    return OfflineBlock(
+    return BlockedBlock(
+      track: song.toTrack(),
+      enabled: !selecting,
+      onAllowed: () => c.playSong(song),
+      child: OfflineBlock(
       blocked: blocked,
       message: 'Not saved offline yet.',
       child: InkWell(
@@ -106,6 +111,7 @@ class SongTile extends StatelessWidget {
         ),
       ),
     ),
+      ),
     );
   }
 }

@@ -561,11 +561,40 @@ it with `own_lists.dart`'s `nameKey` — the blocklist now uses the same key, an
 still honours a bare video id so nothing blocked under the old scheme leaks.
 A phone found this, not the test suite: see `docs/DEVICE_CHECKS.md`.
 
-**One chokepoint does the whole job.** `_playableNow` in `MehfilAudioHandler` is
-where the queue asks "can this play right now" — `_nextPlayable` walks it for
-next, previous, the end of a track and the pre-warm — so the check goes there
-and covers every route into a song, including the ones that never go near a
-list the listener can see.
+**NOTHING BLOCKED MAY SOUND, BY ANY ROUTE.** A listener who blocks a song and
+then hears it has been told the feature works and watched it not work, so the
+engine refuses it at every point a song can start — not once, hopefully, where
+the bug was reported from. All four live in `MehfilAudioHandler`:
+
+- `playableNow` (static, so it can be read and tested without an engine) is
+  where the queue asks "can this play right now". `_nextPlayable` walks it for
+  next, previous, the end of a track and the pre-warm, so it covers every route
+  that CHOOSES a song, including the ones that never go near a visible list.
+- `playAt` refuses a blocked index outright. A list played from its own Play
+  button, a song tapped in a list, a share link, a voice "play …", Android Auto
+  and a jam all come STRAIGHT here, past `_nextPlayable` — Liked Songs holding
+  one blocked song played it, which is what sent this back for a second fix.
+- `play()` refuses to RESUME a blocked song. Blocked while it sat paused, it
+  used to come back on the play button — on screen, on the lock screen, in the
+  notification, over a headset or from Android Auto, none of which go near a
+  list anyone can see.
+- A listener on `BlocklistService.revision` leaves the song the MOMENT a block
+  reaches it, wherever that block was made. One listener covers every surface;
+  the `next()` each block button used to call covered only the buttons that
+  remembered to call it — which is how blocking an artist from a search row left
+  their song playing. Paused is left alone on purpose: nothing is being heard,
+  and `play()` will refuse it, so blocking never STARTS audio.
+
+**A blocked song also LOOKS blocked.** `widgets/blocked_block.dart` dims any row
+it wraps, swallows the tap and offers to lift the block — naming what is
+actually in the way (`blockedArtistsOf`), because "unblock this song" on a song
+held back by its artist is a button that leaves the row exactly as grey as it
+was. Every surface that lists songs wraps its rows in it: `SongTile` (so
+history, Liked and every list built on it), the home cards and shelves, a
+playlist, the queue, up next, search results and an artist's page. Unblocking
+lifts everything holding that song (`allowAgain`), then plays it, because one
+confirmation has to be enough — with an Undo in the snackbar, since unblocking
+an ARTIST is a bigger change than the one row they tapped.
 
 **An artist is matched per NAME, not per credit.** "Arijit Singh, Pritam" is two
 artists, and blocking one must not depend on the other being there, so

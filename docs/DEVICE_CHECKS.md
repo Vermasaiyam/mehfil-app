@@ -30,31 +30,35 @@ have.
 
 ## Blocking a song or an artist (`3986879`)
 
-1. Play something. Open a song's **…** menu → **Never play this song**.
-   - Playback moves to the next allowed song.
-   - The snackbar's **Undo** puts it back.
-2. Block an artist from the same menu on a song with two or more credits
-   ("Arijit Singh, Pritam"). Only the one chosen goes.
-3. `Settings → Blocked songs & artists` lists both, by title and name rather
-   than by id. **Unblock** on a row restores it; **Unblock everything** empties
-   the list.
-4. Force-stop and reopen the app: the lists survive, and a blocked song is
-   still skipped on the first queue built after launch (`load()` is awaited at
-   startup for exactly this).
-5. Block every song in a short playlist and press play: it stops with the line
-   saying everything here is blocked, rather than spinning through the queue.
+Answered on a Redmi (klein_in) against the 22:40 build on 18 Nov; what is left
+here is what that walk did NOT cover.
 
-## The app's own name is never cut (`main_shell.dart`)
+1. The snackbar's **Undo** after blocking a song, and after blocking an artist.
+2. `Settings → Blocked songs & artists` → **Unblock everything** empties the
+   list. (A single row's **Unblock** was exercised through the dialog instead.)
 
-The home app bar carries an avatar, the wordmark and four icons.
+## A block has no way round it — what is still unanswered
 
-1. Open the home screen. The title reads **महफ़िल** in full — never "मह…".
-2. Repeat at the largest font size (`Settings → Text size → Larger`), and on
-   the narrowest screen available. The name shrinks to fit rather than
-   ellipsizing.
+The 18 Nov walk answered: blocked rows dim in a home shelf and on an artist's
+page; tapping one asks first and **Keep it blocked** leaves it alone; a song by
+a blocked artist dims on every credit he shares and the prompt names HIM, not
+the song; blocking an artist from ANOTHER song's menu moved playback off the
+song that was playing within the same second; the mini-bar play button and the
+media-button transport (headset / Bluetooth / lock screen) both refused a
+blocked song; **Unblock and play** lifted it and played it. The engine's own
+line, twice, was `playAt(0) refused — blocked, and nothing here can play`.
 
-It read "मह…" because the name was `Flexible` beside a `Spacer`, both flex 1:
-the two SPLIT the free width, so the name got half of what was actually free.
+What a phone still has to answer:
+
+1. The **notification's own play button**, tapped in the shade. The media-button
+   path was proven; the notification action is a different Android surface,
+   though it reaches the same `play()`.
+2. **Android Auto**, if a head unit is ever to hand.
+3. Let a queue run to its end and roll into a recommended list, with one song in
+   it blocked: the blocked one never comes back round.
+4. Open a **share link** to a blocked song, and ask the assistant to play it by
+   name. Both should refuse — it is the only song in that queue, so the app
+   stops and says everything here is blocked.
 
 ## Why these are not automated
 
@@ -63,7 +67,14 @@ three screens. `test/blocklist_test.dart` covers the rules the blocklist
 applies; `_playableNow` and `playAt` are where playback consults them. No test
 can press a button on a home screen.
 
-`playAt`'s blocked-song guard has no unit test of its own: it lives on
-`MehfilAudioHandler`, which needs the audio platform to construct. Step 5 of
-the blocking check IS its test — it is what caught the bug, when Liked Songs
-held one blocked song and played it anyway.
+The guards themselves have no unit test: they live on `MehfilAudioHandler`,
+which needs the audio platform to construct. A phone is their test, and a phone
+is what caught both of the bugs they exist for — Liked Songs playing a blocked
+song, and an artist blocked from a search row leaving their song playing.
+
+The RULE those guards consult IS testable and tested:
+`MehfilAudioHandler.playableNow` is static for that reason, and
+`test/blocklist_test.dart` holds it to every spelling of a shared credit
+(`,` `&` `;` ` x ` `feat.` `ft.`, in any case). What stays a device question is
+the transports — a notification action, a lock screen, Android Auto — which
+call `play()` directly, nowhere near a list anyone can see.

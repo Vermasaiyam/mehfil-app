@@ -182,6 +182,44 @@ class BlocklistService {
   bool isArtistBlocked(String name) =>
       _artists.containsKey(name.trim().toLowerCase());
 
+  /// The blocked artists credited on this track, by their stored display name.
+  ///
+  /// The listener has to be told WHICH name is keeping a song out, because
+  /// "unblock this song" does nothing when the block is really on its artist —
+  /// and a song credited to two people may be held back by either.
+  List<String> blockedArtistsOf(Track track) {
+    if (_artists.isEmpty) return const [];
+    final out = <String>[];
+    for (final name in artistNames(track.artist)) {
+      final found = _artists[name.trim().toLowerCase()];
+      if (found != null && !out.contains(found)) out.add(found);
+    }
+    return out;
+  }
+
+  /// Let this track play again — whatever was holding it back.
+  ///
+  /// One confirmation has to be enough: unblocking only the song leaves a
+  /// song by a blocked artist exactly as unplayable as before, which reads as
+  /// a button that did nothing. Returns what it actually lifted, so the
+  /// listener can be told (and so an Undo could put it back).
+  Future<({bool song, List<String> artists})> allowAgain(Track track) async {
+    final artists = blockedArtistsOf(track);
+    final wasSong = isBlockedSong(track);
+    if (!wasSong && artists.isEmpty) return (song: false, artists: const <String>[]);
+    for (final name in artists) {
+      _artists.remove(name.trim().toLowerCase());
+    }
+    if (wasSong) {
+      final name = nameKey(track.title, track.artist);
+      if (name != null) _songs.remove(name);
+      final id = track.videoId;
+      if (id != null && id.isNotEmpty) _songs.remove(id);
+    }
+    await _save();
+    return (song: wasSong, artists: artists);
+  }
+
   /// Block the song this track is, keyed by NAME so it does not matter
   /// whether the song has ever played. No-op only for a track with no title,
   /// which is not a song anything could match on.

@@ -481,14 +481,12 @@ class _OverflowMenu extends StatelessWidget {
           case 'report':
             openOnce('report', () => showReportSheet(context, c));
           // NEVER PLAY THIS AGAIN, from the screen the listener is actually
-          // looking at when a song turns up they do not want. Blocking what is
-          // playing has to move off it too: the blocklist stops the queue
-          // PICKING a song, and this one was picked before the block.
+          // looking at when a song turns up they do not want. The handler
+          // leaves the song itself — it does that for a block made anywhere.
           case 'block':
             final t = c.current;
             if (t != null) {
               await BlocklistService.instance.blockSong(t);
-              await c.next();
               messenger.showSnackBar(SnackBar(
                 content: const Text('Blocked. It will not play again.'),
                 action: SnackBarAction(
@@ -501,10 +499,6 @@ class _OverflowMenu extends StatelessWidget {
           case final String a when a.startsWith('artist:'):
             final name = a.substring('artist:'.length);
             await BlocklistService.instance.blockArtist(name);
-            if (c.current != null &&
-                BlocklistService.instance.isBlocked(c.current!)) {
-              await c.next();
-            }
             messenger.showSnackBar(SnackBar(
               content: Text('$name will not play again.'),
               action: SnackBarAction(

@@ -12,6 +12,7 @@ import 'queue_sheet.dart';
 import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/artist_row.dart' show ArtistAvatar;
+import '../widgets/blocked_block.dart';
 import '../widgets/song_menu.dart';
 import 'main_shell.dart' show MiniBar;
 
@@ -467,7 +468,10 @@ class _SongRow extends StatelessWidget {
     // sameSong (not videoId ==): an artist row may not carry a videoId until it
     // resolves, so match on title+artist too.
     final active = c.current != null && sameSong(c.current!, track);
-    return InkWell(
+    return BlockedBlock(
+      track: track,
+      onAllowed: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
@@ -509,6 +513,7 @@ class _SongRow extends StatelessWidget {
             SongMenu(track: track),
           ],
         ),
+      ),
       ),
     );
   }
