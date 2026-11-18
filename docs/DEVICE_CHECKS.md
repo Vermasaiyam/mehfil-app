@@ -44,9 +44,26 @@ have.
 5. Block every song in a short playlist and press play: it stops with the line
    saying everything here is blocked, rather than spinning through the queue.
 
+## The app's own name is never cut (`main_shell.dart`)
+
+The home app bar carries an avatar, the wordmark and four icons.
+
+1. Open the home screen. The title reads **महफ़िल** in full — never "मह…".
+2. Repeat at the largest font size (`Settings → Text size → Larger`), and on
+   the narrowest screen available. The name shrinks to fit rather than
+   ellipsizing.
+
+It read "मह…" because the name was `Flexible` beside a `Spacer`, both flex 1:
+the two SPLIT the free width, so the name got half of what was actually free.
+
 ## Why these are not automated
 
-Both are the launcher's side of a platform call, or a sequence of taps across
+These are the launcher's side of a platform call, or a sequence of taps across
 three screens. `test/blocklist_test.dart` covers the rules the blocklist
-applies; `_playableNow` is where playback consults them. Neither test can press
-a button on a home screen.
+applies; `_playableNow` and `playAt` are where playback consults them. No test
+can press a button on a home screen.
+
+`playAt`'s blocked-song guard has no unit test of its own: it lives on
+`MehfilAudioHandler`, which needs the audio platform to construct. Step 5 of
+the blocking check IS its test — it is what caught the bug, when Liked Songs
+held one blocked song and played it anyway.

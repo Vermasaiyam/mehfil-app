@@ -345,6 +345,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// it to roll on into the next saved playlist. Null → just stop at the end.
   Future<void> Function()? onQueueEnd;
 
+  /// A short line for the listener, shown wherever the app shows snackbars.
+  /// Wired in main.dart; null in tests and before the UI exists.
+  void Function(String message)? onNotice;
+
   /// The audio couldn't be resolved but a videoId IS known, so the song can
   /// still play as video. The UI switches to Theater and returns true; false
   /// (e.g. app in background) means it declined and the track is skipped as
@@ -952,6 +956,21 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   Future<void> playAt(int index) async {
     if (index < 0 || index >= _queue.length) {
       mlog('play', 'playAt($index) out of range (queue=${_queue.length}) — ignored');
+      return;
+    }
+    // NEVER PLAY A BLOCKED SONG, however the queue arrived here. _nextPlayable
+    // guards next, previous, the end of a track and the pre-warm — but a list
+    // played from its own Play button, or a song tapped in a list, comes
+    // STRAIGHT to playAt. Found on a phone: Liked Songs holding one blocked
+    // song played it, flatly contradicting what the Blocked screen promises
+    // ("not in a mix, not on the radio, not when a playlist reaches them").
+    if (BlocklistService.instance.isBlocked(_queue[index])) {
+      _index = index;
+      final allowed = _nextPlayable(forward: true, loop: false);
+      if (allowed != null && allowed != index) return playAt(allowed);
+      mlog('play', 'playAt($index) refused — blocked, and nothing here can play');
+      onNotice?.call('Everything here is blocked. Unblock something to play it.');
+      await pause();
       return;
     }
     _index = index;

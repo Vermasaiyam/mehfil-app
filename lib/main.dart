@@ -495,6 +495,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     _jam.onDeclined = () => rootMessenger.showSnackBar(
         const SnackBar(content: Text('The host did not let you into that jam.')));
     _jam.onSay = (message) => rootMessenger.showSnackBar(SnackBar(content: Text(message)));
+    // The handler's own line to the listener — currently only "everything
+    // here is blocked", which has to be said rather than looking like a
+    // Play button that did nothing.
+    audioHandler.onNotice =
+        (message) => rootMessenger.showSnackBar(SnackBar(content: Text(message)));
     // Someone new is asking to join THIS host's jam → a notification with a
     // "Let them in" button, so the host can approve without the sheet open.
     _jam.onJoinRequest = (code, uid, name) =>
