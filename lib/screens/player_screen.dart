@@ -8,6 +8,7 @@ import '../main.dart';
 import '../models/track.dart';
 import '../nav.dart';
 import '../services/audio_handler.dart';
+import '../services/blocklist_service.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../services/perf.dart';
@@ -443,7 +444,8 @@ class _OverflowMenu extends StatelessWidget {
       tooltip: 'More',
       icon: const Icon(Icons.more_vert_rounded, color: Cream.c200),
       color: AppInk.c700,
-      onSelected: (v) {
+      onSelected: (v) async {
+        final messenger = ScaffoldMessenger.of(context);
         switch (v) {
           case 'playlist':
             showChangePlaylistSheet(context, c);
@@ -478,6 +480,39 @@ class _OverflowMenu extends StatelessWidget {
             }
           case 'report':
             openOnce('report', () => showReportSheet(context, c));
+          // NEVER PLAY THIS AGAIN, from the screen the listener is actually
+          // looking at when a song turns up they do not want. Blocking what is
+          // playing has to move off it too: the blocklist stops the queue
+          // PICKING a song, and this one was picked before the block.
+          case 'block':
+            final t = c.current;
+            if (t != null) {
+              await BlocklistService.instance.blockSong(t);
+              await c.next();
+              messenger.showSnackBar(SnackBar(
+                content: const Text('Blocked. It will not play again.'),
+                action: SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () =>
+                      BlocklistService.instance.unblockSongOf(t),
+                ),
+              ));
+            }
+          case final String a when a.startsWith('artist:'):
+            final name = a.substring('artist:'.length);
+            await BlocklistService.instance.blockArtist(name);
+            if (c.current != null &&
+                BlocklistService.instance.isBlocked(c.current!)) {
+              await c.next();
+            }
+            messenger.showSnackBar(SnackBar(
+              content: Text('$name will not play again.'),
+              action: SnackBarAction(
+                label: 'Undo',
+                onPressed: () =>
+                    BlocklistService.instance.unblockArtist(name),
+              ),
+            ));
         }
       },
       itemBuilder: (_) => [
@@ -493,6 +528,17 @@ class _OverflowMenu extends StatelessWidget {
         // empty player has nothing to be wrong with.
         if (hasTrack)
           _item('report', Icons.error_outline_rounded, 'Report a problem'),
+        // The same two blocks the list's "…" offers, because the player is
+        // where a song you never want to hear again actually reaches you.
+        if (hasTrack &&
+            c.current!.title.trim().isNotEmpty &&
+            !BlocklistService.instance.isBlockedSong(c.current!))
+          _item('block', Icons.block_rounded, 'Never play this song'),
+        if (hasTrack)
+          for (final name in artistNames(c.current!.artist).take(2))
+            if (!BlocklistService.instance.isArtistBlocked(name))
+              _item('artist:$name', Icons.person_off_rounded,
+                  'Never play $name'),
       ],
     );
   }
