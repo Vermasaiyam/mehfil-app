@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/track.dart';
 import '../services/blocklist_service.dart';
+import '../theme.dart';
 
 /// Greys out a song the listener has blocked, wherever it is listed, and asks
 /// before letting it play again.
@@ -45,6 +46,13 @@ class BlockedBlock extends StatelessWidget {
         return Stack(
           children: [
             Opacity(opacity: 0.4, child: IgnorePointer(child: child)),
+            // THE MARK IS WHAT TELLS THE TWO APART. Dimming alone already
+            // means "not available offline" everywhere in this app
+            // (OfflineBlock), so a blocked song that was ONLY dimmed was
+            // indistinguishable from one waiting for a connection — two
+            // problems with completely different answers. The ⊘ is the same
+            // sign the menu and the Blocked screen use for this.
+            const Positioned(left: 8, top: 8, child: BlockedMark()),
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -56,6 +64,24 @@ class BlockedBlock extends StatelessWidget {
       },
     );
   }
+}
+
+/// The ⊘ badge that says BLOCKED rather than merely unavailable.
+///
+/// Full strength on purpose — it sits OUTSIDE the dimmed child, because a mark
+/// faded to 40% beside faded artwork is exactly the thing that was unreadable.
+class BlockedMark extends StatelessWidget {
+  const BlockedMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: AppInk.c900.withValues(alpha: 0.82),
+          shape: BoxShape.circle,
+        ),
+        child: const Icon(Icons.block_rounded, size: 13, color: Cream.c200),
+      );
 }
 
 /// Ask whether to lift the block on [track], and lift it if they say yes.
