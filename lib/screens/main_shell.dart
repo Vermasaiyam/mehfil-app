@@ -619,20 +619,32 @@ class _HomeTabState extends State<_HomeTab> {
               padding: const EdgeInsets.only(right: 12),
               child: const ProfileAvatar(),
             ),
-            // Flexible, capped at one line: the row carries four icons now and
-            // the name is the only part that can give way. Unbounded, it
-            // overflowed the row on a narrow phone instead of shortening.
-            const Flexible(
-              child: Text('महफ़िल',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 26,
-                      color: Cream.c50,
-                      height: 1,
-                      fontWeight: FontWeight.w700)),
+            // THE NAME IS NEVER CUT. It is the app's own name, so it shrinks
+            // before it shortens: FittedBox scales it down on a narrow phone
+            // rather than handing back "मह…".
+            //
+            // Expanded, and no Spacer after it: a Flexible name beside a
+            // Spacer are both flex 1, so they SPLIT the leftover width and the
+            // name got half of what was free — enough to ellipsize it on a
+            // 360dp screen even though the whole word fitted. Expanded takes
+            // that space itself and the icons still sit hard right, because the
+            // text inside is left-aligned and the box fills the gap.
+            const Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text('महफ़िल',
+                      maxLines: 1,
+                      style: TextStyle(
+                          fontSize: 26,
+                          color: Cream.c50,
+                          height: 1,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
             ),
-            const Spacer(),
             // What Mehfil has sent this phone. A dot while any are unread —
             // the shade forgets them, this does not.
             ValueListenableBuilder<int>(
