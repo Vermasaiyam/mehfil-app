@@ -853,7 +853,18 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   /// report — a message is not worth a crash.
   void _onBroadcast(Broadcast m) {
     if (m.link.isNotEmpty) {
-      unawaited(_openWebPage(m.link));
+      // OUR OWN LINK IS A DEEP LINK, NOT A WEB PAGE. A notification pointing at
+      // a song, a playlist or an artist should land on that thing INSIDE the
+      // app — _onDeepLink plays it, opens it, or falls back to the in-app view
+      // for a page of ours with nothing to play (/about, /privacy).
+      //
+      // Anything else belongs to someone else, and goes to the browser: see
+      // _openWebPage.
+      final host = Uri.tryParse(m.link)?.host;
+      final ours = host != null &&
+          host.isNotEmpty &&
+          host == Uri.tryParse(AppConfig.backendUrl)?.host;
+      unawaited(ours ? _onDeepLink(m.link) : _openWebPage(m.link));
       return;
     }
     final nav = navigatorKey.currentState;
@@ -891,14 +902,33 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   Future<void> _openWebPage(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.inAppWebView)) return;
-    } catch (_) {
-      // Fall through to the launch below, where that is safe.
+    final ownHost = Uri.tryParse(AppConfig.backendUrl)?.host;
+
+    // OUR OWN PAGE, AND ONLY OURS, STAYS IN THE IN-APP VIEW. Mehfil is a
+    // verified handler for that domain, so asking Android to open it launches
+    // US again — the two hand it back and forth, ten intents a second, until
+    // the app is killed (measured on a Redmi). The in-app view resolves
+    // nothing, so it cannot come back.
+    if (ownHost != null && ownHost.isNotEmpty && uri.host == ownHost) {
+      try {
+        await launchUrl(uri, mode: LaunchMode.inAppWebView);
+      } catch (_) {
+        // A page of ours that will not open is still not worth a crash.
+      }
+      return;
     }
-    if (uri.host == Uri.tryParse(AppConfig.backendUrl)?.host) return;
+
+    // SOMEONE ELSE'S PAGE GOES TO THE BROWSER, the way every other app sends
+    // a link out. A web view with no address bar, no back history and none of
+    // their sign-ins is a worse place to read someone else's site, and people
+    // lose track of what they are even looking at.
     try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // No browser took it — fall back rather than swallow the tap.
+    }
+    try {
+      await launchUrl(uri, mode: LaunchMode.inAppWebView);
     } catch (_) {
       // A link that will not open is a link that will not open.
     }
