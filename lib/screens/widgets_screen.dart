@@ -229,7 +229,9 @@ class _PlaylistsPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Frame(
-        height: 118,
+        // 15 (header) + 12 + 3x24 (rows) + 2x10 (gaps) = 119, and 24 of
+        // padding on top of that.
+        height: 143,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -275,7 +277,13 @@ class _Frame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        height: height,
+        // A MINIMUM, NOT A FIXED HEIGHT. The plate's height says which widget
+        // this is — 4x2 is shorter than 4x3 — but a hard height silently CLIPS
+        // a drawing that outgrows it, and that is what happened: the playlists
+        // plate was 118 (94 inside the padding) while its rows needed 119, so
+        // the third row was cut in half on a real phone. Growing is ugly at
+        // worst; clipping looked like a broken widget.
+        constraints: BoxConstraints(minHeight: height),
         width: double.infinity,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
