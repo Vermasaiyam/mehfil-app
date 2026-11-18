@@ -188,5 +188,43 @@ void main() {
     test('empty log yields no recommendations', () {
       expect(recommendTracks(const [], const [], now), isEmpty);
     });
+
+    /// THE PHONE FOUND THIS. One song reaches On Repeat under two different
+    /// identities — the play log only records a YouTube video id, while the
+    /// synthetic events built from song history carry that entry's key, which
+    /// is a `q:` name key whenever the YouTube match was refused. Keyed on the
+    /// raw id, "Raabta" appeared twice, each copy with its own artwork.
+    test('one song logged under both a video id and a name key is one row', () {
+      final events = <PlayEvent>[
+        PlayEvent(ago(const Duration(hours: 1)), 'vid1', 'Raabta', 'Pritam'),
+        PlayEvent(ago(const Duration(hours: 2)), 'q:raabta|pritam', 'Raabta',
+            'Pritam'),
+        PlayEvent(ago(const Duration(hours: 3)), 'vid2', 'Kesariya', 'Pritam'),
+      ];
+      final recs = recommendTracks(events, const [], now);
+      expect(recs.length, 2);
+      expect(recs.where((r) => r.title == 'Raabta').length, 1);
+      // and the row is playable: the real id wins over the name key.
+      expect(recs.firstWhere((r) => r.title == 'Raabta').videoId, 'vid1');
+    });
+
+    test('a song only ever seen as a name key still appears', () {
+      final events = <PlayEvent>[
+        for (var i = 0; i < 2; i++)
+          PlayEvent(ago(Duration(hours: i + 1)), 'q:raabta|pritam', 'Raabta',
+              'Pritam'),
+      ];
+      final recs = recommendTracks(events, const [], now);
+      expect(recs.length, 1);
+      expect(recs.first.videoId, 'q:raabta|pritam');
+    });
+
+    test('two different songs sharing an artist stay separate', () {
+      final events = <PlayEvent>[
+        PlayEvent(ago(const Duration(hours: 1)), 'v1', 'Raabta', 'Pritam'),
+        PlayEvent(ago(const Duration(hours: 2)), 'v2', 'Kesariya', 'Pritam'),
+      ];
+      expect(recommendTracks(events, const [], now).length, 2);
+    });
   });
 }

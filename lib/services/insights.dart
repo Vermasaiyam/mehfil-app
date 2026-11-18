@@ -1,4 +1,5 @@
 import '../models/track.dart' show artistFromVideoTitle;
+import 'own_lists.dart' show nameKey, isNameKey;
 import 'play_log.dart' show PlayEvent;
 import 'songs_service.dart' show SongEntry;
 import 'stats_service.dart' show Stats;
@@ -307,6 +308,9 @@ class _RecAgg {
   int last = 0;
   String? t;
   String? a;
+  /// A PLAYABLE id for this song, if any play ever resolved one. The bucket is
+  /// keyed by name, which is not something that can be handed to a player.
+  String? playable;
 }
 
 /// "On Repeat" — the songs you play the most, leaning toward today, built from
@@ -324,10 +328,19 @@ List<RecTrack> recommendTracks(
   final byId = {for (final s in songs) s.videoId: s};
   final todayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
 
+  // ONE SONG, ONE ROW. The events arriving here do not agree on what a song is
+  // called: the play log holds a YouTube video id (it only logs once one has
+  // resolved), while the synthetic events built from song history hold that
+  // entry's key, which is a `q:` NAME key for any song whose YouTube match was
+  // refused. The same song reached both ways used to aggregate twice and show
+  // up twice in On Repeat, each copy with its own artwork. Bucket by name —
+  // the one identity both kinds of event can produce — and keep a real id for
+  // the row to be played with. songs_service.keyFor does the same for history.
   final agg = <String, _RecAgg>{};
   for (final e in events) {
     if (e.videoId.isEmpty || e.ts <= 0) continue;
-    final a = agg.putIfAbsent(e.videoId, () => _RecAgg()
+    final key = nameKey(e.title ?? '', e.artist) ?? e.videoId;
+    final a = agg.putIfAbsent(key, () => _RecAgg()
       ..t = e.title
       ..a = e.artist);
     a.count++;
@@ -335,12 +348,14 @@ List<RecTrack> recommendTracks(
     if (e.ts > a.last) a.last = e.ts;
     a.t ??= e.title;
     a.a ??= e.artist;
+    a.playable ??= isNameKey(e.videoId) ? null : e.videoId;
   }
 
   final nowMs = now.millisecondsSinceEpoch;
   final scored = <({String id, double score})>[];
   agg.forEach((id, a) {
-    final liked = ((byId[id]?.likedAt ?? 0) > 0) ? 1 : 0;
+    final entry = byId[a.playable ?? id] ?? byId[id];
+    final liked = ((entry?.likedAt ?? 0) > 0) ? 1 : 0;
     // Drop only a STALE one-off (played once, not in a fortnight, not liked);
     // everything you actually return to makes the mix, and ranking floats your
     // heavy rotation to the top.
@@ -354,12 +369,20 @@ List<RecTrack> recommendTracks(
 
   return [
     for (final s in scored.take(limit))
-      RecTrack(
-        s.id,
-        byId[s.id]?.title ?? agg[s.id]?.t,
-        byId[s.id]?.artist ?? agg[s.id]?.a,
-        byId[s.id]?.artUrl,
-      ),
+      () {
+        final a = agg[s.id];
+        // The playable id when a play ever resolved one, otherwise the name
+        // key — which is what history files this song under, and what the
+        // queue resolves on its own when it reaches the song.
+        final id = a?.playable ?? s.id;
+        final entry = byId[id] ?? byId[s.id];
+        return RecTrack(
+          id,
+          entry?.title ?? a?.t,
+          entry?.artist ?? a?.a,
+          entry?.artUrl,
+        );
+      }(),
   ];
 }
 
