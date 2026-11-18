@@ -11,6 +11,7 @@ import '../services/ads_service.dart';
 import '../services/firebase_service.dart';
 import '../services/update_service.dart';
 import 'ads_admin_screen.dart';
+import 'moderation_admin_screen.dart';
 import 'notify_admin_screen.dart';
 import 'update_admin_screen.dart';
 import 'insights_screen.dart';
@@ -137,6 +138,16 @@ class AccountSheet extends StatelessWidget {
                 icon: Icons.notifications_active_rounded,
                 label: 'Notifications',
                 route: NotifyAdminScreen.route,
+              ),
+              const SizedBox(height: 10),
+              // What came back: the reviews, and everything reported as
+              // broken. The website has had this from the start; a phone
+              // could not read a word of it, so answering anyone meant
+              // being at a desk.
+              _AdminRow(
+                icon: Icons.rate_review_rounded,
+                label: 'Reviews & reports',
+                route: ModerationAdminScreen.route,
               ),
               const SizedBox(height: 10),
             ],
