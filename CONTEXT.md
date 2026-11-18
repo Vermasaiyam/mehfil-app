@@ -713,6 +713,14 @@ pause button is worse than no ad.
   `ReportService.reportId`, and the rules allow `create` but forbid `update`, so
   a double tap or a retry is refused rather than duplicated. The id algorithm is
   byte-identical to the website's `reportId`.
+- **Reporting a problem that is NOT about a song** — `showReportSheet(context,
+  c, general: true)` drops the song the sheet was about and offers `appIssues`
+  instead (something is broken, a sign-in or account problem, something looks
+  wrong, something else). It is reached from **Settings → Report a problem**:
+  until it existed the only way to tell us anything was to be playing something,
+  because the reporter lived behind the player's "…". Everything else is
+  unchanged — same collection, same once-per-hour id, same automatic context.
+  The website's twin is `components/ReportProblem.tsx` with `general`.
 - **Scheduled notifications need receivers in our own manifest.** Since
   flutter_local_notifications v16 the plugin declares only `POST_NOTIFICATIONS`
   and `VIBRATE`; `ScheduledNotificationReceiver`,

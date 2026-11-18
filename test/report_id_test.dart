@@ -40,10 +40,25 @@ void main() {
     expect(RegExp(r'^[0-9a-f]{16}$').hasMatch(id), isTrue, reason: id);
   });
 
-  test('the four issue ids match the website, character for character', () {
+  test('the issue ids match the website, character for character', () {
     // The console reads reports from both platforms; a rename on one side only
-    // would quietly split one fault into two buckets.
-    expect(IssueKind.values.map((i) => i.id).toList(),
+    // would quietly split one fault into two buckets. Two sheets now, so two
+    // lists — the song one, and the one for a problem that is not a song.
+    expect(songIssues.map((i) => i.id).toList(),
         ['audio', 'video', 'wrong-song', 'other']);
+    expect(appIssues.map((i) => i.id).toList(),
+        ['app-broken', 'account', 'looks-wrong', 'other']);
+    // Nothing is offered that neither sheet shows: a kind with no button is a
+    // bucket in the console that can never fill.
+    expect({...songIssues, ...appIssues}, IssueKind.values.toSet());
+  });
+
+  /// Firestore caps the field at 20 characters (see `firestore.rules`), and a
+  /// report that violates the rule is REFUSED — the button would look like it
+  /// worked and nothing would arrive.
+  test('every issue id fits the field the rules allow', () {
+    for (final i in IssueKind.values) {
+      expect(i.id.length, lessThanOrEqualTo(20), reason: i.id);
+    }
   });
 }

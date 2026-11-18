@@ -22,17 +22,24 @@ import '../nav.dart';
 ///
 /// The listener is never shown any of it and never asked to describe it. The
 /// one thing they know that we cannot is WHICH KIND of wrong it was.
-Future<void> showReportSheet(BuildContext context, PlayerController c) =>
+/// [general] reports the APP rather than the song: the same one-question sheet
+/// and the same evidence, with no song attached and the app-level choices. Not
+/// everything that goes wrong is a song, and until this existed the only way to
+/// report anything was to be playing something.
+Future<void> showReportSheet(BuildContext context, PlayerController c,
+        {bool general = false}) =>
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => SafeArea(top: false, child: _ReportSheet(controller: c)),
+      builder: (_) =>
+          SafeArea(top: false, child: _ReportSheet(controller: c, general: general)),
     );
 
 class _ReportSheet extends StatefulWidget {
-  const _ReportSheet({required this.controller});
+  const _ReportSheet({required this.controller, this.general = false});
   final PlayerController controller;
+  final bool general;
 
   @override
   State<_ReportSheet> createState() => _ReportSheetState();
@@ -48,7 +55,10 @@ class _ReportSheetState extends State<_ReportSheet> {
     final nav = Navigator.of(context);
     // Read from the context BEFORE any await — after one it may be gone.
     final media = MediaQuery.maybeOf(context);
-    final t = c.current;
+    // A general report carries no song even when one is playing: naming it
+    // would send whoever reads this chasing a song that has nothing to do with
+    // the fault.
+    final t = widget.general ? null : c.current;
     final song = t == null
         ? ''
         : '${t.title}'
@@ -107,21 +117,24 @@ class _ReportSheetState extends State<_ReportSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(4, 0, 4, 6),
-            child: Text('What went wrong?',
-                style: TextStyle(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+            child: Text(widget.general ? 'Report a problem' : 'What went wrong?',
+                style: const TextStyle(
                     color: Cream.c50, fontSize: 17, fontWeight: FontWeight.w600)),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(4, 0, 4, 12),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
             child: Text(
-              'One tap is all we need — the song and everything the player was '
-              'doing go with it.',
-              style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.4),
+              widget.general
+                  ? 'One tap is all we need — the build, the device and what the '
+                      'app was doing go with it.'
+                  : 'One tap is all we need — the song and everything the player '
+                      'was doing go with it.',
+              style: const TextStyle(color: Cream.c400, fontSize: 13, height: 1.4),
             ),
           ),
-          for (final i in IssueKind.values)
+          for (final i in (widget.general ? appIssues : songIssues))
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: OutlinedButton(

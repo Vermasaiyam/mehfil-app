@@ -12,13 +12,44 @@ import 'firebase_service.dart';
 ///
 /// Kept in step with the website's `ISSUES` in lib/errorReport.ts, so a report
 /// from a phone and one from a browser read the same in the console.
-enum IssueKind { audio, video, wrongSong, other }
+enum IssueKind {
+  // About the song that is playing.
+  audio,
+  video,
+  wrongSong,
+  // About the app itself, reported from Settings with no song attached.
+  appBroken,
+  account,
+  looksWrong,
+  // Shared by both: the last resort, and the one people actually press.
+  other,
+}
+
+/// The four shown for "something is wrong with this SONG".
+const songIssues = [
+  IssueKind.audio,
+  IssueKind.video,
+  IssueKind.wrongSong,
+  IssueKind.other,
+];
+
+/// The four shown for "something is wrong with the APP" — a report that is not
+/// about any particular song, which the song sheet had no way to make.
+const appIssues = [
+  IssueKind.appBroken,
+  IssueKind.account,
+  IssueKind.looksWrong,
+  IssueKind.other,
+];
 
 extension IssueKindId on IssueKind {
   String get id => switch (this) {
         IssueKind.audio => 'audio',
         IssueKind.video => 'video',
         IssueKind.wrongSong => 'wrong-song',
+        IssueKind.appBroken => 'app-broken',
+        IssueKind.account => 'account',
+        IssueKind.looksWrong => 'looks-wrong',
         IssueKind.other => 'other',
       };
 
@@ -26,6 +57,9 @@ extension IssueKindId on IssueKind {
         IssueKind.audio => 'No sound or it keeps stopping',
         IssueKind.video => 'The video will not play',
         IssueKind.wrongSong => 'This is the wrong song',
+        IssueKind.appBroken => 'The app is slow, freezes or crashes',
+        IssueKind.account => 'Sign in, sync or my playlists',
+        IssueKind.looksWrong => 'Something looks wrong on screen',
         IssueKind.other => 'Something else',
       };
 }

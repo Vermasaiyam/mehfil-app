@@ -11,6 +11,7 @@ import '../services/update_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import 'about_screen.dart';
+import 'report_sheet.dart';
 import 'blocked_screen.dart';
 import 'equalizer_sheet.dart';
 import 'onboarding_screen.dart';
@@ -249,6 +250,17 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Now playing, and your playlists',
                 onTap: () => pushOnce(context, WidgetsScreen.route()),
               ),
+            // A report that is NOT about a song. The song sheet lives behind
+            // the player's "…", so until this existed the only way to tell us
+            // anything was to be playing something.
+            _LinkRow(
+              icon: Icons.flag_outlined,
+              title: 'Report a problem',
+              subtitle: 'Something wrong with the app itself',
+              onTap: () => showReportSheet(
+                  context, context.read<PlayerController>(),
+                  general: true),
+            ),
             _LinkRow(
               icon: Icons.ios_share_rounded,
               title: 'Share Mehfil',
