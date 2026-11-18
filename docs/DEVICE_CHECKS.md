@@ -28,6 +28,12 @@ Worth running on more than one launcher if there is a spare minute: pinning is
 API 26+ and optional, and the stock emulator launcher is not what most people
 have.
 
+4. **Read the preview plates themselves, on a phone, not a wide window.** The
+   playlists plate used to clip its third row: the drawing needed 119 of height
+   inside a plate that gave it 94, and a fixed height does not complain, it
+   cuts. The plate is a MINIMUM height now, so what to look for is a card that
+   grew rather than a row sliced in half.
+
 ## Blocking a song or an artist (`3986879`)
 
 Answered on a Redmi (klein_in) against the 22:40 build on 18 Nov; what is left
@@ -50,6 +56,11 @@ line, twice, was `playAt(0) refused — blocked, and nothing here can play`.
 
 What a phone still has to answer:
 
+0. **A blocked row and an unavailable one do not read the same.** Turn off the
+   network, find a song that was never cached, and put it beside a blocked one:
+   one carries ⊘, the other a crossed-out cloud, and both are legible over
+   their own artwork at a glance rather than on inspection.
+
 1. The **notification's own play button**, tapped in the shade. The media-button
    path was proven; the notification action is a different Android surface,
    though it reaches the same `play()`.
@@ -59,6 +70,44 @@ What a phone still has to answer:
 4. Open a **share link** to a blocked song, and ask the assistant to play it by
    name. Both should refuse — it is the only song in that queue, so the app
    stops and says everything here is blocked.
+
+## Reviews & reports, from the phone (admin only)
+
+`Account → Reviews & reports`, signed in as an admin. The rules this needs
+(`feedback` update/delete, `errors` delete) were published on 19 Nov; before
+that every button here failed with permission-denied, so a failure now is a
+real one.
+
+1. Both lists load and say plainly when they are empty — an admin screen that
+   shows nothing on an empty collection and nothing on a failed read is a
+   screen that cannot be trusted either way.
+2. **Hide** a review, leave the screen, come back: it is still hidden, marked
+   as hidden, and **Unhide** puts it back.
+3. **Delete** a review and a report. Both ask first. Both are gone after a
+   reload, not just from the list in front of you.
+4. **Copy** one report, and **Copy all**. Paste somewhere and read it: a song
+   report carries the song, an app report carries no song, and a crash carries
+   its trace. This is the whole point of the screen — the text has to be
+   usable in a message to somebody.
+5. Try to EDIT a review. There is no way to, and there must not be: the rules
+   refuse any update that touches anything but `hidden`, so the only honest
+   outcomes are hidden or gone.
+
+## A notification that behaves like every other app's
+
+1. With Mehfil **in front**, send a broadcast. It must appear in the
+   notification bar with sound, like any other app's — not only as a card
+   inside the app. Android never draws an FCM notification for an app that is
+   in the foreground, which is why the app draws this one itself.
+2. With Mehfil in the **background**, send another. Exactly ONE notification —
+   if the same message is drawn twice, the foreground path is running when it
+   should not be.
+3. A broadcast carrying **our own link** opens inside the app, on the thing it
+   points at.
+4. A broadcast carrying **someone else's link** opens the real browser, with
+   its address bar and their sign-ins — not a web view with no way out. This is
+   the one that cannot be checked on a desktop: link handling is the launcher's
+   and the browser's decision, not ours.
 
 ## Why these are not automated
 

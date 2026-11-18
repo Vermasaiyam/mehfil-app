@@ -368,13 +368,26 @@ a widget's layout changed — and one button that asks the launcher to add it.
 own "Add widget?" prompt. Two things it cannot do, and the screen is written
 around both:
 - It is **API 26+ and optional**: a launcher may refuse to support it at all.
-  `supported` is asked FIRST and the button stays disabled until the answer is
-  yes, with directions to the drawer shown instead — a button that silently
-  does nothing is worse than no button.
+  `supported` is asked FIRST, and when the answer is no the card shows **no
+  button at all** — the directions to the drawer take its place, in the card,
+  where the button would have been. A greyed pill reading "Add it from your
+  home screen" was the first thing anyone asked about this screen: it reads as
+  a broken button, and the explanation sat at the foot of the page where
+  nobody looked. On a phone with no handler for `CONFIRM_PIN_APPWIDGET` at all
+  (`adb shell cmd package query-activities -a
+  android.content.pm.action.CONFIRM_PIN_APPWIDGET` prints nothing) there is no
+  API that can put a widget on a home screen, so saying so IS the feature.
 - It **never reports whether the person accepted**. The platform takes an
   optional callback and does not say yes or no, so `pin` answers "the prompt
   was raised", and the snackbar says exactly that ("Look for the Add widget
   prompt") rather than claiming a widget now exists.
+
+The preview plates state a MINIMUM height, never a fixed one. The plate's
+height is what says which widget this is (4×2 is shorter than 4×3), but a fixed
+height does not complain when the drawing outgrows it — it clips. That is what
+happened: the playlists plate gave its rows 94 of room and they needed 119, so
+the third row was cut in half on a real phone while every wide window looked
+fine.
 
 ## The home-screen widgets outlive the app, so they must be told when it goes
 
@@ -490,9 +503,15 @@ of this app.
 Three arrivals, two paths: Android draws the notification itself when the app
 is not in front (hence the `com.google.firebase.messaging.default_*` meta-data
 and the `mehfil_broadcast` channel in the manifest), and a tap comes back
-through `onMessageOpenedApp` or `getInitialMessage`. In the foreground nothing
-is drawn by the system, so the app shows a snackbar with a **See** button — a
-system notification over the app someone is looking at is noise.
+through `onMessageOpenedApp` or `getInitialMessage`. In the foreground the
+system draws NOTHING — it hands the message to the app instead — so
+`PushService._alert` posts the notification itself, on the same channel, from
+`onMessage`. It cannot double-notify: `onMessage` fires only while the app is
+in front, which is exactly when Android has drawn nothing. One id for all of
+them (`_alertId`), so a burst replaces itself instead of stacking a column.
+The in-app card stays as well; the shade entry is what makes Mehfil behave
+like every other app, with the channel's own sound, rather than being the one
+app that goes quiet while you are looking at it.
 
 **A link in a message never goes through Android.** Mehfil is a VERIFIED
 app-link handler for `mehfilmusic.vercel.app` (`adb shell pm get-app-links`
@@ -501,10 +520,20 @@ app rather than to a browser — including links the app itself asks to open. An
 external launch therefore came back in through `app_links` and the deep-link
 fallthrough searched for the URL and played an unrelated song; a custom tab did
 the same and then looped, ten intents a second, because each arrival launched
-it again. `_openWebPage` in main.dart uses an in-app web view, which starts an
-activity by explicit component and so cannot resolve back to us, and
-`isOwnSitePage` keeps our own non-playable pages out of the search path. Both
-were found on a phone, and neither shows up in a test.
+it again. `_openWebPage` in main.dart therefore splits on the host:
+
+- **Our own host** opens in the in-app web view, which starts an activity by
+  explicit component and so cannot resolve back to us. A message pointing at a
+  song, playlist or artist of ours does not even get that far — `_onBroadcast`
+  sends it to `_onDeepLink`, which plays or opens the thing itself.
+- **Anybody else's host** goes out to the real browser
+  (`LaunchMode.externalApplication`), the way every other app sends a link out.
+  A web view with no address bar, no history and none of their sign-ins is a
+  worse place to read someone else's site, and people lose track of whose page
+  they are even on. If no browser takes it, the in-app view is the fallback
+  rather than a tap that does nothing.
+
+Both halves were found on a phone, and neither shows up in a test.
 
 **A tap that cold-launches the app** arrives before the widget tree has a
 navigator, so the message is held in `_heldMessage` and shown on the first
@@ -539,6 +568,32 @@ message read like a line of plain text.
 same limits, same https-only rule on every link, same video-by-extension test.
 Everything in a message is untrusted text off the network, so a bad link means
 a message with no button, never a crash (`test/broadcast_test.dart`).
+
+## Reviews and reports, from the phone
+
+`screens/moderation_admin_screen.dart` (Account → **Reviews & reports**, admins
+only) lists what came back: `feedback` — what people wrote about the app — and
+`errors`, which is every report from `services/report_service.dart`, whether it
+names a song, names nothing, or carries a crash. The website has had this from
+the start; a phone could not read a word of it, so answering anybody meant
+being at a desk.
+
+`services/moderation_service.dart` is the whole of it: read both collections,
+hide or unhide a review, delete a review, delete a report. Every button returns
+a bool rather than throwing, because a button that throws is worse than one
+that says it did not work.
+
+**What it cannot do is the point.** `firestore.rules` lets an admin update a
+review only when the change touches `hidden` and nothing else, so no screen, no
+console and no compromised session can rewrite what somebody wrote and leave it
+looking original. `errors` is not editable at all — `allow update: if false` is
+also what makes the exactly-once id work, since a repeat report arrives as an
+update and is refused. Hiding is reversible, deleting is permanent, and those
+are the only two things that can happen to a review.
+
+Copy is the feature, not a convenience: **Copy** on one report and **Copy all**
+produce plain text meant to be pasted into a message to somebody — which is
+what anyone actually does with a bug report.
 
 ## Never play this — blocked songs and artists
 
@@ -585,13 +640,22 @@ the bug was reported from. All four live in `MehfilAudioHandler`:
   their song playing. Paused is left alone on purpose: nothing is being heard,
   and `play()` will refuse it, so blocking never STARTS audio.
 
-**A blocked song also LOOKS blocked.** `widgets/blocked_block.dart` dims any row
-it wraps, swallows the tap and offers to lift the block — naming what is
+**A blocked song also LOOKS blocked — not merely unavailable.**
+`widgets/blocked_block.dart` dims any row it wraps, marks it with a ⊘, swallows
+the tap and offers to lift the block — naming what is
 actually in the way (`blockedArtistsOf`), because "unblock this song" on a song
 held back by its artist is a button that leaves the row exactly as grey as it
 was. Every surface that lists songs wraps its rows in it: `SongTile` (so
 history, Liked and every list built on it), the home cards and shelves, a
-playlist, the queue, up next, search results and an artist's page. Unblocking
+playlist, the queue, up next, search results and an artist's page.
+
+The ⊘ exists because dimming was already taken: `OfflineBlock` greys a song
+that cannot stream right now with exactly the same `Opacity(0.4)`, so a blocked
+song and a song waiting for a connection were the same picture — two problems
+with completely different answers. Blocked now carries ⊘, offline carries a
+crossed-out cloud, and both are drawn OUTSIDE the dimmed layer at full
+strength, because a mark faded to 40% beside faded artwork is the thing nobody
+could read. Unblocking
 lifts everything holding that song (`allowAgain`), then plays it, because one
 confirmation has to be enough — with an Undo in the snackbar, since unblocking
 an ARTIST is a bigger change than the one row they tapped.
