@@ -81,6 +81,10 @@ class PushService {
   /// message screen.
   void Function(Broadcast message)? onOpened;
 
+  /// One notification id for every broadcast we draw ourselves: a second
+  /// message replaces the first rather than stacking up a column of them.
+  static const int _alertId = 7311;
+
   /// Ids already acted on this session, so one message arriving twice (a
   /// foreground delivery and then a tap) only shows once.
   final Set<String> _seen = <String>{};
@@ -160,6 +164,50 @@ class PushService {
     }
     if (!_seen.add(key)) return;
     current.value = b;
+    unawaited(_alert(b));
+  }
+
+  /// DRAW IT IN THE SHADE OURSELVES, BECAUSE ANDROID WILL NOT.
+  ///
+  /// Android never draws an FCM `notification` for an app that is IN FRONT —
+  /// it hands the message to the app instead, which is why this one is here at
+  /// all. So a message that arrived while somebody was listening made no
+  /// sound and left nothing in the notification bar: it appeared as a card
+  /// inside the app and nowhere else, which reads as "Mehfil does not notify
+  /// like other apps do".
+  ///
+  /// THIS CANNOT DOUBLE-NOTIFY. `onMessage` fires only in the foreground; in
+  /// the background Android draws the `notification` block itself and this
+  /// code never runs. One id for all of them, so a burst replaces itself
+  /// rather than stacking.
+  ///
+  /// Sound and heads-up come from the channel (`Importance.high`), which the
+  /// phone owns from the moment it is created — see [_ensureChannel].
+  Future<void> _alert(Broadcast b) async {
+    if (b.title.isEmpty && b.body.isEmpty) return;
+    try {
+      await FlutterLocalNotificationsPlugin().show(
+        _alertId,
+        b.title.isEmpty ? 'Mehfil' : b.title,
+        b.body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            channelId,
+            'Announcements',
+            channelDescription:
+                'News from Mehfil — new features, and the odd hello',
+            importance: Importance.high,
+            priority: Priority.high,
+            // The whole message, not one clipped line: these are sentences,
+            // not alerts.
+            styleInformation: BigTextStyleInformation(b.body),
+          ),
+        ),
+      );
+    } catch (e) {
+      // A notification that will not draw is not worth losing the card over.
+      _log('alert failed: $e');
+    }
   }
 
   /// Stop showing the card (the listener dismissed it).
