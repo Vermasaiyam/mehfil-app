@@ -92,13 +92,6 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
                 onAdd: () => _add(MehfilWidget.playlists, 'Your playlists'),
               ),
               const SizedBox(height: 22),
-              if (_canPin == false)
-                const Text(
-                  'Your home screen does not take requests from apps. Touch '
-                  'and hold an empty part of it, tap Widgets, and look for '
-                  'Mehfil.',
-                  style: TextStyle(color: Cream.c600, fontSize: 12.5, height: 1.5),
-                ),
             ],
           ),
         ),
@@ -155,17 +148,31 @@ class _WidgetCard extends StatelessWidget {
               style: const TextStyle(color: Cream.c400, fontSize: 13, height: 1.4),
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                // Disabled until we know, so the first frame cannot offer a
-                // button that turns out to do nothing.
-                onPressed: canPin == true ? onAdd : null,
-                child: Text(canPin == false
-                    ? 'Add it from your home screen'
-                    : 'Add to home screen'),
+            if (canPin == false)
+              // NOT A DISABLED BUTTON. "Add it from your home screen", drawn
+              // as a pill nobody can press, reads as a broken button and was
+              // the first thing anyone asked about this screen. The launcher
+              // genuinely will not take widget requests from an app — on this
+              // phone NOTHING handles CONFIRM_PIN_APPWIDGET, which is exactly
+              // what `isRequestPinAppWidgetSupported` reports — and there is
+              // no other API that puts a widget on a home screen. So where the
+              // button would have been, say what to do instead.
+              const Text(
+                'This launcher does not let apps add widgets. Touch and hold '
+                'an empty part of your home screen, tap Widgets, and look for '
+                'Mehfil.',
+                style: TextStyle(color: Cream.c400, fontSize: 12.5, height: 1.45),
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  // Disabled until we know, so the first frame cannot offer a
+                  // button that turns out to do nothing.
+                  onPressed: canPin == true ? onAdd : null,
+                  child: const Text('Add to home screen'),
+                ),
               ),
-            ),
           ],
         ),
       );
