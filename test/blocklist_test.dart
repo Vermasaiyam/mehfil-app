@@ -351,4 +351,101 @@ void main() {
       expect(MehfilAudioHandler.playableNow(t, inForeground: true), isTrue);
     });
   });
+
+  /// WHAT GOES TO THE ACCOUNT AND COMES BACK.
+  ///
+  /// Blocks used to live only on the phone, so "never play this" did not reach
+  /// the website and a new phone heard everything again. They now travel in
+  /// the same document as liked songs and by the same rule — a SIGNED
+  /// timestamp — and the rule is the whole feature: get it wrong in the easy
+  /// direction (union) and an unblock silently comes back.
+  group('blocks travel to the account', () {
+    test('an unblock leaves a tombstone, not an absence', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      await list.blockSong(t);
+      await list.unblockSongOf(t);
+      expect(list.isBlocked(t), isFalse);
+      // Still sent up: the row is how another device learns about the unblock.
+      final key = list.wire().songs.single['k'];
+      expect(key, isNotNull);
+      expect((list.wire().songs.single['b'] as int) < 0, isTrue,
+          reason: 'an unblock is a negative timestamp, not a deleted row');
+    });
+
+    test('a block from the account arrives', () async {
+      final t = _t('a1', title: 'One', artist: 'Arijit Singh');
+      expect(list.isBlocked(t), isFalse);
+      await list.mergeRemote([
+        {'k': 'q:one|arijit singh', 't': 'One', 'b': 1000},
+      ], [
+        {'k': 'honey singh', 't': 'Honey Singh', 'b': 1000},
+      ]);
+      expect(list.isArtistBlocked('Honey Singh'), isTrue);
+      expect(list.artists, ['Honey Singh']);
+    });
+
+    test('the more recent decision wins, both ways round', () async {
+      await list.blockArtist('Honey Singh');
+      final mine = list.wire().artists.single['b'] as int;
+      // An OLDER unblock on another device must not undo a newer block here.
+      await list.mergeRemote(null, [
+        {'k': 'honey singh', 't': 'Honey Singh', 'b': -(mine - 1000)},
+      ]);
+      expect(list.isArtistBlocked('Honey Singh'), isTrue);
+      // A NEWER unblock must.
+      await list.mergeRemote(null, [
+        {'k': 'honey singh', 't': 'Honey Singh', 'b': -(mine + 1000)},
+      ]);
+      expect(list.isArtistBlocked('Honey Singh'), isFalse);
+      // And a newer block after that puts it back.
+      await list.mergeRemote(null, [
+        {'k': 'honey singh', 't': 'Honey Singh', 'b': mine + 2000},
+      ]);
+      expect(list.isArtistBlocked('Honey Singh'), isTrue);
+    });
+
+    test('a round trip through the account changes nothing', () async {
+      await list.blockSong(_t('a1', title: 'One', artist: 'Arijit Singh'));
+      await list.blockArtist('Honey Singh');
+      final sent = list.wire();
+      final before = BlocklistService.blockedSignature(sent.songs, sent.artists);
+      expect(await list.mergeRemote(sent.songs, sent.artists), isFalse,
+          reason: 'our own copy coming back is not a change, so no write');
+      final after = list.wire();
+      expect(BlocklistService.blockedSignature(after.songs, after.artists),
+          before);
+    });
+
+    test('tombstones are capped by age, and blocks never are', () async {
+      // Timestamps are given, not taken from the clock: 340 unblocks made in
+      // the same millisecond would make this test's answer a coin toss.
+      //
+      // The twin on the website had this backwards — sorting tombstones by the
+      // signed value puts the MOST NEGATIVE, which is the NEWEST unblock,
+      // first — so the cap threw away exactly the rows other devices had not
+      // seen yet and kept the ones they all had.
+      await list.mergeRemote([
+        for (var i = 0; i < 340; i++)
+          {'k': 'dead$i', 't': 'Song $i', 'b': -(i + 1)},
+        {'k': 'live', 't': 'Kept', 'b': 1000},
+      ], null);
+      final rows = list.wire().songs;
+      expect(rows.where((r) => (r['b'] as int) < 0).length, 300,
+          reason: 'the oldest 40 tombstones are dropped');
+      expect(rows.where((r) => (r['b'] as int) > 0).length, 1,
+          reason: 'a block is never capped out');
+      final keys = {for (final r in rows) r['k']};
+      expect(keys.contains('dead339'), isTrue, reason: 'the newest is kept');
+      expect(keys.contains('dead0'), isFalse, reason: 'the oldest is dropped');
+    });
+
+    test('a tombstone keeps a blocked list out of the management screen',
+        () async {
+      await list.blockArtist('Honey Singh');
+      await list.unblockArtist('Honey Singh');
+      expect(list.artists, isEmpty);
+      expect(list.songs, isEmpty);
+      expect(list.isEmpty, isTrue, reason: 'tombstones are not blocks');
+    });
+  });
 }

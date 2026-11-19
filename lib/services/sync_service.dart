@@ -12,6 +12,7 @@ import '../models/track.dart';
 import 'auth_service.dart';
 import 'device_id.dart';
 import 'firebase_service.dart';
+import 'blocklist_service.dart';
 import 'insights.dart' show DeviceBaseline, DeviceStatsDoc, mergeDeviceStats;
 import 'library_service.dart';
 import 'own_lists.dart';
@@ -279,7 +280,12 @@ class SyncService {
   Future<bool> pushSongs({bool force = false}) async {
     final uid = _uid;
     if (!FirebaseService.enabled || uid == null) return false;
-    final print = _songsFingerprint(await songs.all());
+    // The blocklist rides in this same document, so its state is part of the
+    // "has anything changed?" question. Without it a block made with no song
+    // played since would never reach the account.
+    final blocks = BlocklistService.instance;
+    final print = '${_songsFingerprint(await songs.all())}|'
+        '${BlocklistService.blockedSignature(blocks.wire().songs, blocks.wire().artists)}';
     try {
       final prefs = await SharedPreferences.getInstance();
       // `force` (Sync-all, sign-in, sign-out) ALWAYS runs the read-merge-write,
@@ -294,7 +300,8 @@ class SyncService {
       // rule as pullSongs), so the newest action on either device wins whoever
       // writes last.
       final snap = await _songsDoc(uid).get();
-      final raw = snap.data()?['entries'];
+      final data = snap.data();
+      final raw = data?['entries'];
       final serverEntries = raw is List
           ? raw
               .whereType<Map>()
@@ -302,22 +309,42 @@ class SyncService {
               .toList()
           : <SongEntry>[];
       if (serverEntries.isNotEmpty) await songs.merge(serverEntries);
+      // Same read-merge-write for the blocklist, same reason: another device
+      // may have lifted a block we have not pulled, and writing ours over the
+      // top would put it straight back.
+      final serverBlocked = data?['blocked'];
+      final serverBlockedSongs =
+          serverBlocked is Map ? serverBlocked['songs'] : null;
+      final serverBlockedArtists =
+          serverBlocked is Map ? serverBlocked['artists'] : null;
+      await blocks.mergeRemote(serverBlockedSongs, serverBlockedArtists);
       final merged = await songs.all();
+      final mergedBlocks = blocks.wire();
       // The merge above still ran (a forced sync always pulls), but if the result
       // is exactly what the account already holds, there is nothing to send —
       // skip the write so a relaunch that only re-syncs doesn't rewrite an
       // identical doc. This is an exact per-song comparison, not the lossy
       // fingerprint, so it can never skip a real change (a stale like can't
       // survive on the account).
-      if (mapEquals(_songSig(merged), _songSig(serverEntries))) {
-        await prefs.setString(_songsKey(uid), _songsFingerprint(merged));
+      final mergedPrint = '${_songsFingerprint(merged)}|'
+          '${BlocklistService.blockedSignature(mergedBlocks.songs, mergedBlocks.artists)}';
+      if (mapEquals(_songSig(merged), _songSig(serverEntries)) &&
+          BlocklistService.blockedSignature(
+                  mergedBlocks.songs, mergedBlocks.artists) ==
+              BlocklistService.blockedSignature(
+                  serverBlockedSongs, serverBlockedArtists)) {
+        await prefs.setString(_songsKey(uid), mergedPrint);
         return false;
       }
       await _songsDoc(uid).set({
         'entries': merged.map((e) => e.toJson()).toList(),
+        'blocked': {
+          'songs': mergedBlocks.songs,
+          'artists': mergedBlocks.artists,
+        },
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      await prefs.setString(_songsKey(uid), _songsFingerprint(merged));
+      await prefs.setString(_songsKey(uid), mergedPrint);
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not send songs to account: $e');
@@ -331,7 +358,16 @@ class SyncService {
     if (!FirebaseService.enabled || uid == null) return;
     try {
       final snap = await _songsDoc(uid).get();
-      final raw = snap.data()?['entries'];
+      final data = snap.data();
+      // The blocklist is in the same document and is pulled first: it costs
+      // nothing extra, and a song that is blocked on the account should be
+      // blocked here before it can be picked to play.
+      final blocked = data?['blocked'];
+      if (blocked is Map) {
+        await BlocklistService.instance
+            .mergeRemote(blocked['songs'], blocked['artists']);
+      }
+      final raw = data?['entries'];
       if (raw is! List) return;
       final remote = raw
           .whereType<Map>()
