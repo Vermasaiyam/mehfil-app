@@ -390,6 +390,30 @@ class _MainShellState extends State<MainShell> {
         body:
             'What is playing sits above the tabs — tap it for the full player. The heart likes the song; the “⋯” holds add to playlist, lyrics, speed, video and share.',
       ),
+      // The four below have no spotlight target on purpose: they live on other
+      // screens, and a tour that walks somebody away from Home loses them.
+      // They are here because none of them was findable — the first question
+      // asked about each was "where is that?".
+      const TourStep(
+        title: 'Never play this again',
+        body:
+            'A song you cannot stand, or a whole artist: the “⋯” on any song blocks it. It then never plays — not in a mix, not on the radio, not when a playlist reaches it — and it shows up greyed with a ⊘ wherever it is listed. Settings → Blocked songs & artists takes any of it back.',
+      ),
+      const TourStep(
+        title: 'Not available offline',
+        body:
+            'A greyed song with a crossed-out cloud is one this phone has not saved yet — it needs a connection, nothing more. Save a song or a playlist for offline from its “⋯” and it plays with no network at all.',
+      ),
+      const TourStep(
+        title: 'Messages are kept',
+        body:
+            'The bell at the top holds everything Mehfil has sent you — news, and the good-morning and good-evening hellos — so nothing is lost when a notification is swiped away. A dot on the bell means something is unread.',
+      ),
+      const TourStep(
+        title: 'On your home screen, and telling us things',
+        body:
+            'Settings → Home screen widgets puts what is playing, or your playlists, a tap away. And Settings → Report a problem reaches us about anything at all — it does not have to be about a song.',
+      ),
     ]);
   }
 
