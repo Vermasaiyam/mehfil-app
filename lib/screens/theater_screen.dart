@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 
 import '../main.dart';
 import '../nav.dart';
+import '../services/blocklist_service.dart';
 import '../services/audio_handler.dart' show RepeatMode;
 import '../services/debug_log.dart';
 import '../state/player_controller.dart';
@@ -215,6 +216,14 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentId = _mediaKey(_c.current);
+    // THE VIDEO IS A SECOND WAY TO PLAY, AND IT HAD NO BLOCK GUARD. Every
+    // refusal lived on the audio engine (playableNow, playAt, play), so a
+    // blocked song that could not make a sound still PLAYED HERE, picture and
+    // all — found on a phone, with the queue showing the same song greyed and
+    // marked ⊘ behind it. Both ways in are covered: this listener catches a
+    // block that lands while somebody is watching, and the check in
+    // `_leaveIfBlockedNow` runs for the song that is on screen right now.
+    BlocklistService.instance.revision.addListener(_leaveIfBlockedNow);
     // Reopening a video that was playing MINIMIZED in the mini bar: take that
     // live controller back (still playing, at its spot) instead of building a
     // fresh one. Video mode is already on, so we do NOT re-enter it (that would
@@ -281,6 +290,9 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     // track's videoId, which is null for JioSaavn/imported songs until resolved:
     // that null made next/prev change the heading while the video and its
     // timeline stayed on the old song until you left to audio.
+    // A song that is already blocked when this opens (the automatic
+    // audio-unavailable switch can land on one) never gets to start.
+    _leaveIfBlockedNow();
     _trackSub = audioHandler.mediaItem.listen((item) {
       final id = item?.id;
       if (id == null || id == _currentId) return;
@@ -455,6 +467,7 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     final c = _c; // capture before pop — context is unsafe once we're gone
     final pos = _video?.value.position ?? audioHandler.player.position;
     final wasPlaying = _video?.value.isPlaying ?? _resumePlaying;
+    BlocklistService.instance.revision.removeListener(_leaveIfBlockedNow);
     _trackSub?.cancel();
     final v = _video;
 
@@ -578,9 +591,33 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
+  /// Stop and leave if what is on screen is blocked.
+  ///
+  /// Pauses the video FIRST — popping alone leaves the controller playing
+  /// while the screen tears down, which is a song still making sound after a
+  /// block — then hands back to audio, which refuses it in its own turn.
+  void _leaveIfBlockedNow() {
+    final t = _c.current;
+    if (t == null || !BlocklistService.instance.isBlocked(t)) return;
+    // Pause FIRST: _exit hands the position back to the audio engine, and a
+    // video left running for those few frames is a blocked song still making
+    // sound. The audio engine refuses it in its own turn (playableNow), so
+    // nothing resumes on the other side.
+    unawaited(_video?.pause());
+    if (!mounted) return;
+    // _exit, never a bare pop: it is what restores the orientation, releases
+    // the video and tells the handler the Theater is gone. DROP, because the
+    // plain exit hands a video-only song to the mini bar still playing — which
+    // would be the same loophole one screen further down.
+    unawaited(_exit(drop: true));
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    // Also removed in _exit; removeListener is safe twice, and this is the
+    // belt for any route out that does not run _exit.
+    BlocklistService.instance.revision.removeListener(_leaveIfBlockedNow);
     _chromeTimer?.cancel();
     // The belt to _restoreOrientation's braces: whatever route out of here was
     // taken — minimize, back, a pop from somewhere else — the app must not be

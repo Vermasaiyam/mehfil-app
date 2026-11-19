@@ -129,6 +129,11 @@ bool _audioNeedsVideo(Track track) {
   if (!audioHandler.inForeground) return false;
   final nav = navigatorKey.currentState;
   if (nav == null) return false;
+  // A BLOCKED SONG DOES NOT FALL BACK TO VIDEO. The Theater refuses it and
+  // closes again, so without this the listener was told "playing the video so
+  // you can still enjoy it" about a song that was not going to play at all —
+  // a message that is simply untrue, and the only thing left on screen.
+  if (BlocklistService.instance.isBlocked(track)) return false;
   final now = DateTime.now();
   if (now.difference(_lastNeedsVideoNote).inSeconds >= 4) {
     _lastNeedsVideoNote = now;
