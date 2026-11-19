@@ -10,7 +10,6 @@ import 'package:flutter/services.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'config.dart';
 import 'nav.dart';
@@ -33,7 +32,6 @@ import 'services/debug_log.dart';
 import 'services/device_id.dart';
 import 'services/network_quality.dart';
 import 'services/deep_link_service.dart';
-import 'services/device_zone.dart';
 import 'services/voice_intent_service.dart';
 import 'services/jam.dart';
 import 'services/jam_service.dart';
@@ -865,14 +863,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       //
       // Our host is NOT a promise that the app can show the page, though: a
       // page that exists only on the website (/download) falls through
-      // _onDeepLink to _openWebPage, which sends it to a browser. Only /about,
+      // _onDeepLink to openLink, which sends it to a browser. Only /about,
       // /privacy and /terms stay inside. Anything on somebody else's host goes
       // straight out.
       final host = Uri.tryParse(m.link)?.host;
       final ours = host != null &&
           host.isNotEmpty &&
           host == Uri.tryParse(AppConfig.backendUrl)?.host;
-      unawaited(ours ? _onDeepLink(m.link) : _openWebPage(m.link));
+      unawaited(ours ? _onDeepLink(m.link) : openLink(m.link));
       return;
     }
     final nav = navigatorKey.currentState;
@@ -892,60 +890,6 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     if (m == null) return;
     _heldMessage = null;
     navigatorKey.currentState?.push(MessageScreen.route(m));
-  }
-
-  /// Open a web page AS a web page — a web view inside the app, not a launch.
-  ///
-  /// Mehfil is a VERIFIED handler for mehfilmusic.vercel.app, so anything that
-  /// ends in an ACTION_VIEW for our own domain comes straight back to this
-  /// app: an external launch did (and the link was then searched for, which
-  /// played an unrelated song), and so does a browser view — a custom tab is
-  /// an ACTION_VIEW with extras, and Android gives it to the verified app. The
-  /// app answering it by launching it again spins the two in a loop; measured
-  /// on a Redmi, ten of the same intent a second until the app was killed.
-  ///
-  /// An in-app web view is the one mode that resolves nothing, so it cannot
-  /// come back. Only a page somewhere ELSE may fall back to a real launch —
-  /// our own domain never does, because the thing that would answer is us.
-  Future<void> _openWebPage(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    final ownHost = Uri.tryParse(AppConfig.backendUrl)?.host;
-
-    // OUR OWN PAGE, AND ONLY OURS, STAYS IN THE IN-APP VIEW. Mehfil is a
-    // verified handler for that domain, so asking Android to open it launches
-    // US again — the two hand it back and forth, ten intents a second, until
-    // the app is killed (measured on a Redmi). The in-app view resolves
-    // nothing, so it cannot come back.
-    if (ownHost != null && ownHost.isNotEmpty && uri.host == ownHost) {
-      // OUR DOMAIN IS NOT THE SAME THING AS OUR APP. /about, /privacy and
-      // /terms read correctly inside it; /download and every other page that
-      // exists only on the website do not, and a web view with no address bar
-      // is the wrong place for them — openInBrowser names a browser so our own
-      // app-link handler cannot catch the link and bounce it back to us.
-      if (!isInAppSitePage(url) && await openInBrowser(url)) return;
-      try {
-        await launchUrl(uri, mode: LaunchMode.inAppWebView);
-      } catch (_) {
-        // A page of ours that will not open is still not worth a crash.
-      }
-      return;
-    }
-
-    // SOMEONE ELSE'S PAGE GOES TO THE BROWSER, the way every other app sends
-    // a link out. A web view with no address bar, no back history and none of
-    // their sign-ins is a worse place to read someone else's site, and people
-    // lose track of what they are even looking at.
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {
-      // No browser took it — fall back rather than swallow the tap.
-    }
-    try {
-      await launchUrl(uri, mode: LaunchMode.inAppWebView);
-    } catch (_) {
-      // A link that will not open is a link that will not open.
-    }
   }
 
   Future<void> _onDeepLink(String url) async {
@@ -1057,7 +1001,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // because Mehfil is a verified handler for that domain — see
     // isOwnSitePage — and searching for the URL plays something unrelated.
     if (isOwnSitePage(link, Uri.parse(AppConfig.backendUrl).host)) {
-      return _openWebPage(link);
+      await openLink(link);
+      return;
     }
     // voicePlay, not open: an assistant's App Action arrives here as the words
     // that were spoken (DeepLinkService unwraps ?q=), and "my road trip

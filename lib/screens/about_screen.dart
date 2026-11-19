@@ -2,8 +2,8 @@ import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../services/deep_link_service.dart' show openLink;
 import '../services/device_id.dart';
 import '../theme.dart';
 import '../widgets/glass.dart';
@@ -182,14 +182,14 @@ class AboutScreen extends StatelessWidget {
               alignment: WrapAlignment.center,
               children: [
                 TextButton(
-                  onPressed: () => launchUrl(Uri.parse('https://mehfilmusic.vercel.app/privacy'),
-                      mode: LaunchMode.externalApplication),
+                  onPressed: () =>
+                      openLink('https://mehfilmusic.vercel.app/privacy'),
                   child: Text('Read the full privacy page',
                       style: TextStyle(color: Gold.c400, fontSize: 13)),
                 ),
                 TextButton(
-                  onPressed: () => launchUrl(Uri.parse('https://mehfilmusic.vercel.app/terms'),
-                      mode: LaunchMode.externalApplication),
+                  onPressed: () =>
+                      openLink('https://mehfilmusic.vercel.app/terms'),
                   child: Text('Terms of use',
                       style: TextStyle(color: Gold.c400, fontSize: 13)),
                 ),
@@ -217,7 +217,7 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 10),
           for (final l in _links)
             InkWell(
-              onTap: () => launchUrl(Uri.parse(l.$3), mode: LaunchMode.externalApplication),
+              onTap: () => openLink(l.$3),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 child: Row(

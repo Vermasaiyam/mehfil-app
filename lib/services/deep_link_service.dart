@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../config.dart';
+import 'device_zone.dart' show openInBrowser;
 
 /// Opens a link that launched or was sent to the app — a shared playlist/song.
 ///
@@ -45,6 +49,48 @@ const Set<String> _inAppSitePages = {'about', 'privacy', 'terms'};
 bool isInAppSitePage(String url) {
   final path = Uri.tryParse(url)?.path.replaceAll('/', '').toLowerCase();
   return path != null && _inAppSitePages.contains(path);
+}
+
+/// THE ONE PLACE THE APP OPENS A WEB PAGE, whatever asked for it — a
+/// notification, an ad, a broadcast's "Open", the About screen, the update
+/// fallback. They all used to call `launchUrl` themselves and each got the
+/// routing slightly wrong; this is the shared rule, so a link behaves the same
+/// wherever it is tapped. Returns whether anything took it.
+///
+/// OUR OWN PAGE, AND ONLY OURS, NEEDS CARE. Mehfil is a VERIFIED app-link
+/// handler for its domain, so asking Android to open one of our URLs launches
+/// US again — the two hand it back and forth, ten intents a second, until the
+/// app is killed (measured on a Redmi). `openWebsiteDownload` did exactly that.
+/// So:
+///  * one of the three pages the app can show ([isInAppSitePage]) → the in-app
+///    view, which resolves nothing and so cannot come back;
+///  * any other page of ours → [openInBrowser], which NAMES a browser package
+///    so our own handler never sees the intent;
+///  * somebody else's page → the browser, like every other app.
+Future<bool> openLink(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return false;
+  final ownHost = Uri.tryParse(AppConfig.backendUrl)?.host;
+
+  if (ownHost != null && ownHost.isNotEmpty && uri.host == ownHost) {
+    if (!isInAppSitePage(url) && await openInBrowser(url)) return true;
+    try {
+      return await launchUrl(uri, mode: LaunchMode.inAppWebView);
+    } catch (_) {
+      return false; // a page of ours that will not open is still not a crash
+    }
+  }
+
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return true;
+  } catch (_) {
+    // No browser took it — fall back rather than swallow the tap.
+  }
+  try {
+    return await launchUrl(uri, mode: LaunchMode.inAppWebView);
+  } catch (_) {
+    return false; // a link that will not open is a link that will not open
+  }
 }
 
 class DeepLinkService {

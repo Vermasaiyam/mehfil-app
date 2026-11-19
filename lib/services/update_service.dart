@@ -9,10 +9,10 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'deep_link_service.dart' show openLink;
 import 'firebase_service.dart';
 import 'reminder_service.dart';
 
@@ -668,7 +668,7 @@ class UpdateService extends ChangeNotifier {
   Future<bool> openUpdate() async {
     final url = _info?.apkUrl ?? _apkFallbackUrl;
     try {
-      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      return await openLink(url);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not open the update: $e');
       return false;
@@ -681,7 +681,7 @@ class UpdateService extends ChangeNotifier {
   Future<bool> openWebsiteDownload() async {
     final url = '${AppConfig.backendUrl}/download';
     try {
-      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      return await openLink(url);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: could not open the download page: $e');
       return false;

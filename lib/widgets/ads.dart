@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/ad_config.dart';
 import '../services/audio_handler.dart';
 import '../services/ads_service.dart';
+import '../services/deep_link_service.dart' show openLink;
 import '../theme.dart';
 import 'foreground_ticker.dart';
 
@@ -26,15 +26,14 @@ import 'foreground_ticker.dart';
 /// Flat indigo, the NirmaanAI house colour (matches the ecommerce app's card).
 const Color _houseIndigo = Color(0xFF4F46E5);
 
-/// Opens an ad's link in the browser. A bad link is already impossible (the
-/// config only keeps https), so this just has to not throw.
+/// Opens an ad's link, by the SAME rule as a notification's link ([openLink]):
+/// somebody else's page goes to the browser, one of our own web-only pages is
+/// named to a browser so our verified app-link handler cannot bounce it back,
+/// and our three in-app pages stay inside. A promo that pointed at our own
+/// /download used to relaunch the app instead of opening anything.
 Future<void> _open(String link) async {
   if (link.isEmpty) return;
-  final uri = Uri.tryParse(link);
-  if (uri == null) return;
-  try {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } catch (_) {/* a promo must never take the app down with it */}
+  await openLink(link); // never throws — a promo must not take the app down
 }
 
 /// One creative: the built-in card, a network image, or a muted looping video.

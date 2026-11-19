@@ -1,10 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../main.dart' show audioHandler;
 import '../models/broadcast.dart';
+import '../services/deep_link_service.dart' show openLink;
 import '../theme.dart';
 
 /// A MESSAGE FROM WHOEVER RUNS MEHFIL, opened in full.
@@ -103,8 +103,10 @@ class _MessageScreenState extends State<MessageScreen> {
             if (m.link.isNotEmpty) ...[
               const SizedBox(height: 22),
               FilledButton(
-                onPressed: () => launchUrl(Uri.parse(m.link),
-                    mode: LaunchMode.externalApplication),
+                // Same routing as the notification that carried it, so the
+                // link behaves identically whether it is tapped in the shade
+                // or here.
+                onPressed: () => openLink(m.link),
                 child: const Text('Open'),
               ),
             ],
