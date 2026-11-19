@@ -418,7 +418,19 @@ class _LibrarySection extends StatelessWidget {
                   color: Cream.c200, fontSize: 13, fontWeight: FontWeight.w700)),
         ),
         for (final s in shown)
-          InkWell(
+          // THE SAME GATE THE CATALOGUE ROWS GET. These rows were the one list
+          // in the app that drew a blocked song as if it were any other: the
+          // search found it in your own history, so it looked playable, and
+          // tapping it dropped you on a player that refused — reported as
+          // "searching a blocked song does not show it blocked".
+          BlockedBlock(
+            track: Track(
+              videoId: s.videoId,
+              title: s.title,
+              artist: s.artist,
+            ),
+            onAllowed: () => onPlay(s),
+            child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => onPlay(s),
             child: Padding(
@@ -478,6 +490,7 @@ class _LibrarySection extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         if (dividerBelow) const Divider(color: Colors.white10, height: 22),
       ],
