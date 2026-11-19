@@ -690,6 +690,19 @@ the **From your library** rows in search, which were the one list that drew a
 blocked song like any other (the search found it in your own history, so it
 looked playable, and tapping it landed on a player that refused).
 
+**The VIDEO is a second way to play, and it had no guard at all.** Every
+refusal lived on the audio engine — `playableNow`, `playAt`, `play` — so a
+blocked song that could not make a sound still played in the Theater, picture
+and all, with the queue behind it showing that same song greyed and marked ⊘.
+Found on a phone, after the audio side had been proven. `TheaterScreen` now
+listens to the same `BlocklistService.revision` as every row, covering both
+ways in: a song already blocked when it opens (the automatic
+audio-unavailable switch can land on one), and a block that arrives while
+somebody is watching. It pauses the video first, then leaves through `_exit`
+— never a bare pop, which skips the orientation restore and the handback —
+with `drop: true`, because a plain exit hands a video-only song to the mini
+bar STILL PLAYING, which is the same loophole one screen further down.
+
 **The player says it too.** Landing on a blocked song — from a list that did
 not gate it, a share link, an assistant — showed the cover, the title and a
 play button that quietly refused, with one line of snackbar that was gone three

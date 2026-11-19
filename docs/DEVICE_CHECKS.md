@@ -127,7 +127,11 @@ real one.
 2. Reach the player with a blocked song some other way (a share link, or the
    assistant). The cover is dimmed under a ⊘ and a row says what is in the way:
    the song, or the artist by name. **Unblock** there plays it.
-3. Block the song that is playing, from the player's own menu. Playback leaves
+3. **Video.** Open a song in the Theater, then block it from the player's
+   menu: the video stops and the screen closes. Then block a song FIRST and
+   open it in the Theater: it must not start. Both were a real hole — every
+   guard was on the audio engine, so the picture played on.
+4. Block the song that is playing, from the player's own menu. Playback leaves
    it within the second, and the notice appears on whatever it moves to only if
    that is blocked too.
 
