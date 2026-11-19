@@ -11,6 +11,8 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'greeting.dart';
 import 'device_zone.dart';
+import 'inbox_service.dart';
+import '../models/broadcast.dart';
 
 /// Local notifications: the "come back" reminder AND the "download saved" nudge.
 ///
@@ -26,6 +28,25 @@ import 'device_zone.dart';
 /// A singleton, because flutter_local_notifications has ONE tap callback per
 /// process: the download flow reaches the same instance ([notifyDownloadSaved])
 /// so a download-saved notification and a reminder share one initialize().
+/// The last time [hour] o'clock passed, at or before [now].
+///
+/// Today's if that hour has already come round, otherwise yesterday's. Pure,
+/// and separate from the service, because this file has been wrong about time
+/// before (every scheduled notification was built in UTC) and date arithmetic
+/// is where that kind of bug lives.
+DateTime lastDailyFire(DateTime now, int hour) {
+  final today = DateTime(now.year, now.month, now.day, hour);
+  return today.isAfter(now) ? today.subtract(const Duration(days: 1)) : today;
+}
+
+/// Which line of a rotating nudge list was used on [day].
+///
+/// The day of the year, so a daily listener is not shown the same hello every
+/// morning, and so recording one after the fact picks the line that actually
+/// fired rather than today's.
+int nudgeIndex(DateTime day, int length) =>
+    length <= 0 ? 0 : day.difference(DateTime(day.year)).inDays % length;
+
 class ReminderService {
   factory ReminderService() => _instance;
   ReminderService._();
@@ -239,6 +260,9 @@ class ReminderService {
     if (!_ready) await init();
     if (!_ready) return;
     try {
+      // Before re-arming: anything already fired is written down, anything
+      // still in the future is replaced below rather than recorded.
+      await _drainFired();
       final (title, body) = await _nextNudge(favArtist);
       await _scheduleNudge(_notifId, _afterHours, title, body);
       // The longer "we miss you" tier — same rotation isn't needed; one warm
@@ -247,6 +271,73 @@ class ReminderService {
           'It\'s been a while — your playlists, likes and On Repeat mix are all still here.');
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: reminder schedule failed: $e');
+    }
+  }
+
+  /// Key for the one-shot notifications that have been handed to Android and
+  /// have not been written into the Notifications screen yet.
+  static const _pendingKey = 'mehfil.reminders.pending.v1';
+
+  /// Remember a one-shot notification so it can be recorded AFTER it fires.
+  ///
+  /// Every scheduled notification is drawn by Android with the app killed, so
+  /// nothing runs at the moment somebody sees one — the come-back nudges, the
+  /// festival hellos and the guest nudge all appeared in the shade and existed
+  /// nowhere afterwards. The entry is keyed by notification id, so RE-arming
+  /// the same nudge (bumpActivity pushes it a day out on every open) replaces
+  /// it rather than stacking a second copy.
+  ///
+  /// Fails open: a nudge that cannot be remembered is still a nudge that fires.
+  Future<void> _remember(int id, String title, String body, DateTime when) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rows = prefs.getStringList(_pendingKey) ?? const <String>[];
+      // id|whenMs|title|body — the title and body are ours, never user text,
+      // so a separator is safe and a JSON dependency is not needed.
+      final kept = rows.where((r) => r.split('|').first != '$id').toList();
+      kept.add('$id|${when.millisecondsSinceEpoch}|$title|$body');
+      await prefs.setStringList(_pendingKey, kept);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: remember nudge failed: $e');
+    }
+  }
+
+  /// Move every remembered notification whose time has passed into the
+  /// Notifications screen, stamped with when it fired.
+  ///
+  /// Called before anything is re-armed, so a nudge that has NOT fired yet is
+  /// still in the future and is simply replaced by the new one.
+  Future<void> _drainFired() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rows = prefs.getStringList(_pendingKey) ?? const <String>[];
+      if (rows.isEmpty) return;
+      final now = DateTime.now();
+      final left = <String>[];
+      for (final row in rows) {
+        final parts = row.split('|');
+        if (parts.length < 4) continue; // a row from an older shape: drop it
+        final ms = int.tryParse(parts[1]);
+        if (ms == null) continue;
+        final when = DateTime.fromMillisecondsSinceEpoch(ms);
+        if (when.isAfter(now)) {
+          left.add(row);
+          continue;
+        }
+        await InboxService.instance.add(
+          Broadcast(
+            id: 'local-${parts[0]}-$ms',
+            title: parts[2],
+            // A body can itself contain the separator; everything after the
+            // third field is body.
+            body: parts.sublist(3).join('|'),
+          ),
+          at: when,
+        );
+      }
+      await prefs.setStringList(_pendingKey, left);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: nudge drain failed: $e');
     }
   }
 
@@ -287,6 +378,7 @@ class ReminderService {
 
   Future<void> _scheduleNudge(int id, int afterHours, String title, String body) async {
     final when = tz.TZDateTime.now(tz.local).add(Duration(hours: afterHours));
+    await _remember(id, title, body, when);
     await _plugin.zonedSchedule(
       id,
       title,
@@ -333,8 +425,47 @@ class ReminderService {
       final evening = _eveningNudges[day % _eveningNudges.length];
       await _scheduleDaily(_morningNotifId, 9, 0, morning.$1, morning.$2);
       await _scheduleDaily(_eveningNotifId, 20, 0, evening.$1, evening.$2);
+      // The shade is not storage for these either — see _recordFired.
+      await _recordFired(now);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: daily nudge schedule failed: $e');
+    }
+  }
+
+  /// Write the daily hellos into the Notifications screen, after they fired.
+  ///
+  /// THE APP IS NOT RUNNING WHEN THEY ARRIVE. These are handed to Android with
+  /// zonedSchedule and fire with the app killed, so no Dart code runs at the
+  /// moment the person sees them — which is why they appeared in the shade,
+  /// were swiped away, and existed nowhere afterwards. A broadcast from the
+  /// website is kept (InboxService); the two the app sends itself were not,
+  /// which read as the screen quietly missing messages.
+  ///
+  /// So the app writes them down on its next open, for the LAST time each one
+  /// can have fired — today's if that hour has passed, otherwise yesterday's —
+  /// with the rotating copy that was used on that day, and stamped with when
+  /// it actually fired rather than when this ran. De-duped on a per-day id, so
+  /// opening the app five times in a morning still leaves one row.
+  ///
+  /// Only the most recent of each: a week away from the phone does not deserve
+  /// fourteen rows of hello, and the inbox is a place to catch up, not a log.
+  Future<void> _recordFired(DateTime now) async {
+    try {
+      for (final (id, hour, nudges) in [
+        ('morning', 9, _morningNudges),
+        ('evening', 20, _eveningNudges),
+      ]) {
+        final fired = lastDailyFire(now, hour);
+        final (title, body) = nudges[nudgeIndex(fired, nudges.length)];
+        final stamp = '${fired.year}-${fired.month}-${fired.day}';
+        await InboxService.instance.add(
+          Broadcast(id: 'nudge-$id-$stamp', title: title, body: body),
+          at: fired,
+        );
+      }
+    } catch (e) {
+      // A hello that does not make it into the list is not worth a crash.
+      if (kDebugMode) debugPrint('Mehfil: nudge record failed: $e');
     }
   }
 
@@ -396,6 +527,7 @@ class ReminderService {
         final e = events[i];
         final when = tz.TZDateTime.from(e.when, tz.local);
         if (!when.isAfter(tz.TZDateTime.now(tz.local))) continue; // already past today
+        await _remember(_festivalNotifBase + i, e.hello, e.line, when);
         await _plugin.zonedSchedule(
           _festivalNotifBase + i,
           e.hello,
@@ -440,11 +572,15 @@ class ReminderService {
       if (prefs.getBool(_guestNudgeKey) ?? false) return; // once only
       final when =
           tz.TZDateTime.now(tz.local).add(const Duration(hours: _guestAfterHours));
+      const guestTitle = 'Keep your mehfil forever 🎵';
+      const guestBody =
+          'You can keep listening free — create a free account to save your likes, '
+          'playlists and history across every device.';
+      await _remember(_guestNotifId, guestTitle, guestBody, when);
       await _plugin.zonedSchedule(
         _guestNotifId,
-        'Keep your mehfil forever 🎵',
-        'You can keep listening free — create a free account to save your likes, '
-            'playlists and history across every device.',
+        guestTitle,
+        guestBody,
         when,
         const NotificationDetails(
           android: AndroidNotificationDetails(

@@ -122,15 +122,19 @@ class InboxService {
   /// delivers it again through `onMessageOpenedApp`. A message with no id — an
   /// older sender, or one made by hand — is told apart by its words, the same
   /// rule `PushService` uses for its own de-dupe.
-  Future<void> add(Broadcast message) async {
+  /// [at] is when it actually reached the person, for a message that is being
+  /// recorded AFTER the fact. The daily hellos are scheduled with the OS and
+  /// fire with the app killed, so nothing records them as they happen; the app
+  /// writes them down on its next open and must not claim they arrived then.
+  Future<void> add(Broadcast message, {DateTime? at}) async {
     try {
-      await _add(message);
+      await _add(message, at: at);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: inbox add failed: $e');
     }
   }
 
-  Future<void> _add(Broadcast message) async {
+  Future<void> _add(Broadcast message, {DateTime? at}) async {
     final prefs = await _store();
     final items = await _read(prefs);
     String key(Broadcast b) =>
@@ -139,7 +143,7 @@ class InboxService {
     if (items.any((e) => key(e.message) == k)) return;
     items.insert(
       0,
-      InboxItem(message: message, at: DateTime.now(), read: false),
+      InboxItem(message: message, at: at ?? DateTime.now(), read: false),
     );
     if (items.length > _max) items.removeRange(_max, items.length);
     await _write(prefs, items);
