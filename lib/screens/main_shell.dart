@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 
 import '../main.dart';
 import '../models/track.dart';
+import '../services/ads_service.dart';
 import '../services/inbox_service.dart';
 import '../services/debug_log.dart';
 import 'theater_screen.dart' show miniVideo;
@@ -22,6 +23,7 @@ import '../services/perf.dart';
 import '../theme.dart';
 import '../widgets/branded_footer.dart';
 import 'jam_sheet.dart';
+import 'reels_screen.dart';
 import '../widgets/artwork.dart';
 import '../widgets/auto_playlists.dart';
 import '../widgets/connectors.dart';
@@ -63,7 +65,7 @@ class _MainShellState extends State<MainShell> {
   final _accountKey = GlobalKey();
   var _searchKey = GlobalKey<_SearchTabState>();
   // Bumped when a tab is re-tapped: a new key remounts that tab from scratch.
-  final _tabGen = <int>[0, 0, 0];
+  final _tabGen = <int>[0, 0, 0, 0];
   // The three tabs live in a swipeable PageView (Home ↔ Search ↔ Library, like
   // WhatsApp/Instagram); the bottom bar animates it and a swipe drives the bar.
   final _pageController = PageController();
@@ -440,6 +442,21 @@ class _MainShellState extends State<MainShell> {
     // it is offset by whatever is docked at the bottom (mini player + tabs).
     final reelInset =
         MediaQuery.paddingOf(context).bottom + 64 + (c.tracks.isEmpty ? 0 : 76);
+    // THE FOURTH TAB ONLY EXISTS WHEN THERE IS A FEED TO PUT IN IT. With the
+    // format off — which is how it ships — this is false and the app is the
+    // three-tab app it has always been, down to the last pixel of the bar.
+    final adsService = context.watch<AdsService>();
+    final reels = adsService.config.reels;
+    final showReels = adsService.config.creativesFor('reels').isNotEmpty;
+    // The feed can go away under a listener standing on it (the admin turns it
+    // off while the app is open). Fall back to Home rather than leaving the
+    // bar pointing at a tab that is no longer there.
+    if (!showReels && _index > 2) {
+      _index = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) _pageController.jumpToPage(0);
+      });
+    }
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -502,6 +519,11 @@ class _MainShellState extends State<MainShell> {
                         child: AdBannerWrap(
                             screen: 'library',
                             child: _LibraryTab(active: _index == 2))),
+                    // No AdBannerWrap: a banner ad over the ad feed.
+                    if (showReels)
+                      _KeepAlive(
+                          key: ValueKey('reels${_tabGen[3]}'),
+                          child: ReelsTab(active: _index == 3)),
                   ],
                 ),
               ),
@@ -526,19 +548,26 @@ class _MainShellState extends State<MainShell> {
             indicatorColor: Gold.c400.withValues(alpha: 0.18),
             height: 64,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: const [
-              NavigationDestination(
+            destinations: [
+              const NavigationDestination(
                   icon: Icon(Icons.home_outlined, color: Cream.c400),
                   selectedIcon: Icon(Icons.home_rounded, color: Gold.c400),
                   label: 'Home'),
-              NavigationDestination(
+              const NavigationDestination(
                   icon: Icon(Icons.search_outlined, color: Cream.c400),
                   selectedIcon: Icon(Icons.search_rounded, color: Gold.c400),
                   label: 'Search'),
-              NavigationDestination(
+              const NavigationDestination(
                   icon: Icon(Icons.library_music_outlined, color: Cream.c400),
                   selectedIcon: Icon(Icons.library_music_rounded, color: Gold.c400),
                   label: 'Library'),
+              if (showReels)
+                NavigationDestination(
+                    icon: const Icon(Icons.play_circle_outline_rounded,
+                        color: Cream.c400),
+                    selectedIcon: const Icon(Icons.play_circle_fill_rounded,
+                        color: Gold.c400),
+                    label: reels.label),
             ],
           ),
         ],

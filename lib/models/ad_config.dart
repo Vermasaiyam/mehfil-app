@@ -335,6 +335,54 @@ class AudioAdConfig {
   final List<AdItem> items;
 }
 
+/// A FULL-SCREEN VERTICAL FEED — its own tab in the app, its own page on the
+/// website. The format every other one here is not: the listener goes TO it
+/// rather than meeting it between songs, so a creative can be a 30-second clip
+/// with sound instead of a card squeezed under a shelf.
+///
+/// Each entry is an ordinary [AdItem]: `kind` picks video or image, `url` is
+/// the file (Cloudinary, or anywhere https), `title`/`subtitle` are the words
+/// over it, and `link`/`cta` make it tappable. Nothing new to learn, and the
+/// admin screen's creative editor already writes all of it.
+///
+/// THE TAB ONLY EXISTS WHEN THIS IS ON AND HAS SOMETHING TO SHOW. A feed with
+/// no reels is a tab that opens on an empty screen, which is worse than no tab
+/// at all — so the app stays on three tabs until the document says otherwise.
+class ReelsConfig {
+  const ReelsConfig({
+    this.enabled = false,
+    this.app = true,
+    this.web = true,
+    this.label = kDefaultReelsLabel,
+    this.startMuted = true,
+    this.items = const [],
+  });
+
+  final bool enabled;
+  final bool app;
+  final bool web;
+
+  /// What the tab is called. Settable because the feed is whatever the
+  /// merchant fills it with, and "Reels" is not always the right word for it.
+  final String label;
+
+  /// Sound off until the listener asks for it — the same rule every feed uses,
+  /// and here it also means a reel cannot talk over the song that is playing
+  /// until somebody taps the speaker.
+  final bool startMuted;
+
+  final List<AdItem> items;
+
+  /// Only the entries that can actually be rendered as a reel: a video or an
+  /// image with a real URL. A built-in house card has no picture and would be
+  /// a blank full-screen page.
+  List<AdItem> get playable =>
+      [for (final i in items) if (!i.isBuiltin && i.url.isNotEmpty) i];
+}
+
+/// The tab's name when the document does not give one.
+const String kDefaultReelsLabel = 'Spotlight';
+
 class AdsConfig {
   const AdsConfig({
     this.enabled = false,
@@ -347,6 +395,7 @@ class AdsConfig {
     this.playerStrip = const SlotConfig(),
     this.searchEmpty = const SlotConfig(),
     this.audio = const AudioAdConfig(),
+    this.reels = const ReelsConfig(),
     this.announce = const SlotConfig(),
     this.houseAds = kHouseAdIds,
   });
@@ -362,6 +411,9 @@ class AdsConfig {
   final SlotConfig playerStrip;
   final SlotConfig searchEmpty;
   final AudioAdConfig audio;
+
+  /// The full-screen vertical feed — a tab of its own, see [ReelsConfig].
+  final ReelsConfig reels;
 
   /// The website's announcement bar. Never rendered here — the app keeps it
   /// so that saving from the phone does not wipe it.
@@ -499,6 +551,18 @@ class AdsConfig {
         web: searchEmpty['web'] != false,
         items: _items(searchEmpty['items']),
       ),
+      reels: ReelsConfig(
+        enabled: _map(raw['reels'])['enabled'] == true,
+        app: _map(raw['reels'])['app'] != false,
+        web: _map(raw['reels'])['web'] != false,
+        // Clamped like every other string: a label is a tab, not an essay,
+        // and an over-long one would push the other three off the bar.
+        label: _str(_map(raw['reels'])['label']).trim().isEmpty
+            ? kDefaultReelsLabel
+            : _str(_map(raw['reels'])['label']).trim(),
+        startMuted: _map(raw['reels'])['startMuted'] != false,
+        items: _items(_map(raw['reels'])['items']),
+      ),
       announce: SlotConfig(
         enabled: _map(raw['announce'])['enabled'] == true,
         app: false, // website only, by nature
@@ -543,6 +607,9 @@ class AdsConfig {
       'listCard' => (listCard.enabled && listCard.app, listCard.items),
       'playerStrip' => (playerStrip.enabled && playerStrip.app, playerStrip.items),
       'searchEmpty' => (searchEmpty.enabled && searchEmpty.app, searchEmpty.items),
+      // The feed never falls back to the house cards: they have no picture,
+      // and a full screen of a text card is not a reel.
+      'reels' => (reels.enabled && reels.app, reels.playable),
       _ => (false, const <AdItem>[]),
     };
     if (!on) return const [];

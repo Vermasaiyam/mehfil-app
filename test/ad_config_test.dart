@@ -389,4 +389,78 @@ void main() {
     // ...and it survives a save/load round trip.
     expect(AdItem.parse(off.toMap())!.showCta, isFalse);
   });
+
+  /// THE SPOTLIGHT FEED. A format that takes over a whole tab has to be
+  /// impossible to turn on by accident and impossible to open empty: those are
+  /// the two ways a full-screen ad goes wrong, and both are decided here.
+  group('the spotlight feed', () {
+    test('is off, unnamed and empty by default', () {
+      final cfg = AdsConfig.parse({'enabled': true});
+      expect(cfg.reels.enabled, isFalse);
+      expect(cfg.reels.label, kDefaultReelsLabel);
+      expect(cfg.reels.startMuted, isTrue);
+      expect(cfg.creativesFor('reels'), isEmpty);
+    });
+
+    test('a reel needs a real file — house cards are never a feed', () {
+      final cfg = AdsConfig.parse({
+        'enabled': true,
+        'reels': {
+          'enabled': true,
+          'items': [
+            {'kind': 'builtin', 'title': 'Words only'},
+            {'kind': 'video', 'url': 'https://x.test/a.mp4', 'title': 'A reel'},
+            {'kind': 'image', 'url': 'javascript:alert(1)', 'title': 'Nope'},
+          ],
+        },
+      });
+      final items = cfg.creativesFor('reels');
+      expect(items.length, 1, reason: 'the builtin and the bad url are both out');
+      expect(items.single.title, 'A reel');
+    });
+
+    test('obeys the platform switch and the master switch', () {
+      Map<String, Object?> doc(bool app, bool master) => {
+            'enabled': master,
+            'reels': {
+              'enabled': true,
+              'app': app,
+              'items': [
+                {'kind': 'image', 'url': 'https://x.test/a.jpg'}
+              ],
+            },
+          };
+      expect(AdsConfig.parse(doc(false, true)).creativesFor('reels'), isEmpty,
+          reason: 'website-only means no tab on the phone');
+      expect(AdsConfig.parse(doc(true, true)).creativesFor('reels').length, 1);
+      expect(AdsConfig.parse(doc(true, false)).creativesFor('reels'), isEmpty,
+          reason: 'the master switch still wins');
+    });
+
+    test('a blank name falls back, a real one is kept', () {
+      expect(AdsConfig.parse({'reels': {'label': '   '}}).reels.label,
+          kDefaultReelsLabel);
+      expect(AdsConfig.parse({'reels': {'label': ' Nazara '}}).reels.label,
+          'Nazara');
+    });
+
+    test('a reel carries its own link, and may carry none', () {
+      final cfg = AdsConfig.parse({
+        'enabled': true,
+        'defaultLink': 'https://nirmaan.ai',
+        'reels': {
+          'enabled': true,
+          'items': [
+            {'kind': 'video', 'url': 'https://x.test/a.mp4', 'link': 'https://example.test/a'},
+            {'kind': 'video', 'url': 'https://x.test/b.mp4', 'noLink': true},
+            {'kind': 'video', 'url': 'https://x.test/c.mp4'},
+          ],
+        },
+      });
+      final items = cfg.creativesFor('reels');
+      expect(cfg.linkFor(items[0], 'reels'), startsWith('https://example.test/a'));
+      expect(cfg.linkFor(items[1], 'reels'), '', reason: 'a poster opens nothing');
+      expect(cfg.linkFor(items[2], 'reels'), startsWith('https://nirmaan.ai'));
+    });
+  });
 }

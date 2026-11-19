@@ -118,6 +118,14 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
           'web': c.searchEmpty.web,
           'items': [for (final i in c.searchEmpty.items) i.toMap()],
         },
+        'reels': {
+          'enabled': c.reels.enabled,
+          'app': c.reels.app,
+          'web': c.reels.web,
+          'label': c.reels.label,
+          'startMuted': c.reels.startMuted,
+          'items': [for (final i in c.reels.items) i.toMap()],
+        },
         'announce': {
           'enabled': c.announce.enabled,
           'web': c.announce.web,
@@ -170,7 +178,7 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
   String? _profanity() {
     for (final section in const [
       'banner', 'popup', 'corner', 'listCard', 'playerStrip', 'searchEmpty',
-      'audio'
+      'reels', 'audio'
     ]) {
       for (final item in _items(section)) {
         for (final key in const ['title', 'subtitle', 'cta']) {
@@ -394,6 +402,35 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
               title: 'Search promo',
               hint: 'Shown on the search screen before anything is typed. '
                   'Recommended 1200×600.',
+            ),
+            _format(
+              name: 'reels',
+              title: 'Spotlight feed (its own tab)',
+              hint: 'A full-screen vertical feed, swiped like Instagram. '
+                  'Each item is a video or an image with words over it. '
+                  'Recommended 1080×1920 (9:16), video up to 5 MB.',
+              extra: [
+                _text(
+                  label: 'Tab name',
+                  value: (_sec('reels')['label'] ?? kDefaultReelsLabel).toString(),
+                  hint: kDefaultReelsLabel,
+                  help: 'What the fourth tab is called. Keep it to one short '
+                      'word — four tabs share the bar.',
+                  onChanged: (v) => _set('reels', 'label', v),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 4),
+                  child: _check(
+                    label: 'Start with the sound off',
+                    value: _sec('reels')['startMuted'] != false,
+                    onChanged: (v) => _set('reels', 'startMuted', v),
+                  ),
+                ),
+                _note(
+                  'The tab only appears once this is on AND has at least one '
+                  'video or image in it.',
+                ),
+              ],
             ),
             _format(
               name: 'announce',
