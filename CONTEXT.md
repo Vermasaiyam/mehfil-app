@@ -741,6 +741,51 @@ silence, because the opposite failure is a queue that skips every song it has.
 The twin on the website is `lib/blocked.ts`, with the same rules and the same
 tests (`test/blocklist_test.dart` ↔ `lib/blocked.test.mts`).
 
+**Blocks follow the account now, and the sign of a timestamp is why.** They
+used to be device-only: "never play this" held on one phone, not on the
+website, and a new phone started hearing everything again. They ride in the
+SAME account document as history and liked songs (`users/{uid}/data/songs`,
+field `blocked`) — one read, one write — and merge by the same rule as a like:
+every row carries a SIGNED timestamp, `+ms` blocked then, `−ms` unblocked
+then, and the larger magnitude wins.
+
+The sign is the whole design. A present/absent set merges as a union, so a
+block made anywhere would stick forever and lifting it would be undone by the
+next sync — the bug likes already had, fixed the same way. An unblock
+therefore writes a TOMBSTONE (a negative row) rather than deleting: a deleted
+row is one the next sync cannot tell from one this device never heard of, and
+the account would hand the block straight back. Tombstones are capped at the
+newest 300; blocks are never capped, because somebody who blocked four hundred
+songs meant all four hundred.
+
+On the website the live lists (`blockedSongs` / `blockedArtists`) are
+unchanged and still what every matcher reads; `blockedLog` is the ledger
+behind them, and the lists are derived from it so the two cannot drift. A
+browser that blocked things before the ledger existed is migrated on the first
+touch (`lib/blockedSync.ts`, `logFromLegacy`), at a timestamp any real
+decision out-votes.
+
+## One way to open a web page
+
+`services/deep_link_service.dart` → `openLink(url)` is the only thing in the
+app that opens a web address, and everything routes through it: a tapped
+notification, a broadcast's "Open", an ad, the About screen's links, the
+update fallback. Each of those used to call `launchUrl` itself and each got
+the routing slightly differently.
+
+It matters because Mehfil is a VERIFIED app-link handler for its own domain,
+so asking Android to open one of our URLs launches US again — the two hand it
+back and forth, ten intents a second, until the app is killed (measured on a
+Redmi). `openWebsiteDownload()` did exactly that. So:
+
+  * one of the three pages the app can actually show (`/about`, `/privacy`,
+    `/terms`) → the in-app web view, which resolves nothing and cannot come
+    back;
+  * any other page of OURS (`/download` and everything that only exists on the
+    website) → `openInBrowser`, which queries the browsers, picks the default
+    and `setPackage`s the intent so our own handler never sees it;
+  * somebody else's page → the browser, like every other app.
+
 ## Ads, and the switch that has to leave no trace
 
 One Firestore document, `config/ads`, decides everything a listener can see:
@@ -748,6 +793,27 @@ which formats are on, which screens show them, every image, every link. There
 is nothing about an ad in the code except the built-in house card, which is
 what an admin sees before they have artwork. The website reads the same
 document, so one change lands on both.
+
+**The Spotlight feed is the one format with a tab of its own.** Every other
+format meets the listener somewhere they went for something else, so all of
+them are small, muted and easy to ignore. This one is the opposite: a
+full-screen vertical feed (`screens/reels_screen.dart`), swiped like
+Instagram, that the listener chooses to open — so a creative gets the whole
+screen and may have sound once they ask for it. Each entry is an ordinary
+`AdItem`: `kind` picks video or image, `url` is the file (Cloudinary or
+anywhere https), the words and the link are the same fields every other
+format uses.
+
+Three rules it is built on, and the first two are what keep it from being
+obnoxious: only the reel on screen plays (off-screen, off-tab and backgrounded
+all stop it, and leaving rewinds it); the sound starts off, and turning it on
+PAUSES the music, with the music given back on mute or on leaving — but only
+if the feed is what stopped it. The third is that the TAB ONLY EXISTS when the
+format is on and has at least one playable item, so with the switch off the
+app is the three-tab app it has always been. Its name is configurable
+(`reels.label`, default "Spotlight") because the feed is whatever the merchant
+fills it with. The website twin is `components/Reels.tsx` at `/spotlight`,
+linked from the footer only while the feed is on, and `noindex`.
 
 - `models/ad_config.dart` — the whole brain, and pure: no Firebase, no widgets.
   The built-in creatives live here as `kHouseAdsById` and are themselves a
