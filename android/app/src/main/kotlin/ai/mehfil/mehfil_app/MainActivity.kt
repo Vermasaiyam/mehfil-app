@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -51,6 +53,40 @@ class MainActivity : AudioServiceActivity() {
     // through untouched, so normal devices are unaffected.
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(capDisplaySize(newBase))
+    }
+
+    /** Hand [url] to a browser by name, so our own app links cannot catch it. */
+    private fun openInBrowser(url: String): Boolean {
+        return try {
+            // "http://" with no host matches browsers and nothing else — an app
+            // that handles a specific site cannot claim it.
+            val probe = Intent(Intent.ACTION_VIEW, Uri.parse("http://"))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            val browsers = packageManager.queryIntentActivities(probe, 0)
+                .map { it.activityInfo.packageName }
+                .filter { it != packageName }
+                .distinct()
+            if (browsers.isEmpty()) return false
+            // The default browser first when it is one of them, so this opens
+            // the browser the person actually uses.
+            val preferred = packageManager
+                .resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName
+            val target = if (preferred != null && browsers.contains(preferred)) {
+                preferred
+            } else {
+                browsers.first()
+            }
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .setPackage(target)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun capDisplaySize(context: Context): Context {
@@ -189,6 +225,28 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "zone" -> result.success(java.util.TimeZone.getDefault().id)
+                    /**
+                     * OPEN A PAGE IN A REAL BROWSER, EVEN ON OUR OWN DOMAIN.
+                     *
+                     * Mehfil is a verified app-link handler for its website, so
+                     * a plain ACTION_VIEW on one of our own URLs comes straight
+                     * back to this activity — that is the loop the in-app web
+                     * view exists to avoid. But a page the app has no screen
+                     * for (/download, say) belongs in a browser, with its
+                     * address bar and the person's own sign-ins.
+                     *
+                     * So resolve the browsers explicitly — query who would
+                     * handle a neutral http: URL, which only browsers do, and
+                     * name one on the intent. An intent with a package set
+                     * skips app-link matching entirely, so it cannot come back
+                     * to us. Returns false when the phone has no browser at
+                     * all, and Dart falls back to the in-app view rather than
+                     * swallowing the tap.
+                     */
+                    "openInBrowser" -> {
+                        val url = call.argument<String>("url").orEmpty()
+                        result.success(if (url.isEmpty()) false else openInBrowser(url))
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -36,4 +36,32 @@ void main() {
     expect(isOwnSitePage('not a url at all', host), isFalse);
     expect(isOwnSitePage('https://mehfilmusic.vercel.app/about', ''), isFalse);
   });
+
+  group('and which of OUR pages the app can actually show', () {
+    // The reported one: our host, so the app gets the link, but there is no
+    // /download screen in the app — it belongs in a browser, with an address
+    // bar and the person's own sign-ins.
+    test('a page that only exists on the website is not an in-app page', () {
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/download'), isFalse);
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/blog/anything'), isFalse);
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/'), isFalse);
+    });
+
+    test('the three the app does show stay inside it', () {
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/about'), isTrue);
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/privacy'), isTrue);
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/terms/'), isTrue);
+      // Case and a trailing slash are the same page to a person.
+      expect(isInAppSitePage('https://mehfilmusic.vercel.app/About'), isTrue);
+    });
+
+    test('a page of ours is still a page, whichever way it opens', () {
+      // isOwnSitePage decides "do not search for this"; isInAppSitePage
+      // decides "show it here or hand it to a browser". /download is both a
+      // page of ours AND one the app cannot show.
+      const download = 'https://mehfilmusic.vercel.app/download';
+      expect(isOwnSitePage(download, 'mehfilmusic.vercel.app'), isTrue);
+      expect(isInAppSitePage(download), isFalse);
+    });
+  });
 }

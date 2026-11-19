@@ -25,6 +25,28 @@ bool isOwnSitePage(String url, String siteHost) {
   return u.path.replaceAll('/', '').isNotEmpty;
 }
 
+/// The pages of our own website the APP can actually show.
+///
+/// Everything else on our domain is a page that exists only on the web — the
+/// download page is the one that prompted this — and a page the app has no
+/// screen for belongs in a browser, not in a web view with no address bar.
+/// Reported as "if the link matches the app link but the full page is not in
+/// app then it should open in browser".
+///
+/// Deliberately a SHORT LIST rather than a guess: these three have in-app
+/// equivalents and read correctly inside the app, every other path does not,
+/// and a new web page should not silently start opening inside the app because
+/// somebody added it to the site.
+const Set<String> _inAppSitePages = {'about', 'privacy', 'terms'};
+
+/// True when [url] is one of our pages that the app itself can show.
+///
+/// Only ever asked about our own host — [isOwnSitePage] has already said so.
+bool isInAppSitePage(String url) {
+  final path = Uri.tryParse(url)?.path.replaceAll('/', '').toLowerCase();
+  return path != null && _inAppSitePages.contains(path);
+}
+
 class DeepLinkService {
   final AppLinks _links = AppLinks();
   StreamSubscription<Uri>? _sub;

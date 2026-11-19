@@ -35,3 +35,23 @@ Future<bool> applyDeviceTimeZone() async {
     return false;
   }
 }
+
+/// Open [url] in a real browser, by naming one — never in this app.
+///
+/// `launchUrl(externalApplication)` cannot do this for OUR OWN domain: Mehfil
+/// is a verified app-link handler for it, so Android hands the link straight
+/// back to us and the two bounce it between them. Android side resolves the
+/// browsers and sets the package on the intent, which skips app-link matching
+/// altogether.
+///
+/// False when the phone has no browser, or the channel is unreachable, so the
+/// caller can fall back rather than swallow the tap.
+Future<bool> openInBrowser(String url) async {
+  try {
+    return await deviceZoneChannel
+            .invokeMethod<bool>('openInBrowser', {'url': url}) ??
+        false;
+  } catch (_) {
+    return false;
+  }
+}

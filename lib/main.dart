@@ -33,6 +33,7 @@ import 'services/debug_log.dart';
 import 'services/device_id.dart';
 import 'services/network_quality.dart';
 import 'services/deep_link_service.dart';
+import 'services/device_zone.dart';
 import 'services/voice_intent_service.dart';
 import 'services/jam.dart';
 import 'services/jam_service.dart';
@@ -853,13 +854,15 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   /// report — a message is not worth a crash.
   void _onBroadcast(Broadcast m) {
     if (m.link.isNotEmpty) {
-      // OUR OWN LINK IS A DEEP LINK, NOT A WEB PAGE. A notification pointing at
-      // a song, a playlist or an artist should land on that thing INSIDE the
-      // app — _onDeepLink plays it, opens it, or falls back to the in-app view
-      // for a page of ours with nothing to play (/about, /privacy).
+      // OUR OWN LINK MIGHT BE A DEEP LINK. A notification pointing at a song,
+      // a playlist or an artist should land on that thing INSIDE the app, so
+      // our host goes to _onDeepLink, which plays or opens it.
       //
-      // Anything else belongs to someone else, and goes to the browser: see
-      // _openWebPage.
+      // Our host is NOT a promise that the app can show the page, though: a
+      // page that exists only on the website (/download) falls through
+      // _onDeepLink to _openWebPage, which sends it to a browser. Only /about,
+      // /privacy and /terms stay inside. Anything on somebody else's host goes
+      // straight out.
       final host = Uri.tryParse(m.link)?.host;
       final ours = host != null &&
           host.isNotEmpty &&
@@ -910,6 +913,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // the app is killed (measured on a Redmi). The in-app view resolves
     // nothing, so it cannot come back.
     if (ownHost != null && ownHost.isNotEmpty && uri.host == ownHost) {
+      // OUR DOMAIN IS NOT THE SAME THING AS OUR APP. /about, /privacy and
+      // /terms read correctly inside it; /download and every other page that
+      // exists only on the website do not, and a web view with no address bar
+      // is the wrong place for them — openInBrowser names a browser so our own
+      // app-link handler cannot catch the link and bounce it back to us.
+      if (!isInAppSitePage(url) && await openInBrowser(url)) return;
       try {
         await launchUrl(uri, mode: LaunchMode.inAppWebView);
       } catch (_) {

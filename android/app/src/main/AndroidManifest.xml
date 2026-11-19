@@ -248,6 +248,16 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
         </intent>
+        <!-- Naming a browser explicitly (MainActivity.openInBrowser) needs the
+             browsers to be VISIBLE to us: on Android 11+ queryIntentActivities
+             returns nothing for an intent that is not declared here, so without
+             this the app silently believes the phone has no browser. A bare
+             "http" scheme is what only browsers handle. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="http"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.SENDTO"/>
             <data android:scheme="mailto"/>
