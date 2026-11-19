@@ -9,6 +9,7 @@ import '../models/track.dart';
 import '../nav.dart';
 import '../services/audio_handler.dart';
 import '../services/blocklist_service.dart';
+import '../widgets/blocked_block.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
 import '../services/perf.dart';
@@ -141,13 +142,44 @@ class PlayerScreen extends StatelessWidget {
                               // spinner over it: the picture is still the
                               // right one, and hiding it to say "loading"
                               // loses more than it explains.
-                              child: _LivingCover(
-                                enabled: context.select<SettingsService, bool>(
-                                    (s) => s.canvasEnabled),
-                                animate: c.playing,
-                                child: c.buffering
-                                    ? Shimmer.over(child: Artwork(track: track, size: side))
-                                    : Artwork(track: track, size: side),
+                              child: ValueListenableBuilder<int>(
+                                // A SNACKBAR IS NOT AN ANSWER HERE. Landing on
+                                // the player with a blocked song showed the
+                                // cover, the title and a play button that
+                                // refused, with one line of toast that was
+                                // gone three seconds later — so the screen
+                                // read as broken rather than as blocked.
+                                valueListenable:
+                                    BlocklistService.instance.revision,
+                                builder: (context, _, cover) {
+                                  if (track == null ||
+                                      !BlocklistService.instance
+                                          .isBlocked(track)) {
+                                    return cover!;
+                                  }
+                                  return Stack(
+                                    fit: StackFit.passthrough,
+                                    children: [
+                                      Opacity(opacity: 0.3, child: cover),
+                                      Positioned.fill(
+                                        child: Center(
+                                          child: Icon(Icons.block_rounded,
+                                              size: (side * 0.28).clamp(40, 96),
+                                              color: Cream.c200
+                                                  .withValues(alpha: 0.92)),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                                child: _LivingCover(
+                                  enabled: context.select<SettingsService, bool>(
+                                      (s) => s.canvasEnabled),
+                                  animate: c.playing,
+                                  child: c.buffering
+                                      ? Shimmer.over(child: Artwork(track: track, size: side))
+                                      : Artwork(track: track, size: side),
+                                ),
                               ),
                             ),
                           );
@@ -158,6 +190,7 @@ class PlayerScreen extends StatelessWidget {
                   // Admin-configurable promo strip. Draws nothing at all
                   // unless an admin turned it on, so the player is unchanged.
                   const AdPlayerStrip(),
+                  _BlockedNotice(controller: c),
                   _TitleBlock(controller: c),
                   const SizedBox(height: 18),
                   const PlayerSeekBar(),
@@ -628,6 +661,76 @@ class _LivingCoverState extends State<_LivingCover> with SingleTickerProviderSta
         );
       },
       child: widget.child,
+    );
+  }
+}
+
+/// Says, on the player, that this song is blocked — and offers the only thing
+/// that changes it.
+///
+/// The engine already refuses to play a blocked song from every transport, so
+/// without this the screen simply did nothing: cover, title, a play button
+/// that would not start, and a snackbar that had already faded. Reported as
+/// "when somehow song got clicked, the full screen should show it blocked
+/// clearly, not via snackbar just".
+///
+/// Draws nothing at all when the song is not blocked, so the player is
+/// unchanged for everybody else.
+class _BlockedNotice extends StatelessWidget {
+  const _BlockedNotice({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = controller.current;
+    if (track == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: BlocklistService.instance.revision,
+      builder: (context, _, __) {
+        final list = BlocklistService.instance;
+        if (!list.isBlocked(track)) return const SizedBox.shrink();
+        // Name what is actually in the way, the same way the unblock dialog
+        // does: "this song is blocked" on a song held back by its artist is a
+        // lie, and the fix for the two is not the same.
+        final artists = list.blockedArtistsOf(track);
+        final why = artists.isEmpty
+            ? 'This song is blocked, so it never plays.'
+            : list.isBlockedSong(track)
+                ? 'This song is blocked, and so ${artists.length == 1 ? 'is' : 'are'} ${artists.join(' and ')}.'
+                : 'Blocked because you blocked ${artists.join(' and ')}.';
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            decoration: BoxDecoration(
+              color: AppInk.c700,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.block_rounded, size: 17, color: Cream.c200),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(why,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Cream.c200, fontSize: 12.5, height: 1.35)),
+                ),
+                TextButton(
+                  onPressed: () => confirmUnblock(context, track,
+                      // toggle(), not playAt: the engine refused to START this
+                      // song, so it is paused on it — and play() consults the
+                      // blocklist again, which now says yes.
+                      onAllowed: controller.toggle),
+                  child: const Text('Unblock'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
