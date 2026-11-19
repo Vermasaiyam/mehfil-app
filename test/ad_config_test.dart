@@ -398,7 +398,7 @@ void main() {
       final cfg = AdsConfig.parse({'enabled': true});
       expect(cfg.reels.enabled, isFalse);
       expect(cfg.reels.label, kDefaultReelsLabel);
-      expect(cfg.reels.startMuted, isTrue);
+      expect(cfg.reels.startMuted, isFalse);
       expect(cfg.creativesFor('reels'), isEmpty);
     });
 

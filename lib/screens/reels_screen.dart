@@ -20,10 +20,10 @@ import '../theme.dart';
 ///  * **Only the reel on screen plays.** Everything else is paused, including
 ///    when the app goes to the background or the listener switches tab, so a
 ///    feed left open is never a video playing to nobody over the music.
-///  * **Sound is off until it is asked for.** Turning it on PAUSES the music
-///    (two things talking at once is not a feature) and turning it off — or
-///    leaving — gives the music back, but only if this screen is what stopped
-///    it. A song the listener paused themselves stays paused.
+///  * **Instagram's audio flow.** Opening this tab pauses the song; reels play
+///    with their own sound, and the speaker button mutes the reels only. Leaving
+///    the tab (or the app) gives the song back — but only if this screen is
+///    what stopped it. A song the listener paused themselves stays paused.
 ///  * **Nothing here is hardcoded.** The reels, their words, their links and
 ///    even the tab's name come from `config/ads` (see [ReelsConfig]). With the
 ///    format off, or with nothing in it, the tab does not exist at all and the
@@ -44,6 +44,15 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
   int _index = 0;
   bool? _muted; // null until the config says what it should start as
   bool _resumed = true;
+  int _lastSeen = -1;
+
+  /// One impression per reel actually brought on screen: a swipe to it, or the
+  /// tab being opened on it — not every rebuild, and not while it is hidden.
+  void _impression(int n) {
+    if (!widget.active || !_resumed || n == 0 || _lastSeen == _index) return;
+    _lastSeen = _index;
+    context.read<AdsService>().trackAd('promo_impression', 'reels', _index % n);
+  }
 
   /// Whether THIS screen is what paused the music. Only then does it restart
   /// it: a listener who paused the song themselves before opening the feed
@@ -63,13 +72,19 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
     setState(() => _resumed = resumed);
     // Going to the background with the sound on is the one case where the
     // music should come straight back: the reel has stopped making any.
-    if (!resumed) _restoreMusic();
+    if (!resumed) {
+      _restoreMusic();
+    } else if (widget.active) {
+      _takeMusic(); // back in front on this tab: the feed owns the sound again
+    }
   }
 
   @override
   void didUpdateWidget(covariant ReelsTab old) {
     super.didUpdateWidget(old);
     if (old.active && !widget.active) _restoreMusic();
+    if (old.active && !widget.active) _lastSeen = -1; // seeing it again counts again
+    if (!old.active && widget.active) _takeMusic();
   }
 
   @override
@@ -87,19 +102,17 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
     audioHandler.play();
   }
 
-  void _toggleMute() {
-    final next = !(_muted ?? true);
-    setState(() => _muted = next);
-    if (!next) {
-      // Sound on: the song has to stop, or they talk over each other.
-      if (audioHandler.player.playing) {
-        _pausedMusic = true;
-        audioHandler.pause();
-      }
-    } else {
-      _restoreMusic();
-    }
+  /// INSTAGRAM'S FLOW: being on this tab is what pauses the song, not the
+  /// speaker button. Reels play with their own sound (or silently if muted),
+  /// and the song stays out of the way until the listener leaves the tab.
+  void _takeMusic() {
+    if (!audioHandler.player.playing) return;
+    _pausedMusic = true;
+    audioHandler.pause();
   }
+
+  /// Mute applies to the reels only — the song stays paused while we are here.
+  void _toggleMute() => setState(() => _muted = !(_muted ?? false));
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +122,9 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
     _muted ??= reels.startMuted;
 
     if (items.isEmpty) return const _NothingHere();
-    if (_index >= items.length) _index = items.length - 1;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _impression(items.length);
+    });
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -118,20 +133,23 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
           PageView.builder(
             controller: _pages,
             scrollDirection: Axis.vertical,
-            itemCount: items.length,
+            // ENDLESS, like Instagram: past the last reel comes the first again.
+            // No itemCount, and the page number wraps onto the list. One reel
+            // has nothing to wrap to.
+            itemCount: items.length > 1 ? null : 1,
             onPageChanged: (i) => setState(() => _index = i),
             itemBuilder: (_, i) => _Reel(
-              item: items[i],
+              item: items[i % items.length],
               // Only the reel on screen, only while this tab is the one being
               // looked at, only while the app is in front.
               active: i == _index && widget.active && _resumed,
-              muted: _muted ?? true,
+              muted: _muted ?? false,
               onToggleMute: _toggleMute,
               label: reels.label,
               onOpen: () {
-                final link = ads.config.linkFor(items[i], 'reels');
+                final link = ads.config.linkFor(items[i % items.length], 'reels');
                 if (link.isEmpty) return;
-                ads.trackAd('promo_click', 'reels', i);
+                ads.trackAd('promo_click', 'reels', i % items.length);
                 openLink(link);
               },
             ),
@@ -240,13 +258,20 @@ class _ReelState extends State<_Reel> {
     _sync();
   }
 
-  /// Stop: back to the first frame, paused.
-  void _stop() {
+  /// Press and hold, as on Instagram: the video pauses and every word and
+  /// button gets out of the way until the finger lifts.
+  bool _holding = false;
+
+  void _hold(bool on) {
+    if (_video == null && !widget.item.isImage) return;
+    setState(() => _holding = on);
     final c = _video;
-    if (c == null) return;
-    setState(() => _heldPaused = true);
-    c.seekTo(Duration.zero);
-    c.pause();
+    if (c == null || !c.value.isInitialized) return;
+    if (on) {
+      c.pause();
+    } else if (!_heldPaused && widget.active) {
+      c.play();
+    }
   }
 
   @override
@@ -258,6 +283,9 @@ class _ReelState extends State<_Reel> {
 
     return GestureDetector(
       onTap: _tap,
+      onLongPressStart: (_) => _hold(true),
+      onLongPressEnd: (_) => _hold(false),
+      onLongPressCancel: () => _hold(false),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -290,15 +318,16 @@ class _ReelState extends State<_Reel> {
             ),
 
           // The words need a dark floor under them whatever the picture is.
-          const _Scrim(),
+          if (!_holding) const _Scrim(),
 
           // ── paused marker ──────────────────────────────────────────────
-          if (ready && _heldPaused)
+          if (ready && _heldPaused && !_holding)
             const Center(
               child: Icon(Icons.play_arrow_rounded,
                   size: 76, color: Colors.white70),
             ),
 
+          if (!_holding)
           SafeArea(
             child: Stack(
               children: [
@@ -357,22 +386,6 @@ class _ReelState extends State<_Reel> {
                         tip: widget.muted ? 'Sound on' : 'Sound off',
                         onTap: widget.onToggleMute,
                       ),
-                      if (ready) ...[
-                        const SizedBox(height: 10),
-                        _Round(
-                          icon: _heldPaused
-                              ? Icons.play_arrow_rounded
-                              : Icons.pause_rounded,
-                          tip: _heldPaused ? 'Play' : 'Pause',
-                          onTap: _tap,
-                        ),
-                        const SizedBox(height: 10),
-                        _Round(
-                          icon: Icons.stop_rounded,
-                          tip: 'Stop',
-                          onTap: _stop,
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -439,7 +452,7 @@ class _ReelState extends State<_Reel> {
           ),
 
           // ── how far through ────────────────────────────────────────────
-          if (ready)
+          if (ready && !_holding)
             Positioned(
               left: 0,
               right: 0,

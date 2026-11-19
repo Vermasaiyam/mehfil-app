@@ -354,7 +354,7 @@ class ReelsConfig {
     this.app = true,
     this.web = true,
     this.label = kDefaultReelsLabel,
-    this.startMuted = true,
+    this.startMuted = false,
     this.items = const [],
   });
 
@@ -560,7 +560,7 @@ class AdsConfig {
         label: _str(_map(raw['reels'])['label']).trim().isEmpty
             ? kDefaultReelsLabel
             : _str(_map(raw['reels'])['label']).trim(),
-        startMuted: _map(raw['reels'])['startMuted'] != false,
+        startMuted: _map(raw['reels'])['startMuted'] == true,
         items: _items(_map(raw['reels'])['items']),
       ),
       announce: SlotConfig(

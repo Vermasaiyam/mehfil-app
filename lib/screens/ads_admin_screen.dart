@@ -422,7 +422,7 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                   padding: const EdgeInsets.only(left: 4, bottom: 4),
                   child: _check(
                     label: 'Start with the sound off',
-                    value: _sec('reels')['startMuted'] != false,
+                    value: _sec('reels')['startMuted'] == true,
                     onChanged: (v) => _set('reels', 'startMuted', v),
                   ),
                 ),
