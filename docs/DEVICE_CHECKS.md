@@ -108,6 +108,28 @@ real one.
    its address bar and their sign-ins — not a web view with no way out. This is
    the one that cannot be checked on a desktop: link handling is the launcher's
    and the browser's decision, not ours.
+5. A broadcast carrying **our own host but a web-only page** —
+   `https://mehfilmusic.vercel.app/download` — also opens the real browser, and
+   does NOT bounce back into the app. The bounce is the failure to watch for:
+   we are the verified handler for that domain, so a wrong implementation
+   relaunches the app in a loop. `/about` and `/privacy` must still open
+   inside.
+6. The **daily hellos reach the Notifications screen**. Wait until past 9am or
+   8pm (or set the phone's clock forward), open the app, and the bell holds the
+   hello that fired, timed when it fired rather than when the app opened —
+   once, however many times the app is reopened.
+
+## A blocked song cannot look ordinary anywhere
+
+1. Search for a blocked song by name. The **From your library** rows at the top
+   must grey it with a ⊘ exactly like the catalogue rows beneath — this was the
+   one list that did not.
+2. Reach the player with a blocked song some other way (a share link, or the
+   assistant). The cover is dimmed under a ⊘ and a row says what is in the way:
+   the song, or the artist by name. **Unblock** there plays it.
+3. Block the song that is playing, from the player's own menu. Playback leaves
+   it within the second, and the notice appears on whatever it moves to only if
+   that is blocked too.
 
 ## Why these are not automated
 

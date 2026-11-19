@@ -522,10 +522,24 @@ fallthrough searched for the URL and played an unrelated song; a custom tab did
 the same and then looped, ten intents a second, because each arrival launched
 it again. `_openWebPage` in main.dart therefore splits on the host:
 
-- **Our own host** opens in the in-app web view, which starts an activity by
-  explicit component and so cannot resolve back to us. A message pointing at a
-  song, playlist or artist of ours does not even get that far — `_onBroadcast`
-  sends it to `_onDeepLink`, which plays or opens the thing itself.
+- **Our own host** is not a promise that the app can show the page. A message
+  pointing at a song, playlist or artist of ours never gets this far —
+  `_onBroadcast` sends it to `_onDeepLink`, which plays or opens the thing
+  itself. Of the rest, only `/about`, `/privacy` and `/terms` (`isInAppSitePage`)
+  stay inside, in the web view, which starts an activity by explicit component
+  and so cannot resolve back to us. **Every other page of ours goes to a real
+  browser** — `/download` is the one that prompted it: a page that exists only
+  on the website reads wrongly in a view with no address bar, and a download
+  belongs to the browser.
+
+  Sending our OWN link to a browser cannot be done with `launchUrl`, because we
+  are the verified handler for that domain and Android hands it straight back.
+  `openInBrowser` (`services/device_zone.dart` → MainActivity) resolves the
+  browsers by querying a bare `http:` intent — which only browsers answer —
+  and sets the package on the intent, and an intent with a package skips
+  app-link matching altogether. It needs the `<queries>` entry in the manifest
+  or Android 11+ returns an empty list, i.e. "this phone has no browser". It
+  returns false rather than throwing, and the in-app view is the fallback.
 - **Anybody else's host** goes out to the real browser
   (`LaunchMode.externalApplication`), the way every other app sends a link out.
   A web view with no address bar, no history and none of their sign-ins is a
@@ -539,6 +553,30 @@ Both halves were found on a phone, and neither shows up in a test.
 navigator, so the message is held in `_heldMessage` and shown on the first
 frame. Without that the commonest case of all — app killed, tap the
 notification — opened Home and showed nothing.
+
+**The daily hellos are kept too, written down after the fact.** The good-morning
+and good-evening nudges are handed to Android with `zonedSchedule` and fire with
+the app killed, so no Dart runs at the moment somebody sees one: they appeared in
+the shade, were swiped away, and existed nowhere afterwards, which read as the
+Notifications screen quietly missing messages. `ReminderService._recordFired`
+writes the LAST occurrence of each into the inbox on the next open — today's if
+that hour has passed, otherwise yesterday's — with the rotating line that was
+used on that day and stamped with when it actually fired, not when the app
+opened (`InboxService.add` takes an `at` for exactly this). De-duped on a
+per-day id, and only the most recent of each: a week away from the phone does
+not deserve fourteen rows of hello. `lastDailyFire` and `nudgeIndex` are pure
+and tested (`test/daily_nudge_test.dart`), because this file has been wrong
+about time before.
+
+The ONE-SHOT local notifications — the 24h and 3-day come-back nudges, the
+festival hellos, the guest nudge — take the other route, because they are not
+on a clock the app can reconstruct. `_remember` writes each one into a pending
+list in prefs AS IT IS SCHEDULED (keyed by notification id, so re-arming the
+same nudge replaces it rather than stacking), and `_drainFired` moves anything
+whose time has passed into the inbox on the next open, before anything is
+re-armed — so a nudge that has NOT fired is still in the future and is simply
+replaced. Both fail open: a hello that cannot be written down is still a hello
+that fired.
 
 **The shade is not storage, so the app keeps its own copy.** A notification is
 gone the moment it is swiped, and these carry the offers — so every broadcast
@@ -647,7 +685,18 @@ actually in the way (`blockedArtistsOf`), because "unblock this song" on a song
 held back by its artist is a button that leaves the row exactly as grey as it
 was. Every surface that lists songs wraps its rows in it: `SongTile` (so
 history, Liked and every list built on it), the home cards and shelves, a
-playlist, the queue, up next, search results and an artist's page.
+playlist, the queue, up next, search results and an artist's page — including
+the **From your library** rows in search, which were the one list that drew a
+blocked song like any other (the search found it in your own history, so it
+looked playable, and tapping it landed on a player that refused).
+
+**The player says it too.** Landing on a blocked song — from a list that did
+not gate it, a share link, an assistant — showed the cover, the title and a
+play button that quietly refused, with one line of snackbar that was gone three
+seconds later. `_BlockedNotice` in `screens/player_screen.dart` draws the cover
+dimmed under a ⊘ and a row naming what is in the way, with the only button that
+changes anything. It renders nothing when the song is not blocked, so the
+player is unchanged for everybody else.
 
 The ⊘ exists because dimming was already taken: `OfflineBlock` greys a song
 that cannot stream right now with exactly the same `Opacity(0.4)`, so a blocked
