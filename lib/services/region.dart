@@ -18,7 +18,10 @@ import 'market.dart';
 /// Mirrors the website's lib/region.ts.
 class Region {
   const Region(this.country, this.state,
-      [this.city = '', this.themes = const [], this.topics = const []]);
+      [this.city = '',
+      this.themes = const [],
+      this.topics = const [],
+      this.languages]);
   final String country;
   final String state;
   final String city;
@@ -27,6 +30,11 @@ class Region {
   /// The notification topics for this place, named by the backend so the app
   /// and the website can never disagree about them.
   final List<String> topics;
+
+  /// The chart languages the backend picked for this place, most local first —
+  /// it knows the city (western Uttar Pradesh is Haryanvi, the east Bhojpuri).
+  /// Null when an older answer did not say, and the state decides instead.
+  final List<String>? languages;
 }
 
 /// One shelf the backend chose for this place: a title and the artists to search.
@@ -47,11 +55,12 @@ const Map<String, String> kStateLanguage = {
 /// The EXTRA chart shelves: local language first, then Hindi across India,
 /// then English — up to three, never the language the main shelf already shows.
 List<String> localLanguages(Region? r, Market m, String? main) {
-  final local = r?.country == 'IN' ? kStateLanguage[r!.state] : null;
-  final wanted = m == Market.global ? ['english'] : [local, 'hindi', 'english'];
+  final local = r?.languages ??
+      [if (r?.country == 'IN' && kStateLanguage[r!.state] != null) kStateLanguage[r.state]!];
+  final wanted = m == Market.global ? ['english'] : [...local, 'hindi', 'english'];
   final out = <String>[];
   for (final l in wanted) {
-    if (l != null && l != main && !out.contains(l)) out.add(l);
+    if (l != main && !out.contains(l)) out.add(l);
   }
   return out.take(3).toList();
 }
@@ -81,8 +90,11 @@ Region? _decode(Object? j) {
     for (final t in (j['topics'] is List ? j['topics'] as List : const []))
       if (t is String && RegExp(r'^[A-Za-z0-9_]{1,60}$').hasMatch(t)) t,
   ];
+  final languages = j['languages'] is List
+      ? [for (final l in j['languages'] as List) l.toString()]
+      : null;
   return Region(country, (j['region'] ?? '').toString(),
-      (j['city'] ?? '').toString(), themes, topics);
+      (j['city'] ?? '').toString(), themes, topics, languages);
 }
 
 /// Read the saved region at once, then refresh from the backend. Fails open:

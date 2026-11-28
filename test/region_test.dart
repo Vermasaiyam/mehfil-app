@@ -22,4 +22,15 @@ void main() {
     expect(localThemes(null), isEmpty);
     expect(localThemes(const Region('IN', 'XX', 'Nowhere')), isEmpty);
   });
+
+  test('the backend names the local language, down to the city', () {
+    // Western Uttar Pradesh is Haryanvi, the east Bhojpuri; the state alone says nothing.
+    const west = Region('IN', 'UP', 'Meerut', [], [], ['haryanvi']);
+    const east = Region('IN', 'UP', 'Ballia', [], [], ['bhojpuri']);
+    expect(localLanguages(west, Market.india, 'hindi'), ['haryanvi', 'english']);
+    expect(localLanguages(east, Market.india, 'hindi'), ['bhojpuri', 'english']);
+    // An older answer without languages falls back to the state's.
+    expect(localLanguages(const Region('IN', 'PB', 'Amritsar'), Market.india, 'hindi'),
+        ['punjabi', 'english']);
+  });
 }
