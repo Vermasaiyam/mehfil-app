@@ -14,6 +14,7 @@ import 'artwork.dart';
 import 'blocked_block.dart';
 import 'song_menu.dart';
 import '../services/market.dart';
+import '../services/region.dart';
 
 /// A personalized home carousel. With a saved taste it's "Made for you" — songs
 /// from the artists/genres the listener picked in onboarding. Without one (they
@@ -61,9 +62,16 @@ class _TasteShelfState extends State<TasteShelf> {
       // row is about THEM, and a chart would be a different row.
       _future = _recommended(c, seeds, chart: !s.hasTaste);
     }
-    return TrackCarousel(
-      title: s.hasTaste ? 'Made for you' : 'Popular right now',
-      future: _future,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TrackCarousel(
+          title: s.hasTaste ? 'Made for you' : 'Popular right now',
+          future: _future,
+        ),
+        // What is local to where they are, so a new listener's home is full.
+        LocalShelves(main: s.hasTaste ? null : chartLanguage()),
+      ],
     );
   }
 
@@ -89,6 +97,51 @@ class _TasteShelfState extends State<TasteShelf> {
     final popular = popularSeedsFor(market()).take(3).toList();
     if (listEquals(seeds, popular)) return out; // already the popular seeds
     return searchSeedsFor(c, popular);
+  }
+}
+
+/// Chart shelves for the listener's own area and language, from the IP-derived
+/// region (no permission asked). Futures are built once per language set.
+class LocalShelves extends StatefulWidget {
+  const LocalShelves({super.key, this.main});
+  final String? main;
+
+  @override
+  State<LocalShelves> createState() => _LocalShelvesState();
+}
+
+class _LocalShelvesState extends State<LocalShelves> {
+  final Map<String, Future<List<Track>>> _futures = {};
+
+  Future<List<Track>> _chart(PlayerController c, String lang) =>
+      _futures.putIfAbsent(lang, () async {
+        final hits = await c.trendingJioSaavn(lang);
+        final top = hits.take(18).toList();
+        if (top.isNotEmpty) unawaited(c.indexSongs(top));
+        return top;
+      });
+
+  Future<List<Track>> _search(BuildContext context, List<String> seeds) =>
+      _futures.putIfAbsent('q:${seeds.join(",")}', () => searchSeeds(context, seeds));
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.read<PlayerController>();
+    return ValueListenableBuilder<Region?>(
+      valueListenable: regionNotifier,
+      builder: (context, region, _) {
+        final langs = localLanguages(region, market(), widget.main);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final l in langs)
+              TrackCarousel(title: languageTitle(l), future: _chart(c, l)),
+            for (final t in localThemes(region))
+              TrackCarousel(title: t.title, future: _search(context, t.seeds)),
+          ],
+        );
+      },
+    );
   }
 }
 

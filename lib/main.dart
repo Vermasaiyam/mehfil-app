@@ -24,6 +24,7 @@ import 'screens/player_screen.dart';
 import 'screens/theater_screen.dart';
 import 'services/blocklist_service.dart';
 import 'services/inbox_service.dart';
+import 'services/region.dart';
 import 'services/audio_handler.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
@@ -655,6 +656,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // Before anything can start a new download: the last update's APK and any
       // half-finished staging files are dead weight at this point.
       unawaited(UpdateService.sweepLeftovers());
+      unawaited(loadRegion());
       unawaited(updateService
           .loadPrefs()
           .then((_) => updateService.loadPolicy())
@@ -719,7 +721,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     SceneRotation.setForeground(state == AppLifecycleState.resumed);
     // Battery saver can have been switched on while we were away, which is the
     // one moment it changes without the app hearing about it.
-    if (state == AppLifecycleState.resumed) unawaited(Perf.refreshBatterySaver());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(Perf.refreshBatterySaver());
+      // Somebody who travelled while the app slept gets the new place's shelves.
+      unawaited(refreshRegionIfStale());
+    }
     // Back on screen: ask the room where it is now, rather than waiting up to
     // three seconds for the tick — a device that has just woken is the one
     // furthest out of step.
