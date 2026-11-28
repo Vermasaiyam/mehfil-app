@@ -69,6 +69,8 @@ class AboutScreen extends StatelessWidget {
         'Signed out, Mehfil has no idea who you are. Signed in, it stores your saved playlists, your listening totals, a name for each of your devices and your text-size setting — so your library appears on your other phone. That is the whole list.'),
     ('Playing music means those services see you',
         'Mehfil hosts no music: audio and video come from third-party services, which receive the request, your IP address and which song. No player can honestly claim otherwise. Artwork loads straight from Spotify, Apple, Gaana or Deezer too, so those companies see the same.'),
+    ('Your rough area, to pick songs for you',
+        'When you open Mehfil, the country, state and city your internet connection appears to be in are used to choose songs popular around you, and, if you allow notifications, to send you news meant for your area. It is a rough guess from your connection, not your exact position — Mehfil never asks for your location and never reads your GPS. The area is not stored on our side and is not tied to who you are.'),
     ('What the usage events contain',
         'Counts and category names — that a playlist of 42 songs loaded, that an import happened, that an error had a particular code. Never a song title, a search, or a link you pasted.'),
     ('The permissions, and why',
@@ -104,7 +106,7 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 12),
           const WhyMehfil(),
           const SizedBox(height: 24),
-          _eyebrow('How it works'),
+          _eyebrow('What you get'),
           const SizedBox(height: 12),
           for (final c in _cards) ...[
             GlassPanel(

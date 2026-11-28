@@ -950,3 +950,11 @@ pause button is worse than no ad.
 
 ## Local shelves (region)
 Home gets extra shelves for the listener's area: language charts from the IP's state (`services/region.dart` `localLanguages`) and artist shelves the backend chooses (`/api/region` → `themes`, built in the website's `lib/regionThemes.ts`, the single source). The app keeps no place table. Cached in prefs as `mehfil.region.v2`. New admin creatives are inserted at the top (latest first).
+
+## Notifications: who gets a message
+- Every install subscribes to topics that describe it (`all`, `p_app`, `u_member`/`u_guest`, and the place topics `/api/region` names); `PushService.syncTopics` keeps them right when the person signs in or out or moves. The admin chooses an audience (app/website, signed in/not, country/state/city); the server turns it into one FCM target.
+- Publishing a reel can notify everyone (ticked by default in the admin; never from a test build with an override). A tap lands on the Spotlight tab: our own `/spotlight` link, or `mehfil://spotlight`, sets `tabRequest` which the shell takes.
+- No limit on the number of reels or creatives; the only ceiling is Firestore's 1 MiB per document.
+
+## Links: one rule, both hosts
+`AppConfig.isOwnHost` covers every host the site answers on; a link to either is opened in the app, never bounced to a browser. A web link nothing can open gets an honest message instead of a search for the URL. Bare playlist ids and `/playlist/<id>` paths work as on the website. `?q=` is only honoured on `mehfil://` links.
