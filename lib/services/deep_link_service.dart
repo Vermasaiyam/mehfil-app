@@ -70,9 +70,7 @@ bool isInAppSitePage(String url) {
 Future<bool> openLink(String url) async {
   final uri = Uri.tryParse(url);
   if (uri == null || uri.host.isEmpty) return false;
-  final ownHost = Uri.tryParse(AppConfig.backendUrl)?.host;
-
-  if (ownHost != null && ownHost.isNotEmpty && uri.host == ownHost) {
+  if (AppConfig.isOwnHost(uri.host)) {
     if (!isInAppSitePage(url) && await openInBrowser(url)) return true;
     try {
       return await launchUrl(uri, mode: LaunchMode.inAppWebView);
@@ -119,9 +117,14 @@ class DeepLinkService {
     // A voice assistant's App Action arrives as mehfil://open?q=<what was said>
     // (see res/xml/shortcuts.xml). The words themselves are what open() wants —
     // it already searches for a plain phrase — so hand them over unwrapped.
-    final spoken = uri.queryParameters['q'];
+    // ONLY for our own scheme: a web link that happens to carry ?q= is a link.
+    final spoken = uri.scheme == 'mehfil' ? uri.queryParameters['q'] : null;
     if (spoken != null && spoken.trim().isNotEmpty) return spoken.trim();
     if (uri.scheme == 'mehfil') {
+      // mehfil://spotlight → the Spotlight tab.
+      if (uri.host == 'spotlight' || uri.path == '/spotlight') {
+        return '${AppConfig.backendUrl}/spotlight';
+      }
       // mehfil://open?list=…  /  mehfil://open?v=…  → hand over just the query.
       if (uri.query.isNotEmpty) return 'https://x/?${uri.query}';
       return uri.path.replaceFirst('/', '');

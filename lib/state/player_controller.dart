@@ -888,6 +888,21 @@ class PlayerController extends ChangeNotifier {
         return (tracks: [track], title: track.title, error: null);
       }
 
+      // A web link nothing above could open: say so, as the website does,
+      // instead of searching for the URL and playing something unrelated.
+      final asUri = Uri.tryParse(text.trim());
+      if (asUri != null &&
+          (asUri.scheme == 'http' || asUri.scheme == 'https') &&
+          asUri.host.isNotEmpty &&
+          !text.trim().contains(' ')) {
+        return (
+          tracks: <Track>[],
+          title: '',
+          error: 'That link is not one Mehfil can open. Paste a playlist, '
+              'album or song link, or search for it by name.'
+        );
+      }
+
       // Plain words → search and play the best match.
       final id = await _resolver.searchId(text);
       if (id == null) {
@@ -3378,7 +3393,7 @@ class PlayerController extends ChangeNotifier {
   static final _wordRe = RegExp(r'^[A-Za-z]+$');
   static final _listRe = RegExp(r'[?&]list=([A-Za-z0-9_-]+)');
   static final _vRe = RegExp(r'[?&]v=([A-Za-z0-9_-]{11})');
-  static final _shortRe = RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})');
+  static final _shortRe = RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})', caseSensitive: false);
   // A video id in the PATH, not a `v=` query: a Short, the embed/old-watch paths
   // and a premiere/live URL — `/shorts/…`, `/embed/…`, `/v/…`, `/live/…`. YouTube
   // now hands these out as readily as `watch?v=`, and a Shorts/embed link carried
@@ -3454,12 +3469,27 @@ class PlayerController extends ChangeNotifier {
     return (list: list, seed: seed);
   }
 
+  /// A playlist id in a bare form (just the id, PL…/UU…/OLAK5uy_…) or in a PATH
+  /// (youtube.com/playlist/PL…, music.youtube.com/browse/VLPL…) — the shapes the
+  /// website accepts that carry no `list=`.
+  static final _bareListRe = RegExp(r'^(?:PL|UU|FL|OLAK5uy_)[A-Za-z0-9_-]{10,}$');
+  static final _pathListRe = RegExp(
+      r'^(?:https?://)?(?:[\w-]+\.)*youtube\.com/(?:playlist|browse)/(?:VL)?((?:PL|UU|FL|OLAK5uy_)[A-Za-z0-9_-]{10,})',
+      caseSensitive: false);
+  String? _rawListId(String s) {
+    final q = _listRe.firstMatch(s)?.group(1);
+    if (q != null) return q;
+    final t = s.trim();
+    if (_bareListRe.hasMatch(t)) return t;
+    return _pathListRe.firstMatch(t)?.group(1);
+  }
+
   String? _playlistId(String s) {
     // Prefer the playlist whenever list= is present — even on a watch?v=…&list=…
     // URL, which is exactly what the YouTube app hands you when you "share" a
     // playlist. (The website's loadList does the same: list first, video only if
     // there is no list.) RD… mixes and the closed WL/LL/UL/LM lists don't count.
-    final raw = _listRe.firstMatch(s)?.group(1);
+    final raw = _rawListId(s);
     if (raw == null) return null;
     final id = _stripVL(raw);
     if (!id.startsWith('RD') && !_closedLists.contains(id)) return id;
@@ -3473,7 +3503,7 @@ class PlayerController extends ChangeNotifier {
   /// by [_mixParams] earlier; this is the fallback for a `list=` with no seed, so
   /// a pasted YouTube radio link OPENS instead of being searched for as text.
   String? _openableListId(String s) {
-    final raw = _listRe.firstMatch(s)?.group(1);
+    final raw = _rawListId(s);
     if (raw == null) return null;
     final id = _stripVL(raw);
     if (_closedLists.contains(id)) return null;

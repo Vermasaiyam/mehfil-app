@@ -876,9 +876,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // /privacy and /terms stay inside. Anything on somebody else's host goes
       // straight out.
       final host = Uri.tryParse(m.link)?.host;
-      final ours = host != null &&
-          host.isNotEmpty &&
-          host == Uri.tryParse(AppConfig.backendUrl)?.host;
+      final ours = AppConfig.isOwnHost(host);
       unawaited(ours ? _onDeepLink(m.link) : openLink(m.link));
       return;
     }
@@ -903,6 +901,11 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
 
   Future<void> _onDeepLink(String url) async {
     if (url.trim().isEmpty) return;
+    // Our Spotlight page IS the app's Spotlight tab.
+    if (Uri.tryParse(url)?.path == '/spotlight') {
+      tabRequest.value = 3;
+      return;
+    }
     // A "share all playlists" link carries the whole library — a short ?s=code
     // (fetched from the account) or a self-contained ?bundle=. Either way,
     // import them all rather than trying to play the link.
@@ -1009,8 +1012,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // notification pointed at). These reach the app rather than a browser
     // because Mehfil is a verified handler for that domain — see
     // isOwnSitePage — and searching for the URL plays something unrelated.
-    if (isOwnSitePage(link, Uri.parse(AppConfig.backendUrl).host)) {
-      await openLink(link);
+    final linkHost = Uri.tryParse(link)?.host ?? '';
+    if (AppConfig.isOwnHost(linkHost)) {
+      if (isOwnSitePage(link, linkHost)) await openLink(link);
+      // Our own site with nothing in it to play (the home page, or a link with
+      // only tracking parameters): the app is already open — never search for
+      // the URL as if it were words.
       return;
     }
     // voicePlay, not open: an assistant's App Action arrives here as the words
