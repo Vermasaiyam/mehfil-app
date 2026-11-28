@@ -947,3 +947,6 @@ pause button is worse than no ad.
 - `UpdateService.sweepLeftovers()` runs at launch and deletes old update APKs and staged downloads; songs live in `mehfil_audio` and survive updates, so storage does not double.
 - Reels load the lite rendition (`q_auto:low,w_480`) off wifi or on a poor network, show an offline state, time out after 25 s, and retry on tap or when the connection returns.
 - Not device-tested: 160 kbps playback, the sweep, the OOM fix on the Vivo.
+
+## Local shelves (region)
+Home gets extra shelves for the listener's area: language charts from the IP's state (`services/region.dart` `localLanguages`) and artist shelves the backend chooses (`/api/region` → `themes`, built in the website's `lib/regionThemes.ts`, the single source). The app keeps no place table. Cached in prefs as `mehfil.region.v2`. New admin creatives are inserted at the top (latest first).
