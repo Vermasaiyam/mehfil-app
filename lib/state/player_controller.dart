@@ -387,7 +387,28 @@ class PlayerController extends ChangeNotifier {
         _mixParams(t) != null ||
         _playlistId(t) != null ||
         _openableListId(t) != null ||
+        // OUR OWN SHARE LINK (?s=code / ?bundle=) IS A LINK, NOT WORDS. It was
+        // missing here, so pasting a friend's "all my playlists" link into
+        // Search ran a text search for the URL and answered "Nothing found",
+        // even though the same link works on the website and as a deep link.
+        selfShareLink(t) != null ||
         _videoId(t) != null;
+  }
+
+  /// Bring the playlists in a Mehfil share link into the library — the same
+  /// thing a tapped deep link does (main.dart `_onDeepLink`), for a link that
+  /// was PASTED instead. [openUrl] is set when the share carries exactly one
+  /// reopenable source list: that is an invitation to listen, not a library
+  /// copy, so the caller opens it like any pasted link.
+  Future<({bool failed, int added, String? openUrl})> importShareLink(String url) async {
+    final shared = selfShareLink(url);
+    if (shared == null) return (failed: true, added: 0, openUrl: null);
+    final b = shared.bundle ?? await fetchShareBundle(shared.code!);
+    if (b == null || b.isEmpty) return (failed: true, added: 0, openUrl: null);
+    final added = await importPlaylistBundle(b);
+    final lists = decodePlaylistBundle(b);
+    final one = lists.length == 1 ? lists.single.url : null;
+    return (failed: false, added: added, openUrl: (one != null && one.isNotEmpty) ? one : null);
   }
 
   /// A `spotify.link/xxxxx` mobile short link (the default the Spotify phone app

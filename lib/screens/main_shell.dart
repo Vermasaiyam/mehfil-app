@@ -12,6 +12,7 @@ import '../main.dart';
 import '../models/track.dart';
 import '../services/ads_service.dart';
 import '../services/inbox_service.dart';
+import '../services/playlist_bundle.dart' show selfShareLink;
 import '../services/debug_log.dart';
 import 'theater_screen.dart' show miniVideo;
 import '../nav.dart';
@@ -988,10 +989,32 @@ class _SearchTabState extends State<_SearchTab> {
       return;
     }
     FocusScope.of(context).unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+    var link = text;
+    // A MEHFIL SHARE LINK carries a whole library (or one list): bring its
+    // playlists in, as a tapped link does. Only a share that is ONE source list
+    // carries on below, to be opened and played like any pasted link.
+    if (selfShareLink(text) != null) {
+      final r = await c.importShareLink(text);
+      if (!mounted) return;
+      if (r.failed) {
+        rootMessenger.showSnackBar(
+            const SnackBar(content: Text('Could not open that link.')));
+        return;
+      }
+      if (r.openUrl == null) {
+        _input.clear();
+        setState(() => _query = '');
+        rootMessenger.showSnackBar(SnackBar(
+            content: Text(r.added > 0
+                ? '${r.added} playlist${r.added == 1 ? '' : 's'} added to your library'
+                : 'Those playlists are already in your library')));
+        return;
+      }
+      link = r.openUrl!;
+    }
     // A spotify.link mobile short link hides the real entity behind a redirect —
     // expand it, then treat the canonical URL like any other link below.
-    var link = text;
-    final short = c.spotifyShortLink(text);
+    final short = c.spotifyShortLink(link);
     if (short != null) {
       final resolved = await c.expandSpotifyShortLink(short);
       if (!mounted) return;

@@ -49,4 +49,15 @@ void main() {
     expect(isShareCode('ndi538ci'), isFalse, reason: 'eight');
     expect(isShareCode('ndi538cidx'), isFalse, reason: 'ten');
   });
+
+  test('the share link a friend sent is recognised as ours, so Search opens it', () {
+    // Pasted into Search this ran a text search for the URL ("Nothing found").
+    const link = 'https://mehfilmusic.vercel.app/?s=3s6akq2mn';
+    final shared = selfShareLink(link);
+    expect(shared, isNotNull);
+    expect(shared!.code, '3s6akq2mn');
+    expect(shared.bundle, isNull);
+    // Another site's ?s= is not ours.
+    expect(selfShareLink('https://example.com/?s=hello'), isNull);
+  });
 }
