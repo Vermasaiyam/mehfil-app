@@ -32,6 +32,7 @@ class AdItem {
     this.link = '',
     this.noLink = false,
     this.overlay = true,
+    this.active = true,
     this.showCta = true,
     this.clipUrl = '',
   });
@@ -63,6 +64,9 @@ class AdItem {
   /// so filling the text fields is all it takes; off leaves the picture bare
   /// for a creative that already has its message burnt in.
   final bool overlay;
+
+  /// Off = kept in the list (so it can be switched back on) but never shown.
+  final bool active;
 
   /// The SOUND, for a spot between songs: an https audio file the admin
   /// uploaded somewhere. Empty on an audio creative means the bundled
@@ -100,6 +104,7 @@ class AdItem {
       link: safeAdLink(raw['link']),
       noLink: raw['noLink'] == true,
       overlay: raw['overlay'] != false,
+      active: raw['active'] != false,
       showCta: raw['showCta'] != false,
       clipUrl: safeAdLink(raw['clipUrl']),
     );
@@ -114,6 +119,7 @@ class AdItem {
         if (link.isNotEmpty) 'link': link,
         if (noLink) 'noLink': true,
         if (!overlay) 'overlay': false,
+        if (!active) 'active': false,
         if (!showCta) 'showCta': false,
         if (clipUrl.isNotEmpty) 'clipUrl': clipUrl,
       };
@@ -377,7 +383,7 @@ class ReelsConfig {
   /// image with a real URL. A built-in house card has no picture and would be
   /// a blank full-screen page.
   List<AdItem> get playable =>
-      [for (final i in items) if (!i.isBuiltin && i.url.isNotEmpty) i];
+      [for (final i in items) if (i.active && !i.isBuiltin && i.url.isNotEmpty) i];
 }
 
 /// A PHONE-SIZED COPY OF A CLOUDINARY REEL.
@@ -486,7 +492,7 @@ class AdsConfig {
       ));
     }
     for (final i in audio.items) {
-      out.add(i);
+      if (i.active) out.add(i);
     }
     if (audio.items.isEmpty && audio.clipUrl.isNotEmpty) {
       final card = audio.item;
@@ -644,7 +650,9 @@ class AdsConfig {
       _ => (false, const <AdItem>[]),
     };
     if (!on) return const [];
-    return items.isNotEmpty ? items : houseCreatives;
+    if (items.isEmpty) return houseCreatives;
+    // All switched off by hand means off, not "fall back to the house card".
+    return [for (final i in items) if (i.active) i];
   }
 
   /// Where a tap goes: the item's own link, else the global default, with the

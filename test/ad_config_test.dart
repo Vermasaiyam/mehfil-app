@@ -432,6 +432,22 @@ void main() {
       expect(cfg.creativesFor('reels'), isEmpty);
     });
 
+    test('a switched-off reel is kept in the list but never played', () {
+      final cfg = AdsConfig.parse({
+        'enabled': true,
+        'reels': {
+          'enabled': true,
+          'items': [
+            {'kind': 'video', 'url': 'https://x.test/a.mp4', 'active': false},
+            {'kind': 'video', 'url': 'https://x.test/b.mp4'},
+          ],
+        },
+      });
+      expect(cfg.reels.items, hasLength(2));
+      expect(cfg.reels.items.first.toMap()['active'], isFalse);
+      expect(cfg.creativesFor('reels').map((i) => i.url), ['https://x.test/b.mp4']);
+    });
+
     test('a reel needs a real file — house cards are never a feed', () {
       final cfg = AdsConfig.parse({
         'enabled': true,
