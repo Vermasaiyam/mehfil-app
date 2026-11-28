@@ -380,6 +380,37 @@ class ReelsConfig {
       [for (final i in items) if (!i.isBuiltin && i.url.isNotEmpty) i];
 }
 
+/// A PHONE-SIZED COPY OF A CLOUDINARY REEL.
+///
+/// A reel uploaded as-is can be 20 MB+ of full-resolution video (the first one
+/// was 23 MB). The video player holds what it is playing in the app's Java
+/// heap — 256 MB on most phones — so a few of those, with swiping creating the
+/// next before the last is gone, ran a Vivo out of memory ("OutOfMemoryError:
+/// Failed to allocate", SIGABRT, v1.7.0). Cloudinary can serve the same file
+/// at screen size, so ask it to.
+///
+/// Only a plain versioned URL (`/upload/v123/…`) is rewritten. One that already
+/// carries a transformation was written by someone who chose it, and is left
+/// exactly as given; so is anything not on Cloudinary.
+///
+/// [lite] is the slow-or-metered-connection version: smaller and lower quality,
+/// so a reel starts quickly on a weak signal and a phone on mobile data spends
+/// a fraction of the bytes (a 23 MB original comes down to roughly 1–2 MB).
+String reelMediaUrl(String url, {required bool video, bool lite = false}) {
+  final host = Uri.tryParse(url)?.host;
+  if (host != 'res.cloudinary.com') return url;
+  final marker = video ? '/video/upload/' : '/image/upload/';
+  final at = url.indexOf(marker);
+  if (at < 0) return url;
+  final head = url.substring(0, at + marker.length);
+  final rest = url.substring(at + marker.length);
+  if (!RegExp(r'^v\d+/').hasMatch(rest)) return url;
+  final t = video
+      ? (lite ? 'q_auto:low,w_480,c_limit' : 'q_auto,w_720,c_limit')
+      : (lite ? 'q_auto:low,w_720,c_limit' : 'q_auto,w_1080,c_limit');
+  return '$head$t/$rest';
+}
+
 /// The tab's name when the document does not give one.
 const String kDefaultReelsLabel = 'Spotlight';
 

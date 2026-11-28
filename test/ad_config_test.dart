@@ -393,6 +393,36 @@ void main() {
   /// THE SPOTLIGHT FEED. A format that takes over a whole tab has to be
   /// impossible to turn on by accident and impossible to open empty: those are
   /// the two ways a full-screen ad goes wrong, and both are decided here.
+  group('phone-sized reels', () {
+    const v = 'https://res.cloudinary.com/demo/video/upload/v1795/promo.mp4';
+    test('a plain Cloudinary video is asked for at screen size', () {
+      expect(reelMediaUrl(v, video: true),
+          'https://res.cloudinary.com/demo/video/upload/q_auto,w_720,c_limit/v1795/promo.mp4');
+    });
+    test('an image gets its own, larger size', () {
+      expect(
+          reelMediaUrl('https://res.cloudinary.com/demo/image/upload/v1/a.jpg', video: false),
+          'https://res.cloudinary.com/demo/image/upload/q_auto,w_1080,c_limit/v1/a.jpg');
+    });
+    test('the light version for a weak or metered connection is smaller still', () {
+      expect(reelMediaUrl(v, video: true, lite: true),
+          'https://res.cloudinary.com/demo/video/upload/q_auto:low,w_480,c_limit/v1795/promo.mp4');
+      expect(
+          reelMediaUrl('https://res.cloudinary.com/demo/image/upload/v1/a.jpg',
+              video: false, lite: true),
+          'https://res.cloudinary.com/demo/image/upload/q_auto:low,w_720,c_limit/v1/a.jpg');
+    });
+    test('a URL someone already transformed is left exactly as given', () {
+      const t = 'https://res.cloudinary.com/demo/video/upload/c_fill,ar_9:16,w_720/dog.mp4';
+      expect(reelMediaUrl(t, video: true), t);
+    });
+    test('another host, or the wrong kind, is untouched', () {
+      expect(reelMediaUrl('https://x.test/video/upload/v1/a.mp4', video: true),
+          'https://x.test/video/upload/v1/a.mp4');
+      expect(reelMediaUrl(v, video: false), v);
+    });
+  });
+
   group('the spotlight feed', () {
     test('is off, unnamed and empty by default', () {
       final cfg = AdsConfig.parse({'enabled': true});
