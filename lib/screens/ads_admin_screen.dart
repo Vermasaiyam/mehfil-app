@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/ad_config.dart';
 import '../services/ads_service.dart';
 import '../services/profanity.dart';
+import '../services/reel_notice.dart';
 import '../nav.dart';
 import '../theme.dart';
 import '../widgets/ads.dart';
@@ -43,7 +44,7 @@ const _appScreens = <String, String>{
 const _webPages = <String, String>{
   '/': 'Home',
   '/faq': 'FAQ',
-  '/how-it-works': 'How it works',
+  '/how-it-works': 'Features',
   '/download': 'Download',
   '/playlist': 'Playlist pages',
 };
@@ -58,6 +59,10 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
     return [for (final id in kHouseAdIds) if (raw.contains(id)) id];
   }
   bool _saving = false;
+
+  /// ON by default, as the owner asked: publishing a reel tells everyone, and the
+  /// tap opens Spotlight. Untick it for a save that should stay quiet.
+  bool _tellAll = true;
 
   /// The document as last loaded or saved. Save is live only while it differs.
   String _base = '';
@@ -220,15 +225,31 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
       return;
     }
     setState(() => _saving = true);
+    final before = _base;
     final ok = await context.read<AdsService>().save(_doc);
     if (!mounted) return;
     setState(() {
       _saving = false;
       if (ok) _base = _snapshot();
     });
-    rootMessenger.showSnackBar(SnackBar(
-        content: Text(
-            ok ? 'Ads saved.' : 'Could not save. Check your connection.')));
+    var message = ok ? 'Ads saved.' : 'Could not save. Check your connection.';
+    // A test build with a local override never sends a real notification.
+    if (ok && _tellAll && !context.read<AdsService>().usingOverride) {
+      Map? was;
+      try {
+        was = jsonDecode(before) as Map?;
+      } catch (_) {}
+      final fresh = newReels(was, _doc);
+      if (fresh.isNotEmpty) {
+        final sent = await announceReels(
+            fresh, (_sec('reels')['label'] ?? '').toString());
+        message = sent
+            ? 'Saved, and everyone was told about '
+                '${fresh.length == 1 ? 'the new reel' : '${fresh.length} new reels'}.'
+            : 'Saved, but the notification could not be sent — send it from Notifications.';
+      }
+    }
+    rootMessenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -257,6 +278,16 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
               _note('A local override is active (MEHFIL_ADS_OVERRIDE), so this '
                   'device is NOT showing the saved document. Saving still '
                   'writes the real one.'),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _tellAll && !ads.usingOverride,
+              onChanged: ads.usingOverride
+                  ? null
+                  : (v) => setState(() => _tellAll = v ?? true),
+              title: const Text('Tell everyone when I publish a new reel'),
+              subtitle: const Text('The notification opens Spotlight.'),
+            ),
             _card([
               SwitchListTile(
                 value: _doc['enabled'] == true,
@@ -464,10 +495,8 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
             _audio(),
             const SizedBox(height: 24),
             _note(
-              'Uploading files needs Firebase Storage, which this project does '
-              'not have — paste an https link to an image or video instead. '
-              'Image png/jpg/webp up to 1 MB; video mp4/webm up to 5 MB and '
-              '15 s, always muted.',
+              'Paste an https link to an image or video. Image png/jpg/webp up '
+              'to 1 MB; video mp4/webm up to 5 MB and 15 s, always muted.',
             ),
           ],
         ),
@@ -728,9 +757,9 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                   ? 'No spots of your own — only the built-in NirmaanAI one plays.'
                   : 'No creatives — the built-in NirmaanAI card is shown.')
               : audio
-                  ? 'Spots (${items.length}/$kMaxAdItems) — they play in turn, '
+                  ? 'Spots (${items.length}) — they play in turn, '
                       'one per break'
-                  : 'Creatives (${items.length}/$kMaxAdItems)',
+                  : 'Creatives (${items.length})',
           style: TextStyle(color: Cream.c400, fontSize: 12),
         ),
         for (var i = 0; i < items.length; i++)
@@ -739,9 +768,7 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: items.length >= kMaxAdItems
-                ? null
-                : () => setState(() {
+            onPressed: () => setState(() {
                       final fresh = <String, Object?>{'kind': 'builtin'};
                       // The newest goes FIRST: the latest reel is seen first.
                       items.insert(0, fresh);
@@ -762,6 +789,36 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                 _open[section] = null;
               }),
               child: const Text('Reverse the order (oldest ↔ newest)'),
+            ),
+          ),
+        if (items.isNotEmpty)
+          Center(
+            child: TextButton(
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text('Delete all ${items.length} here?'),
+                    content: const Text(
+                        'Switch them off instead to keep them for later.'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Keep')),
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Delete all')),
+                    ],
+                  ),
+                );
+                if (ok != true || !mounted) return;
+                setState(() {
+                  items.clear();
+                  _open[section] = null;
+                });
+              },
+              child: Text('Delete all',
+                  style: TextStyle(color: Colors.red.shade300)),
             ),
           ),
       ],

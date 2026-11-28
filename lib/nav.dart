@@ -306,3 +306,8 @@ void dropStaleFocusOnLeave() {
   if (keyboardUp) return;
   focused.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
 }
+
+/// A request, from outside the shell (a notification tap, a link), to land on a
+/// bottom tab: 3 is Spotlight. The shell takes it and clears it, and also checks
+/// once it has built, so a tap that launched the app from cold still lands.
+final ValueNotifier<int?> tabRequest = ValueNotifier<int?>(null);

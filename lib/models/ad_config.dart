@@ -776,7 +776,8 @@ List<String> _list(Object? v) {
 List<AdItem> _items(Object? v) {
   if (v is! List) return const [];
   final out = <AdItem>[];
-  for (final e in v.take(kMaxAdItems)) {
+  // No count limit: as many creatives and reels as the admin adds.
+  for (final e in v) {
     final item = AdItem.parse(e);
     if (item != null) out.add(item);
   }

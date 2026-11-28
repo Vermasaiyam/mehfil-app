@@ -116,6 +116,8 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     replayTour = _startTour;
     _initShortcuts();
+    tabRequest.addListener(_onTabRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onTabRequest());
     // Wait for auth to settle before the first-run flow, so a signed-in user
     // reinstalling isn't wrongly shown the wizard (their taste comes from their
     // account) and the sign-in nudge never fires at a signed-in listener. A
@@ -132,8 +134,20 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    tabRequest.removeListener(_onTabRequest);
     _pageController.dispose();
     super.dispose();
+  }
+
+  /// Land on the tab something outside asked for (Spotlight, from a
+  /// notification), closing anything open on top of the shell first.
+  void _onTabRequest() {
+    final t = tabRequest.value;
+    if (t == null || !mounted) return;
+    tabRequest.value = null;
+    if (t == 3 && context.read<AdsService>().config.creativesFor('reels').isEmpty) return;
+    navigatorKey.currentState?.popUntil((r) => r.isFirst);
+    _goToTab(t);
   }
 
   void _onAuthReady() {

@@ -27,7 +27,7 @@ void main() {
     expect(AdItem.parse('nope'), isNull);
   });
 
-  test('strings are clamped and lists capped', () {
+  test('strings are clamped and lists are not capped', () {
     final long = 'x' * 500;
     final cfg = AdsConfig.parse({
       'enabled': true,
@@ -36,7 +36,7 @@ void main() {
         'items': List.generate(50, (_) => {'kind': 'builtin', 'title': long}),
       },
     });
-    expect(cfg.banner.items.length, kMaxAdItems);
+    expect(cfg.banner.items.length, 50);
     expect(cfg.banner.items.first.title.length, kMaxAdString);
   });
 
