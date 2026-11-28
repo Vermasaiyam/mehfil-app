@@ -652,6 +652,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // The policy (config/updates) first, then the check — otherwise the
       // first launch after a merchant changes the numbers would still use the
       // built-in ones, which is the launch that matters most.
+      // Before anything can start a new download: the last update's APK and any
+      // half-finished staging files are dead weight at this point.
+      unawaited(UpdateService.sweepLeftovers());
       unawaited(updateService
           .loadPrefs()
           .then((_) => updateService.loadPolicy())

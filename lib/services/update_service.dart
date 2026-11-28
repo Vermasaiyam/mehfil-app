@@ -284,6 +284,29 @@ class UpdateService extends ChangeNotifier {
   /// [manual] is the Settings row's own "check for updates": the listener
   /// asked, so it runs even when the merchant has the prompts switched off —
   /// it just never gates them.
+  /// DELETE WHAT AN UPDATE LEFT BEHIND. The update APK is downloaded into the
+  /// app's own storage folder and nothing ever removed it, so after installing
+  /// a new version the phone held the old APK as well — the same 60+ MB again,
+  /// forever, on top of the app. The "downloaded and ready" flag lives in
+  /// memory only, so at launch any APK on disk is unusable by definition and
+  /// safe to delete. Also clears the staging folder of a download that was
+  /// cancelled or failed half-way.
+  static Future<void> sweepLeftovers() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final ext = await getExternalStorageDirectory();
+      final dirs = <Directory>[if (ext != null) ext, await getApplicationSupportDirectory()];
+      for (final d in dirs) {
+        for (final name in const ['mehfil-latest.apk', 'mehfil-prefetch.apk']) {
+          final f = File('${d.path}/$name');
+          if (await f.exists()) await f.delete();
+        }
+      }
+      final staged = Directory('${(await getTemporaryDirectory()).path}/downloads');
+      if (await staged.exists()) await staged.delete(recursive: true);
+    } catch (_) {/* housekeeping: never worth a crash */}
+  }
+
   Future<void> check({bool manual = false}) async {
     // A debug build's versionCode is a placeholder (1), not the CI run number a
     // release APK carries — so it always reads as "behind latest" and nags for
