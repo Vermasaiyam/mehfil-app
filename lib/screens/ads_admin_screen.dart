@@ -762,8 +762,21 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                   : 'Creatives (${items.length})',
           style: TextStyle(color: Cream.c400, fontSize: 12),
         ),
-        for (var i = 0; i < items.length; i++)
-          _itemEditor(section, i, items[i], audio: audio),
+        // Drag a row by its handle to put the reels (or creatives) in the order
+        // they run: the first one is the first shown.
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          onReorder: (from, to) => setState(() {
+            if (to > from) to -= 1;
+            items.insert(to, items.removeAt(from));
+          }),
+          children: [
+            for (var i = 0; i < items.length; i++)
+              _itemEditor(section, i, items[i], audio: audio),
+          ],
+        ),
         const SizedBox(height: 10),
         SizedBox(
           width: double.infinity,
@@ -825,15 +838,94 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
     );
   }
 
-  void _move(String section, int index, int d) {
-    final items = _items(section);
-    final j = index + d;
-    if (j < 0 || j >= items.length) return;
-    setState(() {
-      final t = items[index];
-      items[index] = items[j];
-      items[j] = t;
-    });
+  /// A reel as the Spotlight feed shows it: a 9:16 card with the words over the
+  /// picture (a clip shows its first frame), not the banner strip the other
+  /// formats use.
+  Widget _reelPreview(AdItem item) {
+    var poster = item.url;
+    final u = Uri.tryParse(item.url);
+    if (item.isVideo && u != null && u.host == 'res.cloudinary.com') {
+      poster = item.url.replaceFirst(RegExp(r'\.[A-Za-z0-9]+(\?.*)?$'), '.jpg');
+    }
+    const white = TextStyle(color: Colors.white, fontWeight: FontWeight.w700);
+    return Center(
+      child: SizedBox(
+        width: 130,
+        child: AspectRatio(
+          aspectRatio: 9 / 16,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Colors.black),
+                if (item.url.isNotEmpty && !item.isBuiltin)
+                  Image.network(poster,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                if (item.isBuiltin || item.url.isEmpty)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Text('Add a picture or video link',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    ),
+                  ),
+                if (item.isVideo)
+                  const Center(
+                      child: Icon(Icons.play_circle_outline,
+                          color: Colors.white70, size: 36)),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x73000000), Colors.transparent, Color(0xBF000000)],
+                    ),
+                  ),
+                ),
+                if (item.overlay)
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (item.title.isNotEmpty)
+                          Text(item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: white.copyWith(fontSize: 12)),
+                        if (item.subtitle.isNotEmpty)
+                          Text(item.subtitle,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
+                        if (item.showCta)
+                          Container(
+                            margin: const EdgeInsets.only(top: 5),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(10)),
+                            child: Text(item.cta.isEmpty ? 'Get started' : item.cta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.black, fontSize: 9, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _itemEditor(String section, int index, Map<String, Object?> item,
@@ -841,7 +933,6 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
     final kind = (item['kind'] ?? 'builtin').toString();
     final preview = AdItem.parse(item) ?? const AdItem();
     final open = identical(_open[section], item);
-    final count = _items(section).length;
     final title = (item['title'] ?? '').toString();
     final url = (item['url'] ?? '').toString();
     final summary = title.isNotEmpty
@@ -920,19 +1011,13 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                     },
                     icon: const Icon(Icons.delete_outline, size: 18),
                   ),
-                  IconButton(
-                    tooltip: 'Move earlier',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: index == 0 ? null : () => _move(section, index, -1),
-                    icon: const Icon(Icons.arrow_upward, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: 'Move later',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: index == count - 1
-                        ? null
-                        : () => _move(section, index, 1),
-                    icon: const Icon(Icons.arrow_downward, size: 18),
+                  // Press and drag to reorder.
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(Icons.drag_indicator, size: 22),
+                    ),
                   ),
                   Icon(open ? Icons.expand_less : Icons.expand_more),
                   const SizedBox(width: 4),
@@ -1033,12 +1118,16 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
             const SizedBox(height: 8),
             Text('Preview', style: TextStyle(color: Cream.c400, fontSize: 12)),
             const SizedBox(height: 6),
-            AdCreative(
-              item: preview,
-              format: 'preview',
-              height: 72,
-              radius: 10,
-            ),
+            // A reel is a tall phone-shaped card, not a banner strip.
+            if (section == 'reels')
+              _reelPreview(preview)
+            else
+              AdCreative(
+                item: preview,
+                format: 'preview',
+                height: 72,
+                radius: 10,
+              ),
           ],
         ),
               ),
