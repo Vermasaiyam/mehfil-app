@@ -35,13 +35,18 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
   final _image = TextEditingController();
   final _media = TextEditingController();
   final _link = TextEditingController();
+  final _country = TextEditingController();
+  final _state = TextEditingController();
+  final _city = TextEditingController();
+  String _platform = 'all';
+  String _account = 'all';
   bool _confirming = false;
   bool _sending = false;
   String _note = '';
 
   @override
   void dispose() {
-    for (final c in [_title, _body, _image, _media, _link]) {
+    for (final c in [_title, _body, _image, _media, _link, _country, _state, _city]) {
       c.dispose();
     }
     super.dispose();
@@ -65,7 +70,44 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
     if ([_title, _body].any((c) => containsProfanity(c.text))) {
       return profanityMessage;
     }
+    final country = _country.text.trim();
+    if (country.isNotEmpty && !RegExp(r'^[A-Za-z]{2}$').hasMatch(country)) {
+      return 'The country must be a two-letter code, like IN or US.';
+    }
+    if ((_state.text.trim().isNotEmpty || _city.text.trim().isNotEmpty) &&
+        country.isEmpty) {
+      return 'Choose a country before a state or city.';
+    }
+    if (_state.text.trim().isNotEmpty &&
+        !RegExp(r'^[A-Za-z0-9]{1,3}$').hasMatch(_state.text.trim())) {
+      return 'The state must be its short code, like PB or TN.';
+    }
     return null;
+  }
+
+  /// Who it goes to, in words — shown before and again at the confirm step.
+  String get _summary {
+    final who = _account == 'member'
+        ? 'Signed-in people'
+        : _account == 'guest'
+            ? 'People who are not signed in'
+            : 'Everyone';
+    final where = _platform == 'app'
+        ? 'on the Android app'
+        : _platform == 'web'
+            ? 'on the website'
+            : 'on the app and the website';
+    final city = _city.text.trim();
+    final state = _state.text.trim().toUpperCase();
+    final country = _country.text.trim().toUpperCase();
+    final place = country.isEmpty
+        ? ''
+        : city.isNotEmpty
+            ? ' in $city, $country'
+            : state.isNotEmpty
+                ? ' in $state, $country'
+                : ' in $country';
+    return '$who $where$place.';
   }
 
   Future<void> _send() async {
@@ -96,6 +138,13 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
                 'imageUrl': _image.text.trim(),
                 'mediaUrl': _media.text.trim(),
                 'link': _link.text.trim(),
+                'audience': {
+                  'platform': _platform,
+                  'account': _account,
+                  'country': _country.text.trim(),
+                  'state': _state.text.trim(),
+                  'city': _city.text.trim(),
+                },
               }),
             )
             .timeout(const Duration(seconds: 20));
@@ -107,9 +156,11 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
                 ? data['error'] as String
                 : message);
         if (ok) {
-          for (final c in [_title, _body, _image, _media, _link]) {
+          for (final c in [_title, _body, _image, _media, _link, _country, _state, _city]) {
             c.clear();
           }
+          _platform = 'all';
+          _account = 'all';
           _confirming = false;
         }
       }
@@ -138,9 +189,10 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
             const Text(
-              'Goes to everyone with the app, and to every browser that has '
-              'allowed notifications — signed in or not. There is no way to '
-              'take one back, so read the preview.',
+              'You choose who gets it: the app, the website or both; people '
+              'signed in, people who are not, or everyone; and, if you like, '
+              'one country, state or city. There is no way to take one back, '
+              'so read the preview.',
               style: TextStyle(color: Cream.c400, fontSize: 13, height: 1.45),
             ),
             const SizedBox(height: 16),
@@ -160,6 +212,35 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
             _field(_link, 'Link (https, optional)', kMaxBroadcastUrl,
                 help: 'Where a tap goes. Leave it empty and a tap just opens '
                     'Mehfil with the message.'),
+            const SizedBox(height: 8),
+            const Text('Who gets it',
+                style: TextStyle(
+                    color: Cream.c50, fontSize: 15, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            _pick('Where', _platform, const {
+              'all': 'App and website',
+              'app': 'Android app only',
+              'web': 'Website only',
+            }, (v) => setState(() => _platform = v)),
+            _pick('Which people', _account, const {
+              'all': 'Everyone',
+              'member': 'Signed in only',
+              'guest': 'Not signed in only',
+            }, (v) => setState(() => _account = v)),
+            _field(_country, 'Country code (optional, like IN or US)', 2),
+            if (_country.text.trim().isNotEmpty) ...[
+              _field(_state, 'State code (optional, like PB or TN)', 3),
+              _field(_city, 'City (optional)', 40,
+                  help: 'Overrides the state. Only people whose connection '
+                      'places them there get it.'),
+            ],
+            Text('Goes to: $_summary',
+                style: const TextStyle(color: Cream.c200, fontSize: 13)),
+            const SizedBox(height: 4),
+            const Text(
+                'Place and sign-in targeting reach people on a current version '
+                'of Mehfil; older installs only get messages to everyone.',
+                style: TextStyle(color: Cream.c400, fontSize: 11.5)),
             const SizedBox(height: 20),
             const Text('What people will see',
                 style: TextStyle(
@@ -181,10 +262,10 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
               FilledButton(
                 onPressed:
                     problem != null ? null : () => setState(() => _confirming = true),
-                child: const Text('Send to everyone'),
+                child: const Text('Send'),
               )
             else ...[
-              const Text('This goes to every Mehfil user at once. Sure?',
+              Text('$_summary It goes out at once. Sure?',
                   style: TextStyle(color: Cream.c200, fontSize: 13.5)),
               const SizedBox(height: 10),
               Row(
@@ -233,6 +314,29 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
                 style: const TextStyle(
                     color: Cream.c600, fontSize: 11.5, height: 1.35)),
         ],
+      ),
+    );
+  }
+
+  Widget _pick(String label, String value, Map<String, String> options,
+      ValueChanged<String> onChanged) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: DropdownButtonFormField<String>(
+        value: value,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: Cream.c400, fontSize: 13),
+          border: const OutlineInputBorder(),
+        ),
+        items: [
+          for (final e in options.entries)
+            DropdownMenuItem(value: e.key, child: Text(e.value)),
+        ],
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
       ),
     );
   }

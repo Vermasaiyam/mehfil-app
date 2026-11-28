@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/broadcast.dart';
 import 'firebase_service.dart';
 import 'inbox_service.dart';
+import 'region.dart';
 
 /// MESSAGES FROM WHOEVER RUNS MEHFIL, to everyone who has it.
 ///
@@ -108,7 +111,15 @@ class PushService {
       // so the Notifications screen is not missing exactly the messages nobody
       // was there to see. Android draws those itself; this only keeps them.
       FirebaseMessaging.onBackgroundMessage(mehfilPushBackgroundHandler);
-      await FirebaseMessaging.instance.subscribeToTopic(topic);
+      await syncTopics();
+      // Keep the audience right as things change: signing in or out, and
+      // moving to another place (the region refreshes when the app returns).
+      regionNotifier.addListener(() => unawaited(syncTopics()));
+      try {
+        FirebaseAuth.instance
+            .authStateChanges()
+            .listen((_) => unawaited(syncTopics()));
+      } catch (_) {}
 
       FirebaseMessaging.onMessage.listen(
         (m) => _handle(m, opened: false),
@@ -123,6 +134,38 @@ class PushService {
       if (initial != null) _handle(initial, opened: true);
     } catch (e) {
       _log('not available: $e');
+    }
+  }
+
+  static const String _topicsKey = 'mehfil.push.topics.v1';
+
+  /// Subscribe to what describes this install — everyone, the app, signed in or
+  /// not, and the place — and leave what is no longer true, so a message aimed at
+  /// members, or at a city, reaches exactly them (and a traveller stops getting
+  /// the old city's news). The place topics come from the backend, which names
+  /// them, so the app and the website can never disagree.
+  Future<void> syncTopics() async {
+    if (!FirebaseService.enabled) return;
+    try {
+      final member = FirebaseAuth.instance.currentUser != null;
+      final want = <String>{
+        topic,
+        'p_app',
+        member ? 'u_member' : 'u_guest',
+        ...?regionNotifier.value?.topics,
+      };
+      final prefs = await SharedPreferences.getInstance();
+      final had = (prefs.getStringList(_topicsKey) ?? const <String>[]).toSet();
+      final m = FirebaseMessaging.instance;
+      for (final t in want.difference(had)) {
+        await m.subscribeToTopic(t);
+      }
+      for (final t in had.difference(want)) {
+        await m.unsubscribeFromTopic(t);
+      }
+      await prefs.setStringList(_topicsKey, want.toList());
+    } catch (e) {
+      _log('topics failed: $e');
     }
   }
 

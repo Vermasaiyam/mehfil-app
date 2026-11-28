@@ -17,11 +17,16 @@ import 'market.dart';
 /// Indian-language charts, so those are the shelves we can honestly fill.
 /// Mirrors the website's lib/region.ts.
 class Region {
-  const Region(this.country, this.state, [this.city = '', this.themes = const []]);
+  const Region(this.country, this.state,
+      [this.city = '', this.themes = const [], this.topics = const []]);
   final String country;
   final String state;
   final String city;
   final List<RegionTheme> themes;
+
+  /// The notification topics for this place, named by the backend so the app
+  /// and the website can never disagree about them.
+  final List<String> topics;
 }
 
 /// One shelf the backend chose for this place: a title and the artists to search.
@@ -72,8 +77,12 @@ Region? _decode(Object? j) {
         RegionTheme(t['title'] as String,
             [for (final a in t['seeds'] as List) a.toString()]),
   ];
+  final topics = <String>[
+    for (final t in (j['topics'] is List ? j['topics'] as List : const []))
+      if (t is String && RegExp(r'^[A-Za-z0-9_]{1,60}$').hasMatch(t)) t,
+  ];
   return Region(country, (j['region'] ?? '').toString(),
-      (j['city'] ?? '').toString(), themes);
+      (j['city'] ?? '').toString(), themes, topics);
 }
 
 /// Read the saved region at once, then refresh from the backend. Fails open:
