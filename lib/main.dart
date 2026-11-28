@@ -453,6 +453,9 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
   // When the app last went to background — to tell a short switch-away from a
   // long one (a long one likely expired the paused stream URL). See freshenAfterBackground.
   DateTime? _pausedAt;
+  // The activity was destroyed (swiped from recents) while the process and its
+  // shared engine lived on: the next resume is a NEW visit, and starts at Home.
+  bool _wasDetached = false;
 
   @override
   void initState() {
@@ -748,6 +751,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // it and the periodic push while listening has already covered all but
       // the last half hour — so this is the last, cheap, best-effort send.
       _pausedAt = DateTime.now();
+      if (state == AppLifecycleState.detached) _wasDetached = true;
       unawaited(_controller.pushToAccount());
     } else if (state == AppLifecycleState.resumed) {
       // Re-read connectivity first: after a long background the OS may not have
@@ -762,6 +766,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // stream URL likely expired, drop the stale source so the next play
       // re-resolves it fresh (rather than erroring and dead-ending to silence).
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
+      // A new visit: reopened after being swiped away (always Home), or after a
+      // real absence. The corner reel the listener closed comes back with it.
+      final newVisit = _wasDetached;
+      _wasDetached = false;
+      if (newVisit) openPagePath('/');
+      if (newVisit || away >= const Duration(seconds: 30)) adsService.reopenCorner();
       unawaited(_controller.freshenAfterBackground(away));
       // Coming back after the day's target hour reconciles once — a phone left
       // open across midnight, or reopened next morning, still catches up.

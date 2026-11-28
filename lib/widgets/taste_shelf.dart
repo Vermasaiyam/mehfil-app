@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../data/taste_genres.dart';
 import '../models/track.dart';
+import '../services/blocklist_service.dart';
 import '../services/daily_mix.dart';
 import '../services/settings_service.dart';
 import '../state/player_controller.dart';
@@ -160,18 +161,25 @@ class _ArtistShelvesState extends State<ArtistShelves> {
   // would restart the search on every rebuild (every scroll tick).
   List<({String artist, Future<List<Track>> future})> _shelves = const [];
   List<String> _artists = const [];
+  Future<List<List<Track>>>? _all; // built once with the shelves, not in build()
   int _loadedVersion = -1;
 
   Future<void> _reload() async {
-    final artists = await context.read<PlayerController>().topArtists();
+    // Four candidates, two shown: an artist whose songs the listener has mostly
+    // blocked drops out and the next one takes the place.
+    final artists = await context.read<PlayerController>().topArtists(limit: 4);
     if (!mounted) return;
     // Only rebuild the (network-fetching) futures when the top artists actually
     // change, so a recVersion bump that doesn't move the top-2 doesn't refetch.
     if (listEquals(artists, _artists)) return;
     _artists = artists;
-    setState(() => _shelves = [
-          for (final a in artists) (artist: a, future: searchSeeds(context, [a])),
-        ]);
+    final shelves = [
+      for (final a in artists) (artist: a, future: searchSeeds(context, [a])),
+    ];
+    setState(() {
+      _shelves = shelves;
+      _all = Future.wait([for (final s in shelves) s.future]);
+    });
   }
 
   @override
@@ -184,12 +192,32 @@ class _ArtistShelvesState extends State<ArtistShelves> {
       _reload();
     }
     if (_shelves.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final s in _shelves)
-          TrackCarousel(title: 'Because you listened to ${s.artist}', future: s.future),
-      ],
+    return FutureBuilder<List<List<Track>>>(
+      future: _all,
+      builder: (context, snap) {
+        final lists = snap.data;
+        if (lists == null) return const SizedBox.shrink();
+        return ValueListenableBuilder<int>(
+          valueListenable: BlocklistService.instance.revision,
+          builder: (context, _, __) {
+            final shown = <Widget>[];
+            for (var i = 0; i < _shelves.length && shown.length < 2; i++) {
+              final tracks = lists[i];
+              final blocked =
+                  tracks.where(BlocklistService.instance.isBlocked).length;
+              // 4 or more blocked, or most of the row: it would read as "we
+              // think you like this" over songs the listener said no to.
+              if (blocked >= 4 || blocked * 2 > tracks.length) continue;
+              shown.add(TrackCarousel(
+                  title: 'Because you listened to ${_shelves[i].artist}',
+                  future: Future.value(tracks)));
+            }
+            if (shown.isEmpty) return const SizedBox.shrink();
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: shown);
+          },
+        );
+      },
     );
   }
 }

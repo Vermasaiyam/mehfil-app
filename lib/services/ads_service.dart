@@ -62,6 +62,13 @@ class AdsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The app is opened again: the corner reel comes back.
+  void reopenCorner() {
+    if (!_cornerClosed) return;
+    _cornerClosed = false;
+    notifyListeners();
+  }
+
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     if (usingOverride) {
