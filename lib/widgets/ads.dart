@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../main.dart' show audioHandler;
 import '../models/ad_config.dart';
 import '../services/audio_handler.dart';
 import '../services/ads_service.dart';
@@ -54,6 +55,7 @@ class AdCreative extends StatefulWidget {
     this.showCtaInside = true,
     this.compact = false,
     this.onTapOverride,
+    this.withSound = false,
   });
 
   final AdItem item;
@@ -72,6 +74,11 @@ class AdCreative extends StatefulWidget {
   final bool compact;
   final VoidCallback? onTapOverride;
 
+  /// A video plays WITH its sound (the enlarged corner reel), with a mute
+  /// button on it. The song pauses meanwhile and comes back on close. Every
+  /// other slot stays muted so an ad never interrupts the music.
+  final bool withSound;
+
   @override
   State<AdCreative> createState() => _AdCreativeState();
 }
@@ -79,6 +86,10 @@ class AdCreative extends StatefulWidget {
 class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
   VideoPlayerController? _video;
   bool _resumed = true;
+  bool _muted = false;
+  bool _slow = false; // the clip has not loaded in 10 s: show the card
+  Timer? _slowTimer;
+  bool _pausedMusic = false;
 
   @override
   void initState() {
@@ -105,6 +116,8 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _slowTimer?.cancel();
+    if (_pausedMusic && audioHandler.mediaItem.value != null) audioHandler.play();
     _disposeVideo();
     super.dispose();
   }
@@ -113,15 +126,24 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
     if (!widget.item.isVideo || widget.item.url.isEmpty) return;
     final c = VideoPlayerController.networkUrl(Uri.parse(widget.item.url));
     _video = c;
+    _slow = false;
+    _slowTimer?.cancel();
+    _slowTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && !(_video?.value.isInitialized ?? false)) setState(() => _slow = true);
+    });
     c.initialize().then((_) {
       if (!mounted || _video != c) {
         c.dispose();
         return;
       }
-      // Muted, always: an ad must never duck or interrupt the music.
+      // Muted unless asked: an ad must never duck or interrupt the music.
       c
-        ..setVolume(0)
+        ..setVolume(widget.withSound && !_muted ? 1 : 0)
         ..setLooping(true);
+      if (widget.withSound && !_muted && audioHandler.player.playing) {
+        _pausedMusic = true;
+        audioHandler.pause();
+      }
       _syncVideo();
       setState(() {});
     }).catchError((_) {
@@ -156,6 +178,26 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
           fit: StackFit.passthrough,
           children: [
             _content(),
+            if (widget.withSound && (_video?.value.isInitialized ?? false))
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: GestureDetector(
+                  onTap: () {
+                    setState(() => _muted = !_muted);
+                    _video?.setVolume(_muted ? 0 : 1);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(
+                        color: Colors.black54, shape: BoxShape.circle),
+                    child: Icon(
+                        _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                        size: 20,
+                        color: Colors.white),
+                  ),
+                ),
+              ),
             if (widget.showSponsored)
               Positioned(
                 // On a 50-high banner the card is one line of text starting at
@@ -212,7 +254,20 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
     // arrives on a slow or filtered network — used to leave a dead rectangle
     // sitting in the layout. Show the card instead: an ad that cannot load
     // should look like the default ad, never like a hole.
-    final waiting = item.isVideo && !(_video?.value.isInitialized ?? false);
+    final loaded = _video?.value.isInitialized ?? false;
+    // Still fetching (and not yet slow): a plain dark frame with a spinner,
+    // NOT the default card, which flashed for a few seconds before the video.
+    if (item.isVideo && !loaded && _video != null && !_slow) {
+      return Container(
+        color: AppInk.c700,
+        alignment: Alignment.center,
+        child: const SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white54)),
+      );
+    }
+    final waiting = item.isVideo && !loaded;
     if (item.isBuiltin || waiting) {
       return _HouseCard(
           item: item, compact: widget.compact, showCta: widget.showCtaInside);
@@ -848,7 +903,7 @@ class _AdModalState extends State<_AdModal> {
                     // action here; a pill inside the poster as well is the
                     // same offer twice.
                     showCtaInside: false,
-
+                    withSound: widget.format == 'corner',
                   ),
                 ),
                 if (_closable)

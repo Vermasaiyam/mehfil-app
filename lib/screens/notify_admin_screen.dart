@@ -4,7 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:flutter/services.dart';
+
 import '../config.dart';
+import '../page_links.dart';
 import '../models/broadcast.dart';
 import '../services/profanity.dart';
 import '../theme.dart';
@@ -212,6 +215,7 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
             _field(_link, 'Link (https, optional)', kMaxBroadcastUrl,
                 help: 'Where a tap goes. Leave it empty and a tap just opens '
                     'Mehfil with the message.'),
+            _pageLinks(),
             const SizedBox(height: 8),
             const Text('Who gets it',
                 style: TextStyle(
@@ -286,6 +290,50 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// Every screen's link, to copy into the Link box above.
+  Widget _pageLinks() {
+    final base = AppConfig.backendUrl.replaceAll(RegExp(r'/+$'), '');
+    String url(PageLink l) => '$base${l.path == '/' ? '' : l.path}';
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Links to every screen',
+            style: TextStyle(color: Cream.c200, fontSize: 14)),
+        children: [
+          for (final l in pageLinks)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Cream.c200, fontSize: 13.5)),
+              subtitle: Text(
+                  url(l) +
+                      (l.where == 'app'
+                          ? ' · app only'
+                          : l.where == 'web'
+                              ? ' · website only'
+                              : ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Cream.c400, fontSize: 12)),
+              trailing: IconButton(
+                tooltip: 'Copy link',
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: url(l)));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Link copied')));
+                },
+              ),
+            ),
+        ],
       ),
     );
   }

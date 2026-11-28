@@ -488,6 +488,7 @@ class _ReelState extends State<_Reel> {
                 ),
 
                 // ── the controls ───────────────────────────────────────────
+                if (item.isVideo)
                 Positioned(
                   right: 10,
                   bottom: 120,

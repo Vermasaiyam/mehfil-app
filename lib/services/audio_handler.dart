@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File;
+import 'dart:io' show File, Platform, exit;
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -2397,6 +2397,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       await onPlaybackGone?.call();
     } catch (_) {/* a widget must never hold up a shutdown */}
     await super.onTaskRemoved();
+    // End the process. The playback service kept it (and the Flutter engine,
+    // with the tab and screens the listener had open) alive after the swipe, so
+    // the next launch re-attached to that old state instead of starting at Home.
+    if (Platform.isAndroid) {
+      Future<void>.delayed(const Duration(milliseconds: 300), () => exit(0));
+    }
   }
 
   /// Called once playback is over for good — the app swiped out of recents —

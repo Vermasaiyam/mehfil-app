@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import 'config.dart';
 import 'nav.dart';
+import 'page_links.dart';
 import 'screens/force_update_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/merge_dialog.dart';
@@ -904,6 +905,12 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // Our Spotlight page IS the app's Spotlight tab.
     if (Uri.tryParse(url)?.path == '/spotlight') {
       tabRequest.value = 3;
+      return;
+    }
+    // Every other screen has its own link too (see page_links.dart).
+    final uri = Uri.tryParse(url);
+    if (uri != null && AppConfig.isOwnHost(uri.host) && uri.queryParameters.isEmpty &&
+        openPagePath(uri.path)) {
       return;
     }
     // A "share all playlists" link carries the whole library — a short ?s=code

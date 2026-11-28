@@ -125,6 +125,10 @@ class DeepLinkService {
       if (uri.host == 'spotlight' || uri.path == '/spotlight') {
         return '${AppConfig.backendUrl}/spotlight';
       }
+      // mehfil://recap, mehfil://insights … → the same page on our site.
+      if (uri.host.isNotEmpty && uri.host != 'open' && uri.query.isEmpty) {
+        return '${AppConfig.backendUrl}/${uri.host}';
+      }
       // mehfil://open?list=…  /  mehfil://open?v=…  → hand over just the query.
       if (uri.query.isNotEmpty) return 'https://x/?${uri.query}';
       return uri.path.replaceFirst('/', '');
