@@ -786,6 +786,24 @@ Redmi). `openWebsiteDownload()` did exactly that. So:
     and `setPackage`s the intent so our own handler never sees it;
   * somebody else's page → the browser, like every other app.
 
+## Memory: why reels are asked for at phone size
+
+v1.7.0 crashed on a Vivo V2576 (Android 16) with `OutOfMemoryError: Failed to
+allocate … 15KB until OOM, target footprint 268435456` and a SIGABRT. The
+256 MB is the app's JAVA heap, and 213 threads were alive 34 seconds after
+launch — 24 of them MediaCodec threads. The first uploaded reel was 23 MB of
+full-resolution video; the video player keeps what it is playing in that heap,
+and swiping creates the next player before the last is gone.
+
+Two changes: `android:largeHeap="true"` (the ceiling, roughly double), and
+`reelMediaUrl` (`models/ad_config.dart`, twin `lib/adsConfig.ts`), which asks
+Cloudinary for the same file at 720 px wide (images 1080) by inserting a
+transformation after `/upload/`. Only a plain versioned URL is rewritten — one
+that already carries a transformation was chosen by whoever wrote it and is
+left exactly as given, as is any other host. Reel images also decode at no more
+than 1080 px (`memCacheWidth`). Not verified on that phone: the cause is read
+from the crash dump and the file sizes, not reproduced.
+
 ## Ads, and the switch that has to leave no trace
 
 One Firestore document, `config/ads`, decides everything a listener can see:
@@ -922,3 +940,10 @@ pause button is worse than no ad.
   nothing ever errors. `test/notification_receivers_test.dart` guards it.
   `show()` is unaffected, which is why the download/update/jam notifications
   worked throughout and only the scheduled ones were missing.
+
+## Storage and data: what was cut and why
+- Songs are fetched at 160 kbps (was 320 when the flag was on). Measured on one real track: 96=3.19 MB, 160=5.29 MB, 320=10.53 MB. Halves downloads and the cache.
+- Auto audio cache has a 400 MB ceiling on top of the 300-file one; pinned downloads are never evicted.
+- `UpdateService.sweepLeftovers()` runs at launch and deletes old update APKs and staged downloads; songs live in `mehfil_audio` and survive updates, so storage does not double.
+- Reels load the lite rendition (`q_auto:low,w_480`) off wifi or on a poor network, show an offline state, time out after 25 s, and retry on tap or when the connection returns.
+- Not device-tested: 160 kbps playback, the sweep, the OOM fix on the Vivo.
