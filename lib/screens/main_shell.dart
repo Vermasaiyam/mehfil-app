@@ -135,17 +135,37 @@ class _MainShellState extends State<MainShell> {
   @override
   void dispose() {
     tabRequest.removeListener(_onTabRequest);
+    try {
+      context.read<AdsService>().removeListener(_onTabRequest);
+    } catch (_) {}
     _pageController.dispose();
     super.dispose();
   }
 
   /// Land on the tab something outside asked for (Spotlight, from a
   /// notification), closing anything open on top of the shell first.
+  DateTime? _tabWaitSince;
+
   void _onTabRequest() {
     final t = tabRequest.value;
     if (t == null || !mounted) return;
+    final ads = context.read<AdsService>();
+    if (t == 3 && ads.config.creativesFor('reels').isEmpty) {
+      // Cold start: the ads config may not have loaded yet. Keep the request
+      // and retry when it arrives, for at most 30 s.
+      _tabWaitSince ??= DateTime.now();
+      if (DateTime.now().difference(_tabWaitSince!) > const Duration(seconds: 30)) {
+        tabRequest.value = null;
+        _tabWaitSince = null;
+        return;
+      }
+      ads.removeListener(_onTabRequest);
+      ads.addListener(_onTabRequest);
+      return;
+    }
+    context.read<AdsService>().removeListener(_onTabRequest);
+    _tabWaitSince = null;
     tabRequest.value = null;
-    if (t == 3 && context.read<AdsService>().config.creativesFor('reels').isEmpty) return;
     navigatorKey.currentState?.popUntil((r) => r.isFirst);
     _goToTab(t);
   }

@@ -77,7 +77,11 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
     // Going to the background with the sound on is the one case where the
     // music should come straight back: the reel has stopped making any.
     if (!resumed) {
-      _restoreMusic();
+      // Let the reel release the audio focus first, or the song's play()
+      // loses it to the still-playing video and the music stays silent.
+      Future.delayed(const Duration(milliseconds: 400), () {
+        if (!_resumed) _restoreMusic();
+      });
     } else if (widget.active) {
       _takeMusic(); // back in front on this tab: the feed owns the sound again
     }
@@ -103,6 +107,10 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
   void _restoreMusic() {
     if (!_pausedMusic) return;
     _pausedMusic = false;
+    // The listener may have swiped the mini player away meanwhile: with the
+    // queue gone there is nothing to resume, and play() would bring a stale
+    // notification and widget back with no mini bar in the app.
+    if (audioHandler.mediaItem.value == null) return;
     audioHandler.play();
   }
 

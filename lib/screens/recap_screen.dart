@@ -275,6 +275,10 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
       if (p != null && p.hasData) _Slide(() => _whenYouListen(d, p), topTrack),
       if (p != null && (p.discoveries > 0 || p.longestStreak > 0))
         _Slide(() => _yourRun(p), topTrack),
+      if (p != null && p.topArtists.isNotEmpty)
+        _Slide(() => _numberOneArtist(p), _artistSong(p) ?? topTrack),
+      if (p != null && p.sessions > 0) _Slide(() => _sessions(p), topTrack),
+      if (d.likedCount > 0) _Slide(() => _liked(d, p), topTrack),
       _Slide(() => _summary(d), topTrack),
     ];
   }
@@ -760,6 +764,72 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
           if (p.hourly.isNotEmpty) _statLine(_hourLabel(p.favoriteHour), 'is when you press play the most'),
           if (p.weekday.isNotEmpty) _statLine(_weekdays[p.favoriteWeekday], 'is your usual listening day'),
           if (d.uniqueArtists > 0) _statLine('${d.uniqueArtists} artists', 'you listened to'),
+        ],
+      ),
+    );
+  }
+
+  /// Your number-one artist, on a card of their own.
+  Widget _numberOneArtist(PlayStats p) {
+    final a = p.topArtists.first;
+    return _story(
+      grad: const [Color(0xFF5B3A8E), Color(0xFF110A1A)],
+      nowPlaying: _np(p),
+      focal: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Your number one artist',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 18)),
+          const SizedBox(height: 16),
+          _cover(null, a.artist, 168, circle: true),
+          const SizedBox(height: 18),
+          Text(a.artist,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900, height: 1.05)),
+          const SizedBox(height: 8),
+          Text('${a.songs} of their songs on your list',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 16)),
+        ],
+      ),
+    );
+  }
+
+  /// How you sit down to listen: sessions, the longest one, the usual length.
+  Widget _sessions(PlayStats p) {
+    return _story(
+      grad: const [Color(0xFF7A4A1E), Color(0xFF160E0A)],
+      nowPlaying: _np(p),
+      focal: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Your sittings',
+              style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          _statLine('${p.sessions}', 'times you sat down to listen'),
+          if (p.longestSessionMin > 0) _statLine('${p.longestSessionMin} min', 'your longest sitting'),
+          if (p.avgSessionMin > 0) _statLine('${p.avgSessionMin} min', 'is how long a sitting usually lasts'),
+        ],
+      ),
+    );
+  }
+
+  /// Songs you loved.
+  Widget _liked(Insights d, PlayStats? p) {
+    return _story(
+      grad: const [Color(0xFF8E2438), Color(0xFF1A0A10)],
+      nowPlaying: _np(p),
+      focal: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Songs you loved',
+              style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          _statLine('${d.likedCount}', 'songs you liked'),
+          if (d.activeDays > 0) _statLine('${d.activeDays} days', 'you spent here'),
         ],
       ),
     );
