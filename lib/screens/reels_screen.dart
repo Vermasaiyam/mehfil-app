@@ -264,7 +264,10 @@ class _ReelState extends State<_Reel> {
     }
     if (!mounted) return;
     final c = VideoPlayerController.networkUrl(
-        Uri.parse(reelMediaUrl(widget.item.url, video: true, lite: lite)));
+        Uri.parse(reelMediaUrl(widget.item.url, video: true, lite: lite)),
+        // The feed pauses and restores the song itself; it must not also grab
+        // audio focus, which paused the song even while the reels were muted.
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
     _video = c;
     c.addListener(_onVideo);
     setState(() {

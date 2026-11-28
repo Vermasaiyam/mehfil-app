@@ -124,7 +124,10 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
 
   void _loadVideo() {
     if (!widget.item.isVideo || widget.item.url.isEmpty) return;
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.item.url));
+    // mixWithOthers: a muted ad must not take audio focus — play() on cover or
+    // uncover (opening or closing the full player) paused the song.
+    final c = VideoPlayerController.networkUrl(Uri.parse(widget.item.url),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
     _video = c;
     _slow = false;
     _slowTimer?.cancel();
