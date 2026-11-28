@@ -189,6 +189,26 @@ class ModerationService {
   Future<bool> deleteReport(String id) =>
       _guard(_db.collection('errors').doc(id).delete());
 
+  /// Delete many for good, in batches (a batch holds at most 500 writes).
+  /// Returns the ids that actually went, so the list drops exactly those.
+  Future<Set<String>> deleteMany(String collection, List<String> ids) async {
+    final gone = <String>{};
+    try {
+      for (var i = 0; i < ids.length; i += 400) {
+        final chunk = ids.sublist(i, i + 400 > ids.length ? ids.length : i + 400);
+        final batch = _db.batch();
+        for (final id in chunk) {
+          batch.delete(_db.collection(collection).doc(id));
+        }
+        await batch.commit();
+        gone.addAll(chunk);
+      }
+    } catch (_) {
+      // Whatever committed is in `gone`; the rest stays on the list.
+    }
+    return gone;
+  }
+
   /// False rather than an exception: every caller is a button, and a button
   /// that throws is worse than one that says it did not work.
   Future<bool> _guard(Future<void> op) async {

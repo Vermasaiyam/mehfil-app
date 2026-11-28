@@ -109,6 +109,39 @@ class _ModerationAdminScreenState extends State<ModerationAdminScreen>
       ) ??
       false;
 
+  /// Delete everything currently listed, after saying how many. What goes is
+  /// exactly what is on screen (the hidden toggle and the report filter apply),
+  /// and the list drops only what was really deleted.
+  Future<void> _deleteAll(String what, String collection, List<String> ids) async {
+    if (ids.isEmpty) return;
+    final yes = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Delete all ${ids.length} $what for good?'),
+            content: const Text('There is no undo.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Keep them')),
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Delete all')),
+            ],
+          ),
+        ) ??
+        false;
+    if (!yes || !mounted) return;
+    final gone = await ModerationService.instance.deleteMany(collection, ids);
+    if (!mounted) return;
+    setState(() {
+      _reviews = _reviews?.where((r) => !gone.contains(r.id)).toList();
+      _reports = _reports?.where((r) => !gone.contains(r.id)).toList();
+    });
+    _say(gone.length == ids.length
+        ? '${gone.length} $what deleted'
+        : 'Deleted ${gone.length} of ${ids.length}');
+  }
+
   List<Review> get _shownReviews =>
       (_reviews ?? const <Review>[]).where((r) => _showHidden || !r.hidden).toList();
 
@@ -174,6 +207,12 @@ class _ModerationAdminScreenState extends State<ModerationAdminScreen>
               label: 'Copy all',
               onTap: () => _copy(shown.map(reviewText).join('\n\n———\n\n'),
                   '${shown.length} reviews'),
+            ),
+          if (shown.isNotEmpty)
+            _BarButton(
+              label: 'Delete all',
+              onTap: () => _deleteAll(
+                  'reviews', 'feedback', [for (final r in shown) r.id]),
             ),
         ]),
         Expanded(
@@ -291,6 +330,12 @@ class _ModerationAdminScreenState extends State<ModerationAdminScreen>
               label: 'Copy all',
               onTap: () => _copy(shown.map(reportText).join('\n\n———\n\n'),
                   '${shown.length} reports'),
+            ),
+          if (shown.isNotEmpty)
+            _BarButton(
+              label: 'Delete all',
+              onTap: () => _deleteAll(
+                  'reports', 'errors', [for (final e in shown) e.id]),
             ),
         ]),
         Expanded(
