@@ -13,6 +13,11 @@ class AudioCache {
   static const _idsKey = 'mehfil.audioCache.ids';
   static const _pinnedKey = 'mehfil.audioCache.pinned';
   static const _maxFiles = 300; // a generous ceiling; oldest evicted
+  // ...AND A CEILING IN BYTES. A count alone is no bound at all: 300 songs at
+  // 320 kbps was ~3 GB of automatic cache nobody asked for. Past this, the
+  // oldest play-and-forget files go whatever their number. Downloads the
+  // listener chose to keep (pinned) are never counted and never dropped.
+  static const _maxBytes = 400 * 1024 * 1024;
 
   Directory? _dir;
   Set<String> _ids = {};
@@ -121,10 +126,25 @@ class AudioCache {
   /// Pure and deterministic, so the policy is testable without a filesystem.
   @visibleForTesting
   static List<String> evictionTargets(
-      List<String> idsOldestFirst, Set<String> pinned, int max) {
+      List<String> idsOldestFirst, Set<String> pinned, int max,
+      {Map<String, int>? sizes, int? maxBytes}) {
     final evictable = idsOldestFirst.where((id) => !pinned.contains(id)).toList();
     final over = evictable.length - max;
-    return over <= 0 ? const [] : evictable.take(over).toList();
+    final out = over <= 0 ? <String>[] : evictable.take(over).toList();
+    // Then by size: drop oldest-first until what is left fits. Only when sizes
+    // are given, so the count-only policy (and its tests) is unchanged.
+    if (sizes != null && maxBytes != null) {
+      final gone = out.toSet();
+      var kept = evictable.where((id) => !gone.contains(id)).fold<int>(0, (a, id) => a + (sizes[id] ?? 0));
+      for (final id in evictable) {
+        if (kept <= maxBytes) break;
+        if (gone.add(id)) {
+          out.add(id);
+          kept -= sizes[id] ?? 0;
+        }
+      }
+    }
+    return out;
   }
 
   /// Keep the cache bounded: drop the oldest files past the ceiling.
@@ -147,17 +167,21 @@ class AudioCache {
     try {
       final dir = await _cacheDir();
       final dated = <({File file, DateTime modified})>[];
+      final sizes = <String, int>{};
       await for (final entry in dir.list()) {
         if (entry is! File) continue;
         try {
-          dated.add((file: entry, modified: (await entry.stat()).modified));
+          final st = await entry.stat();
+          dated.add((file: entry, modified: st.modified));
+          sizes[entry.uri.pathSegments.last] = st.size;
         } catch (_) {
           // Vanished mid-walk (a concurrent clear) — it needs no eviction.
         }
       }
       dated.sort((a, b) => a.modified.compareTo(b.modified));
       final targets = evictionTargets(
-              dated.map((e) => e.file.uri.pathSegments.last).toList(), _pinned, _maxFiles)
+              dated.map((e) => e.file.uri.pathSegments.last).toList(), _pinned, _maxFiles,
+              sizes: sizes, maxBytes: _maxBytes)
           .toSet();
       if (targets.isEmpty) return;
       for (final e in dated) {

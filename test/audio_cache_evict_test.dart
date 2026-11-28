@@ -25,4 +25,24 @@ void main() {
       expect(AudioCache.evictionTargets(['a', 'b', 'c'], {'a', 'b', 'c'}, 1), isEmpty);
     });
   });
+
+  group('AudioCache.evictionTargets by size', () {
+    test('drops the oldest until what is left fits, sparing downloads', () {
+      final sizes = {'a': 100, 'b': 100, 'c': 100, 'd': 100};
+      // 'a' is a pinned download: never counted, never dropped.
+      final t = AudioCache.evictionTargets(['a', 'b', 'c', 'd'], {'a'}, 300,
+          sizes: sizes, maxBytes: 200);
+      expect(t, ['b']);
+    });
+    test('under the byte ceiling nothing goes, whatever the count', () {
+      final t = AudioCache.evictionTargets(['a', 'b'], {}, 300,
+          sizes: {'a': 10, 'b': 10}, maxBytes: 1000);
+      expect(t, isEmpty);
+    });
+    test('count and size both apply without listing a file twice', () {
+      final t = AudioCache.evictionTargets(['a', 'b', 'c'], {}, 2,
+          sizes: {'a': 100, 'b': 100, 'c': 100}, maxBytes: 100);
+      expect(t, ['a', 'b']);
+    });
+  });
 }

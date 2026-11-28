@@ -213,9 +213,13 @@ class JioSaavnService {
         return null;
       }
       var url = _decrypt(enc);
-      // Upgrade to 320 kbps when the song offers it (URLs default to _96).
+      // Upgrade from the 96 kbps default when the song offers better — to 160,
+      // NOT 320. Measured on one song: 5.3 MB at 160 against 10.5 MB at 320,
+      // and every song is stored for offline and streamed over mobile data.
+      // 160 kbps AAC is not distinguishable from 320 on a phone speaker or
+      // earphones; the extra half is storage and data spent on nothing.
       final has320 = info['320kbps'] == true || info['320kbps'] == 'true';
-      if (has320) url = url.replaceFirst('_96.mp4', '_320.mp4');
+      if (has320) url = url.replaceFirst('_96.mp4', '_160.mp4');
       mlog('jiosaavn', 'match "${song['title']}" ${has320 ? "320" : "96"}k q="$q"');
       return url;
     } catch (e) {
@@ -552,7 +556,7 @@ class JioSaavnService {
       try {
         url = _decrypt(enc);
         final has320 = info['320kbps'] == true || info['320kbps'] == 'true';
-        if (has320) url = url.replaceFirst('_96.mp4', '_320.mp4');
+        if (has320) url = url.replaceFirst('_96.mp4', '_160.mp4'); // see above: half the bytes
       } catch (_) {
         url = null; // couldn't decrypt — play falls back to a fresh resolve
       }
