@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
@@ -7,6 +10,7 @@ import '../main.dart' show audioHandler;
 import '../models/ad_config.dart';
 import '../services/ads_service.dart';
 import '../services/deep_link_service.dart' show openLink;
+import '../services/network_quality.dart';
 import '../theme.dart';
 
 /// THE SPOTLIGHT FEED — the fourth tab, swiped like Instagram's reels.
@@ -191,6 +195,12 @@ class _ReelState extends State<_Reel> {
   bool _heldPaused = false;
   bool _failed = false;
 
+  /// No connection when this reel went to load. Not an error: it loads by
+  /// itself the moment the connection returns, and says so meanwhile.
+  bool _offline = false;
+  bool _buffering = false;
+  bool _retryQueued = false;
+
   @override
   void initState() {
     super.initState();
@@ -201,10 +211,12 @@ class _ReelState extends State<_Reel> {
   void didUpdateWidget(covariant _Reel old) {
     super.didUpdateWidget(old);
     if (old.item.url != widget.item.url) {
+      _video?.removeListener(_onVideo);
       _video?.dispose();
       _video = null;
       _heldPaused = false;
       _failed = false;
+      _offline = false;
       _load();
     }
     if (!old.active && widget.active) _heldPaused = false;
@@ -213,27 +225,96 @@ class _ReelState extends State<_Reel> {
 
   @override
   void dispose() {
+    _video?.removeListener(_onVideo);
     _video?.dispose();
     super.dispose();
   }
 
-  void _load() {
+  Future<void> _load() async {
     if (!widget.item.isVideo || widget.item.url.isEmpty) return;
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.item.url));
+    final net = context.read<NetworkQualityService>();
+    // OFFLINE: do not even try. A request that cannot succeed only leaves a
+    // spinner that never ends; say so, and the build below retries on its own
+    // when the connection is back.
+    if (!net.online) {
+      setState(() {
+        _offline = true;
+        _failed = false;
+      });
+      return;
+    }
+    // THE LIGHT VERSION on anything but a good connection, and on mobile data
+    // whatever its quality: a reel is optional, so it should never be what eats
+    // somebody's data plan or stalls on a weak signal.
+    var lite = net.quality != NetworkQuality.good;
+    if (!lite) {
+      try {
+        final conn = await Connectivity().checkConnectivity();
+        lite = !(conn.contains(ConnectivityResult.wifi) ||
+            conn.contains(ConnectivityResult.ethernet));
+      } catch (_) {/* unknown: keep the standard version */}
+    }
+    if (!mounted) return;
+    final c = VideoPlayerController.networkUrl(
+        Uri.parse(reelMediaUrl(widget.item.url, video: true, lite: lite)));
     _video = c;
-    c.initialize().then((_) {
-      if (!mounted || _video != c) {
-        c.dispose();
-        return;
-      }
-      c.setLooping(true);
-      _sync();
-      setState(() {});
-    }).catchError((_) {
-      // A clip that will not load shows its words on a plain backdrop rather
-      // than a black rectangle the listener cannot tell from a broken app.
-      if (mounted && _video == c) setState(() => _failed = true);
+    c.addListener(_onVideo);
+    setState(() {
+      _offline = false;
+      _failed = false;
     });
+    try {
+      // A connection that accepts the request and then goes quiet would
+      // otherwise leave the spinner up for good.
+      await c.initialize().timeout(const Duration(seconds: 25));
+    } catch (_) {
+      // A clip that will not load says so, with a way to try again, instead of
+      // a black rectangle the listener cannot tell from a broken app.
+      if (mounted && _video == c) {
+        c.removeListener(_onVideo);
+        unawaited(c.dispose());
+        setState(() {
+          _video = null;
+          _failed = true;
+        });
+      }
+      return;
+    }
+    if (!mounted || _video != c) {
+      unawaited(c.dispose());
+      return;
+    }
+    c.setLooping(true);
+    _sync();
+    setState(() {});
+  }
+
+  /// Follows the controller for the two things the picture cannot say itself:
+  /// it stopped to buffer (weak signal), or the stream died after it started
+  /// (the connection dropped mid-reel).
+  void _onVideo() {
+    final c = _video;
+    if (c == null || !mounted) return;
+    final v = c.value;
+    if (v.hasError && !_failed) {
+      setState(() => _failed = true);
+    } else if (v.isBuffering != _buffering) {
+      setState(() => _buffering = v.isBuffering);
+    }
+  }
+
+  /// Try again from scratch — a tap on a reel that did not load, or the
+  /// connection coming back.
+  void _retry() {
+    _video?.removeListener(_onVideo);
+    unawaited(_video?.dispose());
+    _video = null;
+    setState(() {
+      _failed = false;
+      _offline = false;
+      _buffering = false;
+    });
+    _load();
   }
 
   /// Make the controller agree with what the screen is doing.
@@ -253,6 +334,7 @@ class _ReelState extends State<_Reel> {
   }
 
   void _tap() {
+    if ((_failed || _offline) && widget.item.isVideo) return _retry();
     if (_video == null) return;
     setState(() => _heldPaused = !_heldPaused);
     _sync();
@@ -277,6 +359,15 @@ class _ReelState extends State<_Reel> {
   @override
   Widget build(BuildContext context) {
     _sync();
+    // The connection came back while this reel was waiting for one.
+    final online = context.watch<NetworkQualityService>().online;
+    if (online && _offline && !_retryQueued) {
+      _retryQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _retryQueued = false;
+        if (mounted && _offline) _retry();
+      });
+    }
     final item = widget.item;
     final c = _video;
     final ready = c != null && c.value.isInitialized;
@@ -301,14 +392,30 @@ class _ReelState extends State<_Reel> {
             )
           else if (item.isImage)
             CachedNetworkImage(
-              imageUrl: item.url,
+              imageUrl: reelMediaUrl(item.url,
+                  video: false,
+                  lite: context.read<NetworkQualityService>().quality != NetworkQuality.good),
+              memCacheWidth: 1080,
               fit: BoxFit.cover,
               placeholder: (_, __) => const ColoredBox(color: Colors.black),
               errorWidget: (_, __, ___) => const _Backdrop(),
             )
-          else if (_failed)
+          else if (_failed || _offline)
             const _Backdrop()
           else
+            const Center(
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+
+          // What went wrong, and what to do about it — or, on a weak signal, that
+          // it is working on it.
+          if (_failed || _offline)
+            Center(child: _Unavailable(offline: _offline))
+          else if (_buffering && ready)
             const Center(
               child: SizedBox(
                 width: 28,
@@ -476,6 +583,34 @@ class _ReelState extends State<_Reel> {
 
 /// A plain backdrop for a reel whose picture will not load — its words still
 /// read, which is the whole point of the creative.
+class _Unavailable extends StatelessWidget {
+  const _Unavailable({required this.offline});
+
+  final bool offline;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(offline ? Icons.wifi_off_rounded : Icons.refresh_rounded,
+                size: 40, color: Colors.white70),
+            const SizedBox(height: 8),
+            Text(
+              offline
+                  ? "You're offline. It will load when you're back."
+                  : "Couldn't load this reel. Tap to try again.",
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.35),
+            ),
+          ],
+        ),
+      );
+}
+
 class _Backdrop extends StatelessWidget {
   const _Backdrop();
 
