@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -57,10 +59,26 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
   }
   bool _saving = false;
 
+  /// The document as last loaded or saved. Save is live only while it differs.
+  String _base = '';
+  String _snapshot() {
+    try {
+      return jsonEncode(_doc);
+    } catch (_) {
+      return DateTime.now().toString(); // unencodable: treat as changed
+    }
+  }
+
+  bool get _dirty => _snapshot() != _base;
+
+  /// The one creative open in each format, by identity so it survives a reorder.
+  final Map<String, Map<String, Object?>?> _open = {};
+
   @override
   void initState() {
     super.initState();
     _doc = _toDoc(context.read<AdsService>().config);
+    _base = _snapshot();
   }
 
   /// The config as the document it came from, so an edit here never silently
@@ -204,7 +222,10 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
     setState(() => _saving = true);
     final ok = await context.read<AdsService>().save(_doc);
     if (!mounted) return;
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      if (ok) _base = _snapshot();
+    });
     rootMessenger.showSnackBar(SnackBar(
         content: Text(
             ok ? 'Ads saved.' : 'Could not save. Check your connection.')));
@@ -219,9 +240,12 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         backgroundColor: AppInk.c900,
         title: const Text('Ads'),
         actions: [
-          TextButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving…' : 'Save'),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: (_saving || !_dirty) ? null : _save,
+              child: Text(_saving ? 'Saving…' : _dirty ? 'Save changes' : 'Saved'),
+            ),
           ),
         ],
       ),
@@ -461,6 +485,17 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         ),
       );
 
+  Widget _chip(String text, bool on) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: (on ? const Color(0xFF4F46E5) : Colors.white)
+              .withValues(alpha: on ? 0.9 : 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(text,
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+      );
+
   Widget _note(String text) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Text(text,
@@ -479,7 +514,13 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
       SwitchListTile(
         value: on,
         onChanged: (v) => _set(name, 'enabled', v),
-        title: Text(title),
+        title: Row(children: [
+          Flexible(child: Text(title)),
+          const SizedBox(width: 8),
+          _chip(on
+              ? '${_items(name).length} creative${_items(name).length == 1 ? '' : 's'}'
+              : 'Off', on),
+        ]),
         subtitle: Text(hint),
       ),
       if (on) ...[
@@ -694,29 +735,157 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         ),
         for (var i = 0; i < items.length; i++)
           _itemEditor(section, i, items[i], audio: audio),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
             onPressed: items.length >= kMaxAdItems
                 ? null
-                : () => setState(() => items.add({'kind': 'builtin'})),
+                : () => setState(() {
+                      final fresh = <String, Object?>{'kind': 'builtin'};
+                      // The newest goes FIRST: the latest reel is seen first.
+                      items.insert(0, fresh);
+                      _open[section] = fresh; // opens it, folds the rest
+                    }),
             icon: const Icon(Icons.add),
             label: Text(audio ? 'Add a spot' : 'Add creative'),
           ),
         ),
+        if (items.length > 1)
+          Center(
+            child: TextButton(
+              onPressed: () => setState(() {
+                final r = items.reversed.toList();
+                items
+                  ..clear()
+                  ..addAll(r);
+                _open[section] = null;
+              }),
+              child: const Text('Reverse the order (oldest ↔ newest)'),
+            ),
+          ),
       ],
     );
+  }
+
+  void _move(String section, int index, int d) {
+    final items = _items(section);
+    final j = index + d;
+    if (j < 0 || j >= items.length) return;
+    setState(() {
+      final t = items[index];
+      items[index] = items[j];
+      items[j] = t;
+    });
   }
 
   Widget _itemEditor(String section, int index, Map<String, Object?> item,
       {bool audio = false}) {
     final kind = (item['kind'] ?? 'builtin').toString();
     final preview = AdItem.parse(item) ?? const AdItem();
+    final open = identical(_open[section], item);
+    final count = _items(section).length;
+    final title = (item['title'] ?? '').toString();
+    final url = (item['url'] ?? '').toString();
+    final summary = title.isNotEmpty
+        ? title
+        : url.isNotEmpty
+            ? url.split('/').last
+            : 'Built-in card';
+    final icon = kind == 'video'
+        ? Icons.play_circle_outline
+        : kind == 'image'
+            ? Icons.image_outlined
+            : Icons.view_agenda_outlined;
     return Padding(
+      key: ObjectKey(item),
       padding: const EdgeInsets.only(top: 8),
       child: GlassPanel(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(4),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () =>
+                  setState(() => _open[section] = open ? null : item),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 11,
+                    backgroundColor: const Color(0xFF4F46E5),
+                    child: Text('${index + 1}',
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white)),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(icon, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(summary + (item['active'] == false ? ' (off)' : ''),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600)),
+                  ),
+                  Switch(
+                    value: item['active'] != false,
+                    onChanged: (v) => setState(() => item['active'] = v),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Delete this creative?'),
+                          content: const Text(
+                              'Switch it off instead to keep it for later.'),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Keep')),
+                            TextButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Delete')),
+                          ],
+                        ),
+                      );
+                      if (ok != true || !mounted) return;
+                      setState(() {
+                        _items(section).remove(item);
+                        _open[section] = null;
+                      });
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'Move earlier',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: index == 0 ? null : () => _move(section, index, -1),
+                    icon: const Icon(Icons.arrow_upward, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'Move later',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: index == count - 1
+                        ? null
+                        : () => _move(section, index, 1),
+                    icon: const Icon(Icons.arrow_downward, size: 18),
+                  ),
+                  Icon(open ? Icons.expand_less : Icons.expand_more),
+                  const SizedBox(width: 4),
+                ]),
+              ),
+            ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -736,7 +905,10 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                 IconButton(
                   tooltip: 'Remove',
                   onPressed: () =>
-                      setState(() => _items(section).removeAt(index)),
+                      setState(() {
+                    _items(section).removeAt(index);
+                    _open[section] = null;
+                  }),
                   icon: const Icon(Icons.delete_outline),
                 ),
               ],
@@ -810,6 +982,9 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
               height: 72,
               radius: 10,
             ),
+          ],
+        ),
+              ),
           ],
         ),
       ),
