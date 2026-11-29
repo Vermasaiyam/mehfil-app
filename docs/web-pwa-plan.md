@@ -32,7 +32,10 @@ selected with `kIsWeb`, and leaves the phone resolver untouched.
    push already exists in the site) — parity with the app screens.
 4. PWA shell: manifest, icons, service worker with a small cache (NO music),
    install prompt, safe update flow (versioned, never a stale shell).
-5. Cut-over: Next.js player under `/web` (basePath/rewrites), app at `/`;
+5. Cut-over. **Revised after the SEO check (see mehfil/docs/SEO-AUDIT.md): keep the
+   Next.js site at `/` (it is server-rendered, which is what Google reads) and put
+   the Flutter PWA at `/app`.** Putting the canvas app at `/` would hide the site from
+   search. If `/` must show the app anyway: Next.js player under `/web` (basePath/rewrites), app at `/`;
    redirect old share links (`/?list=`, `/?song=`, `/?artist=`, `/?s=`) so they
    keep opening what they did; keep `/api/*`, `/spotlight`, `/faq`, `/privacy`,
    `/terms`, `/.well-known/assetlinks.json` exactly where they are; update
