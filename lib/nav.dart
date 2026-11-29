@@ -311,3 +311,7 @@ void dropStaleFocusOnLeave() {
 /// bottom tab: 3 is Spotlight. The shell takes it and clears it, and also checks
 /// once it has built, so a tap that launched the app from cold still lands.
 final ValueNotifier<int?> tabRequest = ValueNotifier<int?>(null);
+
+/// Bumped when the app is opened again after being swiped away while the
+/// process lived on — a new visit, treated like a cold start by the shell.
+final ValueNotifier<int> visitStarted = ValueNotifier<int>(0);

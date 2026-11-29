@@ -770,7 +770,10 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // real absence. The corner reel the listener closed comes back with it.
       final newVisit = _wasDetached;
       _wasDetached = false;
-      if (newVisit) openPagePath('/');
+      if (newVisit) {
+        openPagePath('/');
+        visitStarted.value++;
+      }
       if (newVisit || away >= const Duration(seconds: 30)) adsService.reopenCorner();
       unawaited(_controller.freshenAfterBackground(away));
       // Coming back after the day's target hour reconciles once — a phone left

@@ -117,6 +117,7 @@ class _MainShellState extends State<MainShell> {
     replayTour = _startTour;
     _initShortcuts();
     tabRequest.addListener(_onTabRequest);
+    visitStarted.addListener(_onNewVisit);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onTabRequest());
     // Wait for auth to settle before the first-run flow, so a signed-in user
     // reinstalling isn't wrongly shown the wizard (their taste comes from their
@@ -135,6 +136,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void dispose() {
     tabRequest.removeListener(_onTabRequest);
+    visitStarted.removeListener(_onNewVisit);
     try {
       context.read<AdsService>().removeListener(_onTabRequest);
     } catch (_) {}
@@ -168,6 +170,21 @@ class _MainShellState extends State<MainShell> {
     tabRequest.value = null;
     navigatorKey.currentState?.popUntil((r) => r.isFirst);
     _goToTab(t);
+  }
+
+  bool _nudging = false;
+
+  /// Opened again after being swiped away while the process lived on: the
+  /// first-run flow does not run again (it is once per process), so a guest is
+  /// asked to sign in here, exactly as on a cold start.
+  Future<void> _onNewVisit() async {
+    if (_nudging || !mounted || !authService.ready || authService.user != null) return;
+    _nudging = true;
+    try {
+      if (await _askToSignIn() && mounted) await showAuthSheet(context);
+    } finally {
+      _nudging = false;
+    }
   }
 
   void _onAuthReady() {
