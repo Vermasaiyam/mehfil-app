@@ -205,6 +205,7 @@ jobs:
           echo "Update manifest:"; cat latest.json
 
       - name: Publish to the public releases repo
+        id: publish
         # Push the APK to a SEPARATE PUBLIC repo so it is actually downloadable
         # while this repo stays private. Creates the repo the first time, then
         # keeps one rolling `latest` release and REPLACES its mehfil.apk each run
@@ -255,6 +256,7 @@ jobs:
             if [ "$LOWER" = "$NAME" ]; then ADVANCE=0; fi
           fi
 
+          echo "advanced=$ADVANCE" >> "$GITHUB_OUTPUT"
           if [ "$ADVANCE" = "1" ]; then
             # One rolling release, tag `latest`. Re-upload with --clobber to
             # replace the previous APK (and update manifest) in place; create it
@@ -289,6 +291,30 @@ jobs:
               --notes "Mehfil ${{ steps.v.outputs.name }} (build ${{ steps.v.outputs.build }}), from mehfil-app@${{ github.sha }}. Most phones: mehfil.apk — very old 32-bit phones: mehfil-arm32.apk."
           fi
           echo "Versioned → https://github.com/$RELEASES_REPO/releases/tag/$TAG"
+
+      - name: Tell installed apps a new build is out
+        # A push reaches an app that is CLOSED; the in-app check only runs when it
+        # is opened, and the background job is often killed by the phone. Only
+        # when `latest` actually moved forward, only with the key set, and never
+        # fatal: the release is already published and the app still finds it on
+        # its next launch.
+        if: steps.publish.outputs.advanced == '1'
+        continue-on-error: true
+        env:
+          RELEASE_PUSH_KEY: ${{ secrets.RELEASE_PUSH_KEY }}
+        run: |
+          if [ -z "$RELEASE_PUSH_KEY" ]; then
+            echo "::notice::RELEASE_PUSH_KEY is not set — installed apps will not be pushed about this build."
+            exit 0
+          fi
+          # A short wait first: GitHub's download CDN can serve the previous APK
+          # for a moment after an upload, and the app checks what it downloads.
+          sleep 60
+          curl -fsS --max-time 30 -X POST "https://mehfilmusic.vercel.app/api/push/release" \
+            -H "x-release-key: $RELEASE_PUSH_KEY" \
+            -H "origin: https://mehfilmusic.vercel.app" \
+            -H "content-type: application/json" \
+            -d '{"versionName":"${{ steps.v.outputs.name }}","versionCode":${{ steps.v.outputs.build }}}'
 
       - name: Tag this commit
         # So the source of any APK can be checked out again. Annotated, not

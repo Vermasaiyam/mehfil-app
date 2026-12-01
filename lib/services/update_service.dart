@@ -14,6 +14,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'deep_link_service.dart' show openLink;
 import 'firebase_service.dart';
+import 'apk_probe.dart';
 import 'reminder_service.dart';
 
 import '../config.dart';
@@ -185,6 +186,13 @@ class UpdateService extends ChangeNotifier {
       if (_prefetchedCode != _latestCode || _prefetchedPath == null) return;
       final file = File(_prefetchedPath!);
       if (!file.existsSync() || file.lengthSync() <= 0) return;
+      if (await verifyApk(file.path, _latestCode) != ApkCheck.ok) {
+        _prefetchedCode = null;
+        try {
+          await file.delete();
+        } catch (_) {}
+        return;
+      }
       _installing = true;
       notifyListeners();
       final open = await OpenFilex.open(file.path,
@@ -375,10 +383,15 @@ class UpdateService extends ChangeNotifier {
       // A newer version than the one whose banner was already shown → let it
       // surface again (so a re-check on resume nudges about a fresh build).
       if (versionName != _shownVersion) _optionalShown = false;
+      var apkUrl = (apk != null && apk.isNotEmpty) ? apk : _apkFallbackUrl;
+      // A 32-bit-only phone cannot install the 64-bit APK the manifest names.
+      if (apkUrl.endsWith('/mehfil.apk') && await needsArm32Apk()) {
+        apkUrl = apkUrl.replaceFirst(RegExp(r'mehfil\.apk$'), 'mehfil-arm32.apk');
+      }
       _info = UpdateInfo(
         status: status,
         versionName: versionName,
-        apkUrl: (apk != null && apk.isNotEmpty) ? apk : _apkFallbackUrl,
+        apkUrl: apkUrl,
         notes: (j['notes'] as String?) ?? '',
       );
       notifyListeners();
@@ -472,7 +485,7 @@ class UpdateService extends ChangeNotifier {
     final client = http.Client();
     _prefetchClient = client;
     try {
-      final res = await client.send(http.Request('GET', Uri.parse(url)));
+      final res = await client.send(_apkRequest(url));
       if (res.statusCode != 200) return;
       final dir = await getExternalStorageDirectory() ??
           await getApplicationSupportDirectory();
@@ -497,6 +510,16 @@ class UpdateService extends ChangeNotifier {
       // leaving a short file. Don't trust a partial APK as "ready".
       if (total > 0 && received < total) {
         _prefetchedCode = null;
+        return;
+      }
+      // Trust the file only if Android says it is the promised build: a cached
+      // download is the OLD APK, and marking it "ready" made every later tap
+      // reinstall it until the app was restarted.
+      if (await verifyApk(file.path, code) != ApkCheck.ok) {
+        _prefetchedCode = null;
+        try {
+          await file.delete();
+        } catch (_) {}
         return;
       }
       _prefetchedCode = code;
@@ -538,7 +561,17 @@ class UpdateService extends ChangeNotifier {
     // prompt — the whole point of the prefetch, no download wait.
     if (_prefetchedCode == _latestCode && _prefetchedPath != null) {
       final ready = File(_prefetchedPath!);
-      if (ready.existsSync() && ready.lengthSync() > 0) {
+      final good = ready.existsSync() &&
+          ready.lengthSync() > 0 &&
+          await verifyApk(ready.path, _latestCode) == ApkCheck.ok;
+      if (!good) {
+        _prefetchedCode = null;
+        _prefetchedPath = null;
+        try {
+          if (ready.existsSync()) await ready.delete();
+        } catch (_) {}
+      }
+      if (good) {
         _progress = 1.0;
         _installing = true;
         notifyListeners();
@@ -562,76 +595,118 @@ class UpdateService extends ChangeNotifier {
     // the same file, and download here with progress the user can watch.
     _prefetchClient?.close();
 
-    final url = _info?.apkUrl ?? _apkFallbackUrl;
-    final client = http.Client();
-    _client = client;
-    try {
-      // Redirects (the GitHub release → CDN 302) are followed by the client.
-      final res = await client.send(http.Request('GET', Uri.parse(url)));
-      if (res.statusCode != 200) {
-        if (_cancelRequested) return;
-        _fail('Download failed (${res.statusCode}). Try again, or use the browser download.');
-        return;
-      }
-      final total = res.contentLength ?? 0;
-      // App-specific external files dir: no storage permission needed, and the
-      // open_filex FileProvider can hand a file there to the system installer.
-      final dir = await getExternalStorageDirectory() ??
-          await getApplicationSupportDirectory();
-      final file = File('${dir.path}/mehfil-latest.apk');
-      final sink = file.openWrite();
-      var received = 0;
+    final baseUrl = _info?.apkUrl ?? _apkFallbackUrl;
+    // Two goes: the first is the plain URL; if Android says what came back is an
+    // OLDER build (GitHub serves a cached copy for a while after a release), the
+    // second asks again with a changed URL so no cache can answer it.
+    ApkCheck? last;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final url = attempt == 0
+          ? baseUrl
+          : '$baseUrl${baseUrl.contains('?') ? '&' : '?'}cb=${DateTime.now().millisecondsSinceEpoch}';
+      final client = http.Client();
+      _client = client;
       try {
-        await for (final chunk in res.stream) {
-          if (_cancelRequested) break;
-          sink.add(chunk);
-          received += chunk.length;
-          if (total > 0) {
-            _progress = (received / total).clamp(0.0, 1.0);
-            notifyListeners();
-          }
+        // Redirects (the GitHub release → CDN 302) are followed by the client.
+        final res = await client.send(_apkRequest(url));
+        if (res.statusCode != 200) {
+          if (_cancelRequested) return;
+          if (attempt == 0) continue; // one more go, with a changed URL
+          _fail('Download failed (${res.statusCode}). Try again, or use the browser download.');
+          return;
         }
-      } finally {
-        await sink.close();
-      }
-      if (_cancelRequested) {
+        final total = res.contentLength ?? 0;
+        // App-specific external files dir: no storage permission needed, and the
+        // open_filex FileProvider can hand a file there to the system installer.
+        final dir = await getExternalStorageDirectory() ??
+            await getApplicationSupportDirectory();
+        final file = File('${dir.path}/mehfil-latest.apk');
+        final sink = file.openWrite();
+        var received = 0;
         try {
-          await file.delete();
-        } catch (_) {/* best-effort cleanup */}
-        return; // dismissUpdating has already reset the UI
-      }
+          await for (final chunk in res.stream) {
+            if (_cancelRequested) break;
+            sink.add(chunk);
+            received += chunk.length;
+            if (total > 0) {
+              _progress = (received / total).clamp(0.0, 1.0);
+              notifyListeners();
+            }
+          }
+        } finally {
+          await sink.close();
+        }
+        if (_cancelRequested) {
+          try {
+            await file.delete();
+          } catch (_) {/* best-effort cleanup */}
+          return; // dismissUpdating has already reset the UI
+        }
 
-      // The stream can end early without throwing (a dropped connection),
-      // leaving a truncated APK that the installer opens and silently rejects —
-      // the "100% then nothing" symptom. Catch it here and let the user retry.
-      if (total > 0 && received < total) {
-        _fail('Download was incomplete. Check your connection and try again.');
+        // The stream can end early without throwing (a dropped connection),
+        // leaving a truncated APK that the installer opens and silently rejects —
+        // the "100% then nothing" symptom. Catch it here and let the user retry.
+        if (total > 0 && received < total) {
+          _fail('Download was incomplete. Check your connection and try again.');
+          return;
+        }
+
+        // Ask Android what this file is BEFORE handing it over. A stale, damaged
+        // or differently-signed APK used to be installed anyway and fail (or
+        // quietly reinstall the old build), which is why updating "needed five or
+        // six tries and then a delete".
+        last = await verifyApk(file.path, _latestCode);
+        if (last != ApkCheck.ok) {
+          try {
+            await file.delete();
+          } catch (_) {}
+          if (last == ApkCheck.otherSigner) break; // retrying cannot change the signer
+          continue;
+        }
+
+        _progress = 1.0;
+        _installing = true;
+        notifyListeners();
+
+        final open = await OpenFilex.open(
+          file.path,
+          type: 'application/vnd.android.package-archive',
+        );
+        if (open.type != ResultType.done) {
+          if (kDebugMode) debugPrint('Mehfil: installer open: ${open.type} ${open.message}');
+          _fail('Could not open the installer. Try again, or use the browser download.');
+        } else {
+          _installLaunched();
+        }
         return;
+      } catch (e) {
+        if (_cancelRequested) return; // a cancel closed the client mid-stream
+        if (kDebugMode) debugPrint('Mehfil: update download failed: $e');
+        _fail('Download failed. Check your connection and try again.');
+        return;
+      } finally {
+        client.close();
+        if (identical(_client, client)) _client = null;
       }
-
-      _progress = 1.0;
-      _installing = true;
-      notifyListeners();
-
-      final open = await OpenFilex.open(
-        file.path,
-        type: 'application/vnd.android.package-archive',
-      );
-      if (open.type != ResultType.done) {
-        if (kDebugMode) debugPrint('Mehfil: installer open: ${open.type} ${open.message}');
-        _fail('Could not open the installer. Try again, or use the browser download.');
-      } else {
-        _installLaunched();
-      }
-    } catch (e) {
-      if (_cancelRequested) return; // a cancel closed the client mid-stream
-      if (kDebugMode) debugPrint('Mehfil: update download failed: $e');
-      _fail('Download failed. Check your connection and try again.');
-    } finally {
-      client.close();
-      if (identical(_client, client)) _client = null;
+    }
+    switch (last) {
+      case ApkCheck.otherSigner:
+        _fail('This update is signed with a different key, so Android will not install it '
+            'over this app. Uninstall Mehfil once, then install the new version from the '
+            'website — your account and synced music come back when you sign in.');
+      case ApkCheck.stale:
+        _fail('The new version is still being published. Please try again in a few minutes.');
+      case ApkCheck.unreadable:
+        _fail('The download was damaged. Check your connection and try again.');
+      default:
+        _fail('Download failed. Try again, or use the browser download.');
     }
   }
+
+  /// A request for the APK that no cache is allowed to answer from memory.
+  static http.Request _apkRequest(String url) => http.Request('GET', Uri.parse(url))
+    ..headers['Cache-Control'] = 'no-cache'
+    ..headers['Pragma'] = 'no-cache';
 
   void _fail(String message) {
     _updating = false;

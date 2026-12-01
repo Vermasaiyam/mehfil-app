@@ -37,7 +37,7 @@ void backgroundCallbackDispatcher() {
 }
 
 /// Register the periodic background update check (idempotent — the same unique
-/// name with keep policy won't stack duplicates). Every 6 hours, only when a
+/// name with keep policy won't stack duplicates). Every 3 hours, only when a
 /// network is available. Android only; a no-op elsewhere and fail-soft.
 Future<void> registerBackgroundUpdateCheck() async {
   if (!Platform.isAndroid) return;
@@ -46,7 +46,7 @@ Future<void> registerBackgroundUpdateCheck() async {
     await Workmanager().registerPeriodicTask(
       _updateCheckTask,
       _updateCheckTask,
-      frequency: const Duration(hours: 6),
+      frequency: const Duration(hours: 3),
       constraints: Constraints(networkType: NetworkType.connected),
       existingWorkPolicy: ExistingWorkPolicy.keep,
     );

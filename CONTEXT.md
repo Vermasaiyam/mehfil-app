@@ -958,3 +958,14 @@ Home gets extra shelves for the listener's area: language charts from the IP's s
 
 ## Links: one rule, both hosts
 `AppConfig.isOwnHost` covers every host the site answers on; a link to either is opened in the app, never bounced to a browser. A web link nothing can open gets an honest message instead of a search for the URL. Bare playlist ids and `/playlist/<id>` paths work as on the website. `?q=` is only honoured on `mehfil://` links.
+
+## In-app update: verified before it is installed
+`UpdateService` no longer installs whatever it just downloaded. `services/apk_probe.dart`
+asks Android (MainActivity `apkInfo`, the PackageManager) what the file is: its package,
+its versionCode and whether its signer matches the installed app. A prefetched or
+downloaded APK older than the manifest's `versionCode` (GitHub serves a cached copy for a
+while after a release) is deleted and fetched again once with a changed URL; a damaged
+file or a different signing key stops with a plain message instead of a silent failed
+install. A prefetched APK is only marked ready after it passes. 32-bit-only phones are
+given `mehfil-arm32.apk` (the manifest names the 64-bit one). Audio: ad and reel videos
+use `mixWithOthers`, so a video can never take audio focus from the song.

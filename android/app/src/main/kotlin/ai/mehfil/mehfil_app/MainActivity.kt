@@ -89,6 +89,33 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun apkInfo(path: String): Map<String, Any>? {
+        if (path.isEmpty()) return null
+        return try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val apk = packageManager.getPackageArchiveInfo(path, flags) ?: return null
+            val mine = packageManager.getPackageInfo(packageName, flags)
+            fun signers(p: android.content.pm.PackageInfo): Set<String> =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                    (p.signingInfo?.apkContentsSigners ?: emptyArray()).map { it.toCharsString() }.toSet()
+                else (p.signatures ?: emptyArray()).map { it.toCharsString() }.toSet()
+            val a = signers(apk)
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) apk.longVersionCode
+                       else apk.versionCode.toLong()
+            mapOf(
+                "pkg" to apk.packageName,
+                "mine" to packageName,
+                "code" to code,
+                // An archive that reports no signer cannot be compared: treat as same.
+                "sameSigner" to (a.isEmpty() || a == signers(mine)),
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun capDisplaySize(context: Context): Context {
         // DENSITY_DEVICE_STABLE (the device's default density, independent of the
         // user's Display-size slider) is API 24+. Older devices pass through.
@@ -225,6 +252,10 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "zone" -> result.success(java.util.TimeZone.getDefault().id)
+                    // What Android says about a downloaded APK: its package,
+                    // versionCode and whether its signer matches this install.
+                    "apkInfo" -> result.success(apkInfo(call.argument<String>("path").orEmpty()))
+                    "abis" -> result.success(Build.SUPPORTED_ABIS.toList())
                     /**
                      * OPEN A PAGE IN A REAL BROWSER, EVEN ON OUR OWN DOMAIN.
                      *
