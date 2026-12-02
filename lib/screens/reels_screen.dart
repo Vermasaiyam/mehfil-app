@@ -118,7 +118,9 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
   /// speaker button. Reels play with their own sound (or silently if muted),
   /// and the song stays out of the way until the listener leaves the tab.
   void _takeMusic() {
-    if (!audioHandler.player.playing) return;
+    // `playing` OR the intent to play: a song still buffering has not started
+    // yet, and used to slip past this and then play under the reel.
+    if (!audioHandler.player.playing && !audioHandler.playbackState.value.playing) return;
     _pausedMusic = true;
     audioHandler.pause();
   }
