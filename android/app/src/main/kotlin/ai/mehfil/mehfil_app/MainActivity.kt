@@ -256,6 +256,8 @@ class MainActivity : AudioServiceActivity() {
                     // versionCode and whether its signer matches this install.
                     "apkInfo" -> result.success(apkInfo(call.argument<String>("path").orEmpty()))
                     "abis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                    // The phone's audio-output picker (speaker / Bluetooth / wired).
+                    "outputSwitcher" -> result.success(OutputSwitcher.show(this))
                     /**
                      * OPEN A PAGE IN A REAL BROWSER, EVEN ON OUR OWN DOMAIN.
                      *

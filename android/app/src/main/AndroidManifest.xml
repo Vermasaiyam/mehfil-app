@@ -31,6 +31,14 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules">
+        <!-- The widget's "play on…" button: raises the system output picker. -->
+        <activity
+            android:name=".OutputSwitcherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

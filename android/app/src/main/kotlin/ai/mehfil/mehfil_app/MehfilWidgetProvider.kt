@@ -77,6 +77,15 @@ class MehfilWidgetProvider : HomeWidgetProvider() {
                     R.id.widget_like, widgetAction(context, 100, "like", -1)
                 )
 
+                // "Play on…": the system audio-output picker, via a see-through activity.
+                setOnClickPendingIntent(
+                    R.id.widget_output,
+                    PendingIntent.getActivity(
+                        context, 101, Intent(context, OutputSwitcherActivity::class.java),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
+                )
+
                 // Controls → the media session audio_service already owns.
                 setOnClickPendingIntent(
                     R.id.widget_prev,

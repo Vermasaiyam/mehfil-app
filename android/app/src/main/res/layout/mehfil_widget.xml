@@ -94,6 +94,17 @@
                 </LinearLayout>
 
                 <ImageButton
+                    android:id="@+id/widget_output"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/widget_ic_output"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:padding="9dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="Play on another device" />
+
+                <ImageButton
                     android:id="@+id/widget_like"
                     android:layout_width="40dp"
                     android:layout_height="40dp"

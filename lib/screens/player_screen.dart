@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:provider/provider.dart';
 
 import '../main.dart';
@@ -1069,6 +1070,21 @@ class _BottomBar extends StatelessWidget {
                       content: Text('Video needs a connection — audio keeps playing offline.')))
                   : () => pushOnce(context, TheaterScreen.route()),
           dimmed: controller.offlineRestricted,
+        ),
+        _act(
+          icon: Icons.speaker_group_outlined,
+          label: 'Play on',
+          onTap: () async {
+            // The phone's own output picker: speaker, Bluetooth, wired.
+            var ok = false;
+            try {
+              ok = await const MethodChannel('ai.mehfil/device').invokeMethod<bool>('outputSwitcher') ?? false;
+            } catch (_) {}
+            if (!ok) {
+              rootMessenger.showSnackBar(const SnackBar(
+                  content: Text('Use your phone’s volume or Bluetooth settings to pick a speaker.')));
+            }
+          },
         ),
         _act(
           icon: Icons.queue_music_rounded,
