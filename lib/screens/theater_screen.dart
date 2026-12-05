@@ -487,17 +487,42 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
     }
 
     _video?.removeListener(_onTick);
-    // Leave FIRST — cleanup and the audio hand-off must never trap the user on
-    // this screen (a stuck seek/play would otherwise freeze the top bar). The
-    // State's dispose() tears down the video controller.
+    // Hand the sound back to the audio engine at the video's position, time-
+    // boxed so a slow/stale source can't hang the exit. The video keeps playing
+    // until the audio is up (then is muted), so the song doesn't go silent for
+    // the seconds the audio engine needs to seek + buffer. Never trap the user:
+    // after 1.5 s we leave regardless; the hand-off finishes in the background.
+    final handoff = c.exitVideoMode(pos, play: wasPlaying, drop: drop);
+    if (!drop && wasPlaying) {
+      try {
+        await handoff.timeout(const Duration(milliseconds: 1500));
+      } catch (_) {}
+      // exitVideoMode returns once play() is issued, but the audio track still
+      // needs ~1-2 s to reopen: keep the video sounding until the audio's clock
+      // actually moves.
+      final p0 = audioHandler.player.position;
+      for (var i = 0;
+          i < 40 &&
+              audioHandler.player.position < p0 + const Duration(milliseconds: 250);
+          i++) {
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+      try {
+        // The audio started at the old position; catch it up to the video.
+        final vp = v?.value.position;
+        if (vp != null &&
+            (vp - audioHandler.player.position).abs() >
+                const Duration(milliseconds: 800)) {
+          await audioHandler.seek(vp);
+        }
+        await v?.setVolume(0);
+      } catch (_) {}
+    }
+    // The State's dispose() tears down the video controller.
     if (mounted) Navigator.of(context).pop();
-    // Hand the sound back to the audio engine at the video's position, in the
-    // background and time-boxed so a slow/stale source can't hang the exit.
     try {
       await _restoreOrientation();
-      await c
-          .exitVideoMode(pos, play: wasPlaying, drop: drop)
-          .timeout(const Duration(seconds: 3));
+      await handoff.timeout(const Duration(seconds: 3));
     } catch (_) {/* videoMode is already cleared; resuming exactly matters less */}
   }
 

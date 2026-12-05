@@ -720,6 +720,7 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
     // The handler also reads this to decide whether a video-only song can show
     // its video (foreground) or must play its muxed sound / be stepped past.
     audioHandler.inForeground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.paused) unawaited(audioHandler.rescueVideoOnlyInBackground());
     // Stop rotating the backdrop painting while nobody is looking — see
     // SceneRotation.setForeground.
     SceneRotation.setForeground(state == AppLifecycleState.resumed);

@@ -1414,7 +1414,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         final muxed = await _resolver.muxedVariants(vid);
         if (muxed.isEmpty) return _markTransient(track);
         // Video-only AND warmable: pull its file now. This is the song that
-        // used to arrive late — see [_prefetchMuxed].
+        // used to arrive late — see [_prefetchMuxed]. Mark it too: the muxed
+        // list answering while the audio list is empty is a real video-only
+        // song, not a network blip, and the play then goes straight to the
+        // video (or the prefetched muxed file in the background) instead of
+        // grinding the whole audio ladder first.
+        track.audioUnplayable = true;
         await _prefetchMuxed(vid, muxed);
         return;
       }
@@ -2131,6 +2136,22 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
     }
   }
 
+  /// The app went to the background while a video-only song was handed to the
+  /// video (Theater / mini video) — the OS stops that video, and nothing else
+  /// was told to play, so the song never started. After a beat (Theater's own
+  /// exit settles first), if nothing is sounding, play its muxed sound through
+  /// the audio engine — the same path a song that turned video-only in the
+  /// background takes.
+  Future<void> rescueVideoOnlyInBackground() async {
+    await Future.delayed(const Duration(milliseconds: 1500));
+    final t = current;
+    if (inForeground || t == null || !t.audioUnplayable || t.videoId == null) return;
+    if (!_intendPlaying || _player.playing || (isVideoPlaying?.call() ?? false)) return;
+    onExitMiniVideo?.call();
+    videoMode = false;
+    await _playMuxedInBackground(t, _loadToken);
+  }
+
   void _skipUnplayable(Track track) {
     track.missing = true;
     _publishQueue();
@@ -2748,7 +2769,11 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
   /// next, previous, the end of a track and the pre-warm — so blocking here
   /// covers every route into a song, including the ones that never go near a
   /// list the listener can see.
-  bool _playableNow(Track t) => playableNow(t, inForeground: inForeground);
+  /// A video-only song whose muxed file is already pulled (see [_prefetchMuxed])
+  /// plays its sound in the background too, so it is not stepped past there.
+  bool _playableNow(Track t) => playableNow(t,
+      inForeground: inForeground ||
+          (t.audioUnplayable && t.videoId != null && _muxedReady?.id == t.videoId));
 
   /// Static and pure so the rule can be read — and tested — without an engine:
   /// building a handler needs the platform, and this is the one decision no
