@@ -969,3 +969,27 @@ file or a different signing key stops with a plain message instead of a silent f
 install. A prefetched APK is only marked ready after it passes. 32-bit-only phones are
 given `mehfil-arm32.apk` (the manifest names the 64-bit one). Audio: ad and reel videos
 use `mixWithOthers`, so a video can never take audio focus from the song.
+
+## December Recap nudge
+`ReminderService.planRecapNudge` (called on open and resume from `main.dart`) schedules, ON THE
+DEVICE, one 7:30pm notification in December `kRecapYear` and one gentle follow-up five days later
+(`recapNudgeAt` / `recapFollowUpAt`, pure and tested). Only for someone whose Recap is ready (same
+test as the Home card), planned once a year, never re-armed by later opens, and cancelled for good
+the moment `RecapScreen` opens (`markRecapOpened`) from any route. Its own channel ("Your Recap") so it
+can be muted alone; the tap carries payload `recap` and opens `/recap`. Never more than two.
+Web has no equivalent schedule: the owner can send a broadcast from the admin with the `/recap` link.
+
+## Play on another device
+The full player's "Play on" button and the widget's speaker button open the phone's audio-output
+picker (`OutputSwitcher.kt`: Android 14+ `MediaRouter2.showSystemOutputSwitcher`, else the Settings
+media-output panel, else the volume panel / Bluetooth settings). The system does the routing. The
+notification has no button of its own: Android 13+ puts an output chip on any media notification.
+
+## Playback hand-offs
+- Minimizing Theater keeps the video sounding until the audio engine's clock moves, then mutes it and
+  catches the audio up to the video, so the song does not go silent for the seconds the audio track
+  needs to reopen.
+- `prewarm` marks a song with muxed streams but no audio as video-only, so its real play skips the
+  audio ladder; a downloaded muxed file keeps such a song playable in the background queue.
+- `rescueVideoOnlyInBackground` plays a video-only song's muxed sound when the app is backgrounded
+  before Theater could show its video (the OS stops that video and nothing else would play).

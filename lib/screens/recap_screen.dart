@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../main.dart' show audioHandler, songsService, statsService, playLog, syncService;
 import '../models/track.dart';
 import '../services/insights.dart';
+import '../services/reminder_service.dart';
 import '../services/stats_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
@@ -50,6 +51,8 @@ class _RecapScreenState extends State<RecapScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
+    // Opened from anywhere — the December nudges have done their job.
+    unawaited(ReminderService().markRecapOpened());
     _progress = AnimationController(vsync: this, duration: _slideDuration)
       ..addStatusListener((s) {
         // When a card's bar fills, move on by itself — the story behaviour.

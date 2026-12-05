@@ -47,6 +47,32 @@ DateTime lastDailyFire(DateTime now, int hour) {
 int nudgeIndex(DateTime day, int length) =>
     length <= 0 ? 0 : day.difference(DateTime(day.year)).inDays % length;
 
+/// The year whose Recap is being nudged. A new year is a one-line change here.
+const int kRecapYear = 2026;
+
+/// When the FIRST Recap nudge should land, or null if it should not be sent.
+///
+/// Only in December of [kRecapYear], up to the 29th (so the follow-up still has
+/// room), at 7:30 in the evening — after the day's work, not in the middle of
+/// it — and never less than an hour from [now], so it does not fire on the
+/// heels of the listener opening the app. Pure, like [lastDailyFire]: date
+/// arithmetic is where this file has been wrong before.
+DateTime? recapNudgeAt(DateTime now) {
+  if (now.year != kRecapYear || now.month != 12 || now.day > 29) return null;
+  var t = DateTime(now.year, 12, now.day, 19, 30);
+  if (!t.isAfter(now.add(const Duration(hours: 1)))) {
+    t = t.add(const Duration(days: 1));
+  }
+  return t;
+}
+
+/// The one gentle follow-up: five days after the first, and only if that is
+/// still December. Null otherwise. There is never a third.
+DateTime? recapFollowUpAt(DateTime first) {
+  final t = first.add(const Duration(days: 5));
+  return t.year == first.year && t.month == 12 ? t : null;
+}
+
 class ReminderService {
   factory ReminderService() => _instance;
   ReminderService._();
@@ -168,7 +194,10 @@ class ReminderService {
   /// (the app is running to receive this); a reminder tap sets [pendingAction].
   void _onTap(NotificationResponse r) {
     final p = r.payload;
-    if (p != null && p.startsWith('jam\n')) {
+    if (p == 'recap') {
+      // The December Recap nudge: open the Recap itself, not just the app.
+      pendingAction = 'recap';
+    } else if (p != null && p.startsWith('jam\n')) {
       // A join-request notification. The "Let them in" button approves; a plain
       // tap just opens the app (the host sees the request in the sheet).
       if (r.actionId == 'jam_letin') pendingJamApprove = p.substring(4);
@@ -232,7 +261,9 @@ class ReminderService {
       if (launch?.didNotificationLaunchApp ?? false) {
         final resp = launch!.notificationResponse;
         final p = resp?.payload;
-        if (p != null && p.startsWith('jam\n')) {
+        if (p == 'recap') {
+          pendingAction = 'recap';
+        } else if (p != null && p.startsWith('jam\n')) {
           if (resp?.actionId == 'jam_letin') pendingJamApprove = p.substring(4);
           pendingAction ??= 'open';
         } else if (_isOpenPayload(p)) {
@@ -615,6 +646,97 @@ class ReminderService {
       await _plugin.cancel(_guestNotifId);
     } catch (e) {
       if (kDebugMode) debugPrint('Mehfil: guest nudge cancel failed: $e');
+    }
+  }
+
+  // ── The December Recap nudge ───────────────────────────────────────────────
+  // Everyone gets their year in music in December, so the app says so — but
+  // gently. At most TWO notifications ever (an evening, then one follow-up five
+  // days on), only to someone with enough listening for a real Recap, and none
+  // at all once they have opened it. Scheduled on the device, like every other
+  // nudge here: no server, and it lands with the app closed.
+  static const _recapChannelId = 'ai.mehfil.recap';
+  static const _recapFirstId = 4700;
+  static const _recapFollowId = 4701;
+  static const _recapPlanKey = 'mehfil.recap.planned.$kRecapYear';
+  static const _recapOpenedKey = 'mehfil.recap.opened.$kRecapYear';
+
+  /// Plan the Recap nudge. Call on every open: it is idempotent (planned once a
+  /// year, then left alone — re-arming on each open would push it away from
+  /// someone who opens the app daily and make it irritating or never arrive).
+  /// [eligible] is whether the Recap is ready to show (same test as the Home
+  /// card), so a listener with a one-song history is never told to look.
+  Future<void> planRecapNudge({required bool eligible}) async {
+    if (!eligible) return;
+    if (!_ready) await init();
+    if (!_ready) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_recapOpenedKey) ?? false) return; // seen it: never again
+      if (prefs.containsKey(_recapPlanKey)) return; // already handed to Android
+      final first = recapNudgeAt(DateTime.now());
+      if (first == null) return; // not December (or too late to be kind)
+      await applyDeviceTimeZone();
+      await _scheduleRecap(_recapFirstId, first,
+          'Your $kRecapYear Recap is ready 🎁',
+          'Your top songs and artists of the year are waiting. Tap to take a look.');
+      final follow = recapFollowUpAt(first);
+      if (follow != null) {
+        await _scheduleRecap(_recapFollowId, follow, 'Your year in music 🎶',
+            'Your Recap is still waiting — a few cards, a couple of minutes.');
+      }
+      await prefs.setInt(_recapPlanKey, first.millisecondsSinceEpoch);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: recap nudge failed: $e');
+    }
+  }
+
+  Future<void> _scheduleRecap(int id, DateTime at, String title, String body) async {
+    final when = tz.TZDateTime(tz.local, at.year, at.month, at.day, at.hour, at.minute);
+    await _remember(id, title, body, when);
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      when,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _recapChannelId,
+          'Your Recap',
+          channelDescription: 'A heads-up when your year in music is ready',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          icon: 'ic_stat_mehfil',
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      payload: 'recap',
+    );
+  }
+
+  /// The listener has opened the Recap (from anywhere): the nudges did their
+  /// job, so drop any still waiting and never send another this year.
+  Future<void> markRecapOpened() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_recapOpenedKey, true);
+      if (!_ready) await init();
+      await _plugin.cancel(_recapFirstId);
+      await _plugin.cancel(_recapFollowId);
+      // A cancelled one must not be written into the Notifications screen as if
+      // it had fired (see _drainFired).
+      final rows = prefs.getStringList(_pendingKey) ?? const <String>[];
+      await prefs.setStringList(
+          _pendingKey,
+          rows.where((r) {
+            final id = r.split('|').first;
+            return id != '$_recapFirstId' && id != '$_recapFollowId';
+          }).toList());
+    } catch (e) {
+      if (kDebugMode) debugPrint('Mehfil: recap cancel failed: $e');
     }
   }
 

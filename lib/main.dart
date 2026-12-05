@@ -687,9 +687,14 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
         if (authService.user == null) {
           unawaited(reminderService.scheduleGuestNudge());
         }
-        if (reminderService.consumePendingAction() == 'play') {
+        final launchAction = reminderService.consumePendingAction();
+        if (launchAction == 'play') {
           unawaited(_controller.playRecommended());
+        } else if (launchAction == 'recap') {
+          // The December Recap nudge was tapped (maybe cold-launching the app).
+          WidgetsBinding.instance.addPostFrameCallback((_) => openPagePath('/recap'));
         }
+        unawaited(_planRecapNudge());
         // If a "download saved" notification cold-launched the app, open that
         // file now (a tap while running opens it straight away in ReminderService).
         unawaited(reminderService.openPendingDownload());
@@ -785,6 +790,8 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       unawaited(_favArtist().then((a) => reminderService.bumpActivity(favArtist: a)));
       final action = reminderService.consumePendingAction();
       if (action == 'play') unawaited(_controller.playRecommended());
+      if (action == 'recap') openPagePath('/recap');
+      unawaited(_planRecapNudge());
       // The host tapped "Let them in" on a join-request notification → approve.
       final approve = reminderService.consumePendingJamApprove();
       if (approve != null) unawaited(_jam.approveJoin(approve.code, approve.uid));
@@ -793,6 +800,16 @@ class _MehfilAppState extends State<MehfilApp> with WidgetsBindingObserver {
       // MyApp watches UpdateService). Not under test (its dialog is not tested).
       if (!underTest) unawaited(updateService.check());
     }
+  }
+
+  /// December: tell the reminder service whether the Recap is ready (the same
+  /// test as the Home card), so it can plan its one gentle nudge. A no-op the
+  /// rest of the year and for anyone without enough listening.
+  Future<void> _planRecapNudge() async {
+    try {
+      final recs = await _controller.recommended();
+      await reminderService.planRecapNudge(eligible: recs.length >= 5);
+    } catch (_) {/* a nudge is never worth a crash */}
   }
 
   /// The widget's play button after the app was swiped out of recents: there
