@@ -2,6 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mehfil_app/models/ad_config.dart';
 
 void main() {
+  test('a Drive share link in a media field becomes a direct download', () {
+    const d = 'https://drive.google.com/uc?export=download&id=AbC_123-x';
+    expect(safeMediaLink('https://drive.google.com/file/d/AbC_123-x/view?usp=sharing'), d);
+    expect(safeMediaLink('https://drive.google.com/open?id=AbC_123-x'), d);
+    expect(safeMediaLink('https://res.cloudinary.com/x/a.mp4'), 'https://res.cloudinary.com/x/a.mp4');
+    expect(safeMediaLink('http://drive.google.com/file/d/A/view'), '');
+  });
   test('no document, junk or missing fields → everything off', () {
     for (final raw in [null, 'nope', 42, <String, Object?>{}, {'enabled': 'yes'}]) {
       final cfg = AdsConfig.parse(raw);

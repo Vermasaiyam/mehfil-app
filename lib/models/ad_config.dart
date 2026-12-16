@@ -92,7 +92,7 @@ class AdItem {
       'video' => AdKind.video,
       _ => AdKind.builtin,
     };
-    final url = kind == AdKind.builtin ? '' : safeAdLink(raw['url']);
+    final url = kind == AdKind.builtin ? '' : safeMediaLink(raw['url']);
     // An image or video with no usable URL has nothing to show.
     if (kind != AdKind.builtin && url.isEmpty) return null;
     return AdItem(
@@ -106,7 +106,7 @@ class AdItem {
       overlay: raw['overlay'] != false,
       active: raw['active'] != false,
       showCta: raw['showCta'] != false,
-      clipUrl: safeAdLink(raw['clipUrl']),
+      clipUrl: safeMediaLink(raw['clipUrl']),
     );
   }
 
@@ -622,7 +622,7 @@ class AdsConfig {
         maxPerDay: _num(audio['maxPerDay'], 8, 0, 100),
         notBeforeSongs: _num(audio['notBeforeSongs'], 2, 0, 20),
         skipAfterSeconds: _num(audio['skipAfterSeconds'], 5, 0, 30),
-        clipUrl: safeAdLink(audio['clipUrl']),
+        clipUrl: safeMediaLink(audio['clipUrl']),
         useBuiltin: audio['useBuiltin'] != false,
         maxSeconds: _num(audio['maxSeconds'], 30, 5, 30),
         item: AdItem.parse(audio['item']) ?? const AdItem(),
@@ -687,6 +687,20 @@ String safeAdLink(Object? raw) {
     return '';
   }
   return uri.toString();
+}
+
+/// A media field ([AdItem.url], clipUrl): [safeAdLink], plus a Google Drive
+/// share link turned into its direct-download form. Twin of the web's
+/// `safeMediaLink`. Public files only; big videos can hit Drive's scan/quota.
+String safeMediaLink(Object? raw) {
+  final s = safeAdLink(raw);
+  final uri = Uri.tryParse(s);
+  if (uri == null || uri.host != 'drive.google.com') return s;
+  final id = RegExp(r'^/file/d/([\w-]+)').firstMatch(uri.path)?.group(1) ??
+      uri.queryParameters['id'];
+  return id != null && RegExp(r'^[\w-]+$').hasMatch(id)
+      ? 'https://drive.google.com/uc?export=download&id=$id'
+      : s;
 }
 
 /// Does this screen carry the format? An empty tick list means NOWHERE — the
