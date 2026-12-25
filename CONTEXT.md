@@ -819,8 +819,9 @@ full-screen vertical feed (`screens/reels_screen.dart`), swiped like
 Instagram, that the listener chooses to open — so a creative gets the whole
 screen and may have sound once they ask for it. Each entry is an ordinary
 `AdItem`: `kind` picks video or image, `url` is the file (Cloudinary or
-anywhere https; a Google Drive share link is rewritten to its direct download by
-`safeMediaLink`, twin of the web's, fine for public images, flaky for big videos), the words and the link are the same fields every other
+anywhere https; a public Google Drive, Dropbox, OneDrive (1drv.ms / onedrive.live.com) or
+GitHub blob share link is rewritten to the file itself by `safeMediaLink`, twin of the web's; public files only,
+big videos can hit the host's quota, so Cloudinary stays the better home), the words and the link are the same fields every other
 format uses.
 
 Three rules it is built on, and the first two are what keep it from being

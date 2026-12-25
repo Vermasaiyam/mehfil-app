@@ -1,13 +1,34 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mehfil_app/models/ad_config.dart';
 
 void main() {
-  test('a Drive share link in a media field becomes a direct download', () {
-    const d = 'https://drive.google.com/uc?export=download&id=AbC_123-x';
+  test('a public cloud share link in a media field becomes the file itself', () {
+    const d =
+        'https://drive.usercontent.google.com/download?id=AbC_123-x&export=download&confirm=t';
     expect(safeMediaLink('https://drive.google.com/file/d/AbC_123-x/view?usp=sharing'), d);
     expect(safeMediaLink('https://drive.google.com/open?id=AbC_123-x'), d);
+    expect(safeMediaLink('https://drive.google.com/uc?export=download&id=AbC_123-x'), d);
+    expect(safeMediaLink('https://docs.google.com/uc?id=AbC_123-x'), d);
+    expect(safeMediaLink('https://drive.google.com/drive/folders/AbC_123-x'),
+        'https://drive.google.com/drive/folders/AbC_123-x');
+    expect(safeMediaLink('https://www.dropbox.com/scl/fi/abc/clip.mp4?rlkey=xyz&dl=0'),
+        'https://www.dropbox.com/scl/fi/abc/clip.mp4?rlkey=xyz&raw=1');
+    expect(safeMediaLink('https://www.dropbox.com/s/abc/p.png'),
+        'https://www.dropbox.com/s/abc/p.png?raw=1');
+    for (final link in [
+      'https://1drv.ms/v/s!AbCdEf?e=x',
+      'https://onedrive.live.com/redir?resid=A!1&authkey=!B',
+    ]) {
+      final tok = base64Url.encode(utf8.encode(Uri.parse(link).toString())).replaceAll('=', '');
+      expect(safeMediaLink(link), 'https://api.onedrive.com/v1.0/shares/u!$tok/root/content');
+    }
+    expect(safeMediaLink('https://github.com/o/r/blob/main/ads/a.png'),
+        'https://raw.githubusercontent.com/o/r/main/ads/a.png');
+    expect(safeMediaLink('https://github.com/o/r'), 'https://github.com/o/r');
     expect(safeMediaLink('https://res.cloudinary.com/x/a.mp4'), 'https://res.cloudinary.com/x/a.mp4');
     expect(safeMediaLink('http://drive.google.com/file/d/A/view'), '');
+    expect(safeMediaLink('not a url'), '');
   });
   test('no document, junk or missing fields → everything off', () {
     for (final raw in [null, 'nope', 42, <String, Object?>{}, {'enabled': 'yes'}]) {

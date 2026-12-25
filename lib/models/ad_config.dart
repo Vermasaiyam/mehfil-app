@@ -13,6 +13,8 @@
 /// both, so a change here is a change there.
 library;
 
+import 'dart:convert';
+
 /// What one creative renders as.
 enum AdKind { builtin, image, video }
 
@@ -689,18 +691,43 @@ String safeAdLink(Object? raw) {
   return uri.toString();
 }
 
-/// A media field ([AdItem.url], clipUrl): [safeAdLink], plus a Google Drive
-/// share link turned into its direct-download form. Twin of the web's
-/// `safeMediaLink`. Public files only; big videos can hit Drive's scan/quota.
+/// A media field ([AdItem.url], clipUrl): [safeAdLink], plus the share link of
+/// a public cloud file turned into the address of the file itself. Twin of the
+/// web's `safeMediaLink` (same cases, same tests): Google Drive, Dropbox,
+/// OneDrive (1drv.ms / onedrive.live.com) and GitHub blob links; anything else
+/// passes through. Public files only; big videos from a consumer drive can hit
+/// the host's bandwidth quota, so Cloudinary stays the better home.
 String safeMediaLink(Object? raw) {
   final s = safeAdLink(raw);
   final uri = Uri.tryParse(s);
-  if (uri == null || uri.host != 'drive.google.com') return s;
-  final id = RegExp(r'^/file/d/([\w-]+)').firstMatch(uri.path)?.group(1) ??
-      uri.queryParameters['id'];
-  return id != null && RegExp(r'^[\w-]+$').hasMatch(id)
-      ? 'https://drive.google.com/uc?export=download&id=$id'
-      : s;
+  if (uri == null) return s;
+  final host = uri.host.toLowerCase();
+
+  if (host == 'drive.google.com' || host == 'docs.google.com') {
+    final id = RegExp(r'^/file/d/([\w-]+)').firstMatch(uri.path)?.group(1) ??
+        uri.queryParameters['id'];
+    return id != null && RegExp(r'^[\w-]+$').hasMatch(id)
+        ? 'https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t'
+        : s;
+  }
+  if (host == 'dropbox.com' || host == 'www.dropbox.com') {
+    final q = Map<String, String>.of(uri.queryParameters)
+      ..remove('dl')
+      ..['raw'] = '1';
+    return uri.replace(queryParameters: q).toString();
+  }
+  if (host == '1drv.ms' || host == 'onedrive.live.com') {
+    final token =
+        base64Url.encode(utf8.encode(s)).replaceAll('=', '');
+    return 'https://api.onedrive.com/v1.0/shares/u!$token/root/content';
+  }
+  if (host == 'github.com') {
+    final m = RegExp(r'^/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$').firstMatch(uri.path);
+    return m == null
+        ? s
+        : 'https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}/${m[4]}';
+  }
+  return s;
 }
 
 /// Does this screen carry the format? An empty tick list means NOWHERE — the
