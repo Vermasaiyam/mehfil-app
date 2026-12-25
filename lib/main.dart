@@ -231,6 +231,24 @@ void main() {
   runZonedGuarded(bootstrap, _onZoneError);
 }
 
+/// audio_service's native `configure` can throw once at start-up — reported
+/// 25 Dec from a Pixel 8 Pro on Android 13 ("Attempt to read from field
+/// 'Intent.mAction' on a null object reference"), where nothing in bootstrap
+/// caught it and the app never got past the splash. The report has no native
+/// frames, so the cause is a guess (a null activity intent that is only briefly
+/// null): a short pause and another go; a failure that persists is rethrown
+/// exactly as before.
+Future<T> _retryAudioInit<T>(Future<T> Function() init) async {
+  for (var attempt = 1;; attempt++) {
+    try {
+      return await init();
+    } on PlatformException {
+      if (attempt >= 3) rethrow;
+      await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+    }
+  }
+}
+
 /// All app startup — bindings, services, the audio handler, then runApp. An
 /// integration test calls this DIRECTLY (after setting [underTest]) instead of
 /// [main], so the error zone above never captures the test's own exceptions.
@@ -323,7 +341,7 @@ Future<void> bootstrap() async {
     await (await AudioSession.instance)
         .configure(const AudioSessionConfiguration.music());
 
-    audioHandler = await AudioService.init(
+    audioHandler = await _retryAudioInit(() => AudioService.init(
       // The Android audio effects go in the pipeline only when the listener
       // already uses one of them: an effect that is merely PRESENT is still
       // created on the device, and on some phones creating the loudness
@@ -347,7 +365,7 @@ Future<void> bootstrap() async {
         // media notification showed the Flutter logo.
         androidNotificationIcon: 'drawable/ic_stat_mehfil',
       ),
-    );
+    ));
 
     // Offline, the handler plays only what's cached; a miss shows a quiet note.
     audioHandler.isOnline = () => connectivity.online;

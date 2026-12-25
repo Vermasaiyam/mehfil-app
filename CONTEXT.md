@@ -994,3 +994,9 @@ notification has no button of its own: Android 13+ puts an output chip on any me
   audio ladder; a downloaded muxed file keeps such a song playable in the background queue.
 - `rescueVideoOnlyInBackground` plays a video-only song's muxed sound when the app is backgrounded
   before Theater could show its video (the OS stops that video and nothing else would play).
+
+## Start-up audio init retry
+`AudioService.init` (main.dart `bootstrap`) goes through `_retryAudioInit`: up to 3 tries, 0.4 s / 0.8 s apart, on a
+`PlatformException` only. Crashlytics 25 Dec (Pixel 8 Pro, Android 13): the plugin's native `configure` threw a null
+`Intent.mAction` NPE and, with nothing catching it, the app never got past the splash. The report has no native frames, so
+the cause is unconfirmed; a failure on all three tries is rethrown as before. Not reproduced on a device.
