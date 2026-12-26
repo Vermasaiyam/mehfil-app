@@ -65,11 +65,11 @@ void main() {
           reason: 'Library should default to the Playlists tab');
 
       // ── AUTH: email+password test account ───────────────────────────────
-      // Never hardcoded — this file can end up somewhere public. Copy
-      // integration_test/test.env.json.example to test.env.json (gitignored),
-      // fill in a real test account, then:
-      //   patrol test --dart-define-from-file=integration_test/test.env.json
-      // Without it, sign-in/out is simply skipped rather than failing.
+      // Never hardcoded — this file can end up somewhere public. Run via
+      // tool/run_e2e.sh, which uses integration_test/test.env.json if it
+      // exists, else falls back to the website's Vercel env — see that
+      // script for both. Without either, sign-in/out is simply skipped
+      // rather than failing.
       const testEmail = String.fromEnvironment('MEHFIL_TEST_EMAIL');
       const testPassword = String.fromEnvironment('MEHFIL_TEST_PASSWORD');
       if (testEmail.isNotEmpty && testPassword.isNotEmpty) {
