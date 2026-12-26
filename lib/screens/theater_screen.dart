@@ -215,6 +215,14 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Theater is a full-screen takeover with its OWN sound, pushed as a route
+    // on top of whatever's showing — including Spotlight, which keeps its
+    // active reel "active" the whole time (tab index doesn't change for a
+    // pushed route). Same shared flag the corner ad's modal uses; deferred a
+    // frame since this runs mid-build of the pushed route.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) adsService.backgroundVideoSuspended = true;
+    });
     _currentId = _mediaKey(_c.current);
     // THE VIDEO IS A SECOND WAY TO PLAY, AND IT HAD NO BLOCK GUARD. Every
     // refusal lived on the audio engine (playableNow, playAt, play), so a
@@ -659,6 +667,11 @@ class _TheaterScreenState extends State<TheaterScreen> with WidgetsBindingObserv
       _video?.dispose();
     }
     _trackSub?.cancel();
+    // Same reason as initState's postFrameCallback: a pop tears this down with
+    // the tree locked, and notifyListeners during that throws.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      adsService.backgroundVideoSuspended = false;
+    });
     super.dispose();
   }
 

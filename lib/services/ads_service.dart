@@ -69,11 +69,12 @@ class AdsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// True while the corner reel's fullscreen modal (its own sound) is open.
-  /// Spotlight's active reel reads this to pause itself for as long as the
-  /// modal is up — both are `mixWithOthers: true` (neither takes Android audio
-  /// focus, so the feed can pause/restore the SONG itself), which means
-  /// nothing silences one for the other on its own; this is the one place that
+  /// True while another surface with its OWN sound is covering Spotlight: the
+  /// corner reel's fullscreen modal, or Theater (pushed on top, tab index
+  /// unchanged). Spotlight's active reel reads this to pause itself for as
+  /// long as either is up — all are `mixWithOthers: true` (none takes Android
+  /// audio focus, so the feed can pause/restore the SONG itself), which means
+  /// nothing silences one for another on its own; this is the one place that
   /// does. Session state, not persisted — same as the fields above.
   bool _backgroundVideoSuspended = false;
   bool get backgroundVideoSuspended => _backgroundVideoSuspended;
