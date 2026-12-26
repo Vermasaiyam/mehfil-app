@@ -286,6 +286,41 @@ void main() {
       expect(find.byType(AdCreative), findsNothing);
     });
 
+    testWidgets(
+        'opening the corner reel fullscreen suspends Spotlight; closing it resumes',
+        (tester) async {
+      final ads = _Ads(_on({'corner': {'enabled': true}}));
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AdsService>.value(
+          value: ads,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: Stack(children: [AdCornerReel(bottomInset: 140)]),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(ads.backgroundVideoSuspended, isFalse);
+
+      // Tapping the corner card opens its fullscreen modal (format: 'corner'),
+      // which has its own sound — Spotlight's active reel must pause for as
+      // long as it's up, or both play audio in parallel.
+      await tester.tap(find.byType(AdCreative).first);
+      await tester.pump();
+      await tester.pump();
+      expect(ads.backgroundVideoSuspended, isTrue);
+
+      // Two ✕ now exist — the corner card's own, and the fullscreen modal's
+      // on top of it; the modal's is the one that was added last.
+      await tester.tap(find.byTooltip('Close').last);
+      await tester.pump();
+      expect(ads.backgroundVideoSuspended, isFalse);
+    });
+
     testWidgets('the reel can be dragged, but never out of sight',
         (tester) async {
       final ads = _Ads(_on({'corner': {'enabled': true}}));

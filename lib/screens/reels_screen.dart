@@ -155,8 +155,9 @@ class _ReelsTabState extends State<ReelsTab> with WidgetsBindingObserver {
             itemBuilder: (_, i) => _Reel(
               item: items[i % items.length],
               // Only the reel on screen, only while this tab is the one being
-              // looked at, only while the app is in front.
-              active: i == _index && widget.active && _resumed,
+              // looked at, only while the app is in front, and only while the
+              // corner ad's fullscreen modal (its own sound) isn't up too.
+              active: i == _index && widget.active && _resumed && !ads.backgroundVideoSuspended,
               muted: _muted ?? false,
               onToggleMute: _toggleMute,
               label: reels.label,

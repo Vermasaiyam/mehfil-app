@@ -892,11 +892,29 @@ class _AdModalState extends State<_AdModal> {
         if (mounted) setState(() => _closable = true);
       });
     }
+    // Corner has its OWN sound and opens on top of pages that can already have
+    // one playing without touching the song — Spotlight's reel. Deferred a
+    // frame: showDialog mounts this while an ancestor (AdsService's own
+    // provider) is still building, and notifyListeners during that build
+    // throws ("setState() called during build").
+    if (widget.format == 'corner') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.ads.backgroundVideoSuspended = true;
+      });
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    // Same reason as initState's postFrameCallback: Navigator.pop tears this
+    // down with the tree locked, and notifyListeners during that throws.
+    if (widget.format == 'corner') {
+      final ads = widget.ads;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ads.backgroundVideoSuspended = false;
+      });
+    }
     super.dispose();
   }
 
