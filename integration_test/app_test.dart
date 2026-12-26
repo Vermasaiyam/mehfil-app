@@ -65,10 +65,19 @@ void main() {
           reason: 'Library should default to the Playlists tab');
 
       // ── AUTH: email+password test account ───────────────────────────────
-      await _signIn($, email: 'REDACTED_TEST_EMAIL', password: 'REDACTED_TEST_PASSWORD');
+      // Never hardcoded — this file can end up somewhere public. Pass a real
+      // test account's credentials at run time instead:
+      //   patrol test --dart-define=MEHFIL_TEST_EMAIL=... \
+      //               --dart-define=MEHFIL_TEST_PASSWORD=...
+      // Without them, sign-in/out is simply skipped rather than failing.
+      const testEmail = String.fromEnvironment('MEHFIL_TEST_EMAIL');
+      const testPassword = String.fromEnvironment('MEHFIL_TEST_PASSWORD');
+      if (testEmail.isNotEmpty && testPassword.isNotEmpty) {
+        await _signIn($, email: testEmail, password: testPassword);
 
-      // ── SIGN OUT ────────────────────────────────────────────────────────
-      await _signOut($);
+        // ── SIGN OUT ──────────────────────────────────────────────────────
+        await _signOut($);
+      }
     },
   );
 
