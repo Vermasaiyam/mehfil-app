@@ -3,12 +3,26 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../models/track.dart';
 import '../services/debug_log.dart';
 import '../services/report_service.dart';
 import '../state/player_controller.dart';
 import '../theme.dart';
 import '../widgets/sheet_frame.dart';
 import '../nav.dart';
+
+/// The song NAME a report should carry — '' for a general (app-level) report
+/// even when one is playing (naming it would send whoever reads this chasing
+/// a song that has nothing to do with the fault), '' with nothing playing,
+/// else title, artist and videoId. Pure: the one bit of `_send` worth a test
+/// on its own, without a `BuildContext`/Firestore/`PackageInfo` in the way.
+String reportSongName({required bool general, required Track? current}) {
+  if (general || current == null) return '';
+  final t = current;
+  return '${t.title}'
+      '${(t.artist?.isNotEmpty ?? false) ? ' — ${t.artist}' : ''}'
+      '${t.videoId != null ? ' (${t.videoId})' : ''}';
+}
 
 /// "Something is wrong with this song" in one tap.
 ///
@@ -55,15 +69,13 @@ class _ReportSheetState extends State<_ReportSheet> {
     final nav = Navigator.of(context);
     // Read from the context BEFORE any await — after one it may be gone.
     final media = MediaQuery.maybeOf(context);
-    // A general report carries no song even when one is playing: naming it
-    // would send whoever reads this chasing a song that has nothing to do with
-    // the fault.
-    final t = widget.general ? null : c.current;
-    final song = t == null
-        ? ''
-        : '${t.title}'
-            '${(t.artist?.isNotEmpty ?? false) ? ' — ${t.artist}' : ''}'
-            '${t.videoId != null ? ' (${t.videoId})' : ''}';
+    // The technical flags below (missing/audioUnplayable/…) don't identify a
+    // song, so they stay real even on a general report — zeroing them too (by
+    // reading `current` as null) only threw away evidence a general report
+    // needed just as much as a song report does. Only the song's NAME
+    // (reportSongName) is blanked for a general one.
+    final t = c.current;
+    final song = reportSongName(general: widget.general, current: t);
 
     var version = '';
     try {
