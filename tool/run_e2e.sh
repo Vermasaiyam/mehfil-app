@@ -22,12 +22,12 @@ WEB_DIR="../mehfil"
 
 if [ -f "$ENV_FILE" ]; then
   echo "run_e2e: using $ENV_FILE"
-  exec patrol test --dart-define-from-file="$ENV_FILE"
+  exec patrol test --dart-define-from-file="$ENV_FILE" "$@"
 fi
 
 if [ ! -d "$WEB_DIR" ]; then
   echo "run_e2e: no $ENV_FILE and no sibling website repo at $WEB_DIR — running with sign-in skipped."
-  exec patrol test
+  exec patrol test "$@"
 fi
 
 echo "run_e2e: no $ENV_FILE — pulling MEHFIL_TEST_EMAIL/MEHFIL_TEST_PASSWORD from the website's Vercel env."
@@ -39,9 +39,9 @@ if [ -n "${VERCEL_TOKEN:-}" ]; then
   TOKEN_ARG=(--token "$VERCEL_TOKEN")
 fi
 
-if ! npx --yes vercel env pull "$TMP_DIR/.env.vercel" --yes --cwd "$WEB_DIR" "${TOKEN_ARG[@]}" >/dev/null 2>&1; then
+if ! npx --yes vercel env pull "$TMP_DIR/.env.vercel" --yes --cwd "$WEB_DIR" "${TOKEN_ARG[@]+"${TOKEN_ARG[@]}"}" </dev/null >/dev/null 2>&1; then
   echo "run_e2e: vercel env pull failed (not logged in? run 'npx vercel login' once, or set VERCEL_TOKEN) — running with sign-in skipped."
-  exec patrol test
+  exec patrol test "$@"
 fi
 
 PULLED_EMAIL="$(grep '^MEHFIL_TEST_EMAIL=' "$TMP_DIR/.env.vercel" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')"
@@ -49,11 +49,11 @@ PULLED_PASSWORD="$(grep '^MEHFIL_TEST_PASSWORD=' "$TMP_DIR/.env.vercel" 2>/dev/n
 
 if [ -z "$PULLED_EMAIL" ] || [ -z "$PULLED_PASSWORD" ]; then
   echo "run_e2e: MEHFIL_TEST_EMAIL/MEHFIL_TEST_PASSWORD not set on Vercel either — running with sign-in skipped."
-  exec patrol test
+  exec patrol test "$@"
 fi
 
 PULLED_JSON="$TMP_DIR/test.env.json"
 printf '{"MEHFIL_TEST_EMAIL": "%s", "MEHFIL_TEST_PASSWORD": "%s"}\n' \
   "$PULLED_EMAIL" "$PULLED_PASSWORD" > "$PULLED_JSON"
 
-exec patrol test --dart-define-from-file="$PULLED_JSON"
+exec patrol test --dart-define-from-file="$PULLED_JSON" "$@"

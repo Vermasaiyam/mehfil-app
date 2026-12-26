@@ -264,10 +264,7 @@ Future<void> _reachHome(PatrolIntegrationTester $) async {
   // below are safety nets with SHORT timeouts, not the 30s waits they were when
   // onboarding could still race the pref seed.
 
-  // Any stray native permission dialog (belt-and-braces — gated app-side now).
-  try {
-    await $.native.tap(Selector(text: 'Allow'));
-  } catch (_) {/* no dialog */}
+  await _dismissStrayOverlays($);
 
   // If onboarding somehow shows (a lost pref race), Skip it — but don't wait on
   // it: it's expected absent, so a quick existence check, not a long timeout.
@@ -291,12 +288,65 @@ Future<void> _reachHome(PatrolIntegrationTester $) async {
   await $('Search').waitUntilVisible(timeout: const Duration(seconds: 40));
 }
 
+/// Clears any stray system/app overlay that can block every tap beneath it.
+/// Unlike the rest of _reachHome's dismiss sweep (which runs once, early),
+/// these can appear well into the test, at unpredictable points, so every
+/// caller that is about to rely on a tap landing (not just _reachHome) should
+/// run this first:
+///  - Android's one-time "16 KB page size" compatibility warning (newer
+///    emulators only, unrelated to this app — several plugins' native libs
+///    aren't 16 KB-aligned yet) — native, "OK".
+///  - the notification-permission ask, which fires the first time a
+///    foreground/MediaStyle notification is actually posted (i.e. once
+///    something plays), not at cold start — native, "Allow".
+///  - the in-app "Save your music" sign-in nudge, timed off auth-ready
+///    settling rather than launch — Flutter-level, "Not now".
+/// Native dialogs are outside the Flutter widget tree, so only $.native can
+/// see them; a missing dialog throws, which is expected and ignored.
+Future<void> _dismissStrayOverlays(PatrolIntegrationTester $) async {
+  for (final label in ['OK', 'Allow']) {
+    try {
+      await $.native.tap(Selector(text: label));
+      await _pump($, seconds: 1);
+    } catch (_) {/* no such dialog */}
+  }
+  if ($('Not now').exists) {
+    await $('Not now').first.tap();
+    await _pump($, seconds: 1);
+  }
+}
+
+/// Waits for [field] to become hit-testable, clearing a stray overlay that
+/// pops up WHILE waiting — not just before. A single dismiss sweep before the
+/// wait isn't enough: the notification-permission ask fires the first time a
+/// notification is actually posted, which can land mid-wait, not only before
+/// it starts.
+Future<void> _waitClearingOverlays(
+    PatrolIntegrationTester $, PatrolFinder field, Duration timeout) async {
+  final deadline = DateTime.now().add(timeout);
+  while (true) {
+    try {
+      await field.waitUntilVisible(timeout: const Duration(seconds: 5));
+      return;
+    } catch (_) {
+      if (DateTime.now().isAfter(deadline)) rethrow;
+      await _dismissStrayOverlays($);
+    }
+  }
+}
+
 Future<void> _search(PatrolIntegrationTester $, String query) async {
-  // Go to the Search tab, type the keyword, submit with the keyboard 'go' action
-  // (the bar's onSubmitted opens the results sheet).
-  await _tapText($, 'Search');
+  // Go to the Search tab via its NavigationDestination, not _tapText('Search'):
+  // the Search tab itself has its own page header reading "Search" too, and
+  // since every tab is kept alive in the PageView, that header already exists
+  // in the tree (just offstage) before this tab is ever opened — `.first` on
+  // plain text finds that inert header, not the nav bar button, and the page
+  // never switches. The icon is unique to the nav bar destination.
+  await $(NavigationDestination).containing(Icons.search_outlined).first.tap();
+  await $.tester.pump(const Duration(seconds: 1));
+  await _dismissStrayOverlays($);
   final field = $(TextField);
-  await field.waitUntilVisible(timeout: const Duration(seconds: 15));
+  await _waitClearingOverlays($, field, const Duration(seconds: 40));
   await field.first.enterText(query);
   await $.tester.pump(const Duration(seconds: 1));
   await $.tester.testTextInput.receiveAction(TextInputAction.go);
