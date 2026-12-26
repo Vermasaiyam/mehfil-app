@@ -550,18 +550,27 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// YouTube matches for a plain search term, for the "pick which song" list.
+  /// Empty on any failure (rate-limited/unreachable), like every other search
+  /// here — uncaught, this left the results sheet stuck on its loading state
+  /// forever with nothing shown, since this is always the LAST call awaited
+  /// (search_results_sheet.dart only sets _results after it returns).
   Future<List<Track>> searchYouTube(String query) async {
     if (!online || query.trim().isEmpty) return const [];
-    // De-duplicate by song name too, so the YouTube fallback doesn't fill the
-    // results/queue with the same title as several uploads (see songTitleKey).
-    final seen = <String>{};
-    final out = <Track>[];
-    for (final t in await _resolver.searchResults(query)) {
-      final key = songTitleKey(t.title);
-      if (key.isEmpty || !seen.add(key)) continue;
-      out.add(t);
+    try {
+      // De-duplicate by song name too, so the YouTube fallback doesn't fill the
+      // results/queue with the same title as several uploads (see songTitleKey).
+      final seen = <String>{};
+      final out = <Track>[];
+      for (final t in await _resolver.searchResults(query)) {
+        final key = songTitleKey(t.title);
+        if (key.isEmpty || !seen.add(key)) continue;
+        out.add(t);
+      }
+      return out;
+    } catch (e) {
+      mlog('search', 'youtube failed q="$query": $e');
+      return const [];
     }
-    return out;
   }
 
   /// Fast search over JioSaavn (one JSON call) — far quicker than the YouTube

@@ -349,9 +349,13 @@ class JioSaavnService {
       final res = await http
           .get(Uri.parse('$_searchList${Uri.encodeQueryComponent(q)}'))
           .timeout(const Duration(seconds: 6));
-      if (res.statusCode != 200) return const [];
+      if (res.statusCode != 200) {
+        mlog('jiosaavn', 'search HTTP ${res.statusCode} q="$q"');
+        return const [];
+      }
       return parseSearchResults(jsonDecode(res.body));
-    } catch (_) {
+    } catch (e) {
+      mlog('jiosaavn', 'search failed q="$q": $e');
       return const [];
     }
   }
