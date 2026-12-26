@@ -29,6 +29,8 @@ import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mehfil_app/main.dart' as app;
+import 'package:mehfil_app/screens/player_screen.dart';
+import 'package:mehfil_app/widgets/song_menu.dart';
 
 void main() {
   // ── 1. FULL JOURNEY ────────────────────────────────────────────────────────
@@ -195,9 +197,12 @@ Future<void> _expectPlaying(PatrolIntegrationTester $) async {
       reason: 'position should advance past 0:00 — a real song is playing');
 }
 
-/// Tap Next on the player (skip_next control).
+/// Tap Next on the player (skip_next control). Scoped to PlayerScreen, like
+/// _toggleLike — this icon is also on lyrics/theater screens kept alive
+/// offstage, and an unscoped finder can match one of those instead of the
+/// one actually on-screen.
 Future<void> _next(PatrolIntegrationTester $) async {
-  final f = $(Icons.skip_next_rounded);
+  final f = $(PlayerScreen).$(Icons.skip_next_rounded);
   if (f.exists) {
     await f.first.tap();
     await $.tester.pump(const Duration(seconds: 2));
@@ -206,7 +211,7 @@ Future<void> _next(PatrolIntegrationTester $) async {
 
 /// Tap Previous on the player (skip_previous control).
 Future<void> _prev(PatrolIntegrationTester $) async {
-  final f = $(Icons.skip_previous_rounded);
+  final f = $(PlayerScreen).$(Icons.skip_previous_rounded);
   if (f.exists) {
     await f.first.tap();
     await $.tester.pump(const Duration(seconds: 2));
@@ -354,9 +359,10 @@ Future<void> _search(PatrolIntegrationTester $, String query) async {
 }
 
 Future<void> _tapFirstResult(PatrolIntegrationTester $) async {
-  // Each result row (search_results_sheet) is an InkWell with a trailing
-  // play-arrow — target those so we don't tap a station-grid tile.
-  final row = $(InkWell).containing(Icons.play_arrow_rounded);
+  // Each result row (search_results_sheet._ResultRow) is an InkWell wrapping
+  // a SongMenu — target those so we don't tap a station-grid tile. (There is
+  // no play-arrow icon on the row itself; tapping anywhere on it plays it.)
+  final row = $(InkWell).containing(SongMenu);
   await row.waitUntilVisible(timeout: const Duration(seconds: 25));
   await row.first.tap();
   await _pump($, seconds: 6);
@@ -376,11 +382,16 @@ Future<void> _expectPlayerOpenAndPlaying(PatrolIntegrationTester $) async {
 }
 
 Future<void> _toggleLike(PatrolIntegrationTester $) async {
-  final outline = $(Icons.favorite_border_rounded);
+  // Scoped to PlayerScreen: favorite_border_rounded also appears on every
+  // SongMenu/song_tile kept alive offstage elsewhere (e.g. the Search tab's
+  // PageView), and an unscoped finder can match one of those instead of the
+  // one actually on-screen, which is "visible" in the tree but not
+  // hit-testable, so the tap times out.
+  final outline = $(PlayerScreen).$(Icons.favorite_border_rounded);
   if (outline.exists) {
     await outline.first.tap();
     await $.tester.pump(const Duration(seconds: 1));
-    expect($(Icons.favorite_rounded).exists, true,
+    expect($(PlayerScreen).$(Icons.favorite_rounded).exists, true,
         reason: 'heart should fill after liking');
   }
 }
