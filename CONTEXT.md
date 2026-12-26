@@ -113,6 +113,10 @@ its Firebase project.
   open/resume after a target hour — not a timer) keeps free-tier reads/writes low.
 - Merge logic is the data-loss-risk path, so it's unit-tested:
   `test/sync_merge_test.dart`.
+- **Sign-in nudge** (`main_shell.dart`'s first-run flow, `login_prompt.dart`):
+  shown to a guest after the taste wizard, on a cold start. Backs off on a
+  pass the same way the review ask does — 1, 3, 7, 14, then every 30 days —
+  instead of re-asking on every single cold start. Stops once signed in.
 
 ## Theater (Watch video), honestly
 

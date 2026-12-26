@@ -45,6 +45,7 @@ import 'search_results_sheet.dart';
 import 'settings_sheet.dart';
 import 'feedback_sheet.dart';
 import '../services/review_prompt.dart';
+import '../services/login_prompt.dart';
 import 'auth_sheet.dart';
 import 'onboarding_screen.dart';
 import 'songs_sections.dart';
@@ -237,14 +238,17 @@ class _MainShellState extends State<MainShell> {
       }
     }
     if (!mounted) return;
-    // Sign-in nudge on EVERY cold start for a guest — the app was opened fresh
-    // (this flow runs once per cold launch via _onAuthReady, never on a
-    // resume-from-background), so a guest is asked to sign in each time. A
-    // signed-in listener is never nagged, and _onAuthReady already waited for the
-    // session restore to settle so a returning account isn't asked in the flash
-    // before it loads. For a brand-new guest it lands AFTER the taste wizard above
-    // (they never stack). `shownWizard` is unused now the wizard no longer gates it.
-    if (authService.user == null) {
+    // Sign-in nudge for a guest — the app was opened fresh (this flow runs once
+    // per cold launch via _onAuthReady, never on a resume-from-background), so
+    // a guest CAN be asked again each cold start, but LoginPrompt.claim() backs
+    // that off the same way the review ask does (ask, then wait a day, then
+    // longer) instead of asking every single time forever. A signed-in listener
+    // is never nagged, and _onAuthReady already waited for the session restore
+    // to settle so a returning account isn't asked in the flash before it loads.
+    // For a brand-new guest it lands AFTER the taste wizard above (they never
+    // stack). `shownWizard` is unused now the wizard no longer gates it.
+    if (authService.user == null && await LoginPrompt().claim()) {
+      if (!mounted) return;
       settings.markLoginPromptSeen();
       if (await _askToSignIn() && mounted) await showAuthSheet(context);
       // Falls through to the tour rather than returning: first run reads
