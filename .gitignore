@@ -55,3 +55,7 @@ tool/accuracy/last.json
 
 # Patrol generates this from integration_test/ on each `patrol test` run.
 integration_test/test_bundle.dart
+
+# Real test-account credentials for the E2E sign-in step — never commit.
+# See integration_test/test.env.json.example.
+integration_test/test.env.json

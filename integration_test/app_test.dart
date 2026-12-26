@@ -65,11 +65,11 @@ void main() {
           reason: 'Library should default to the Playlists tab');
 
       // ── AUTH: email+password test account ───────────────────────────────
-      // Never hardcoded — this file can end up somewhere public. Pass a real
-      // test account's credentials at run time instead:
-      //   patrol test --dart-define=MEHFIL_TEST_EMAIL=... \
-      //               --dart-define=MEHFIL_TEST_PASSWORD=...
-      // Without them, sign-in/out is simply skipped rather than failing.
+      // Never hardcoded — this file can end up somewhere public. Copy
+      // integration_test/test.env.json.example to test.env.json (gitignored),
+      // fill in a real test account, then:
+      //   patrol test --dart-define-from-file=integration_test/test.env.json
+      // Without it, sign-in/out is simply skipped rather than failing.
       const testEmail = String.fromEnvironment('MEHFIL_TEST_EMAIL');
       const testPassword = String.fromEnvironment('MEHFIL_TEST_PASSWORD');
       if (testEmail.isNotEmpty && testPassword.isNotEmpty) {
