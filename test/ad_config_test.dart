@@ -55,6 +55,32 @@ void main() {
     expect(AdItem.parse('nope'), isNull);
   });
 
+  test('fallback links: https only, capped at 5, in order after the primary', () {
+    final many = List.generate(8, (i) => 'https://cdn.example.com/$i.mp4');
+    final item = AdItem.parse({
+      'kind': 'video',
+      'url': 'https://cdn.example.com/0main.mp4',
+      'fallbackUrls': many,
+    })!;
+    expect(item.fallbackUrls.length, kMaxFallbackUrls);
+    expect(item.fallbackUrls, many.take(kMaxFallbackUrls).toList());
+    expect(item.mediaCandidates,
+        ['https://cdn.example.com/0main.mp4', ...many.take(kMaxFallbackUrls)]);
+
+    // A bad one among good ones is dropped, not kept as a dead candidate.
+    final mixed = AdItem.parse({
+      'kind': 'image',
+      'url': 'https://cdn.example.com/a.png',
+      'fallbackUrls': ['javascript:x', 'https://cdn.example.com/b.png', ''],
+    })!;
+    expect(mixed.fallbackUrls, ['https://cdn.example.com/b.png']);
+
+    // None given: the primary is the only candidate.
+    final none = AdItem.parse({'kind': 'image', 'url': 'https://cdn.example.com/a.png'})!;
+    expect(none.fallbackUrls, isEmpty);
+    expect(none.mediaCandidates, ['https://cdn.example.com/a.png']);
+  });
+
   test('strings are clamped and lists are not capped', () {
     final long = 'x' * 500;
     final cfg = AdsConfig.parse({

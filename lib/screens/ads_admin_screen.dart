@@ -746,6 +746,63 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
         ),
       );
 
+  /// Backup links for the SAME picture/clip above — tried in order if it
+  /// (then each one before it) fails to load, up to [kMaxFallbackUrls].
+  Widget _fallbackLinksEditor(Map<String, dynamic> item) {
+    final links =
+        ((item['fallbackUrls'] as List?) ?? const []).map((e) => e.toString()).toList();
+    void set(List<String> next) => setState(() => item['fallbackUrls'] = next);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Backup links (tried in order if the one above fails)',
+              style: TextStyle(color: Cream.c400, fontSize: 12)),
+          for (var i = 0; i < links.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      key: ValueKey('fallback-$i-${links.length}'),
+                      initialValue: links[i],
+                      maxLength: kMaxAdString,
+                      style: const TextStyle(fontSize: 14),
+                      decoration: const InputDecoration(
+                        counterText: '',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) {
+                        final next = [...links];
+                        next[i] = v;
+                        set(next);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove backup link',
+                    onPressed: () {
+                      final next = [...links]..removeAt(i);
+                      set(next);
+                    },
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          if (links.length < kMaxFallbackUrls)
+            TextButton(
+              onPressed: () => set([...links, '']),
+              child: Text('+ Add a backup link (${links.length}/$kMaxFallbackUrls)'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _itemsEditor(String section, {bool audio = false}) {
     final items = _items(section);
     return Column(
@@ -1070,6 +1127,7 @@ class _AdsAdminScreenState extends State<AdsAdminScreen> {
                 value: (item['url'] ?? '').toString(),
                 onChanged: (v) => setState(() => item['url'] = v),
               ),
+            if (kind != 'builtin') _fallbackLinksEditor(item),
             _text(
               label: 'Title',
               value: (item['title'] ?? '').toString(),

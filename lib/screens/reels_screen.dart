@@ -211,6 +211,12 @@ class _ReelState extends State<_Reel> {
   bool _buffering = false;
   bool _retryQueued = false;
 
+  /// The primary URL, then each fallback in order — one dead host never takes
+  /// the reel with it. Which candidate is on screen now; a fresh item (swiped
+  /// to a new reel) always starts over at 0.
+  int _srcIdx = 0;
+  List<String> get _candidates => widget.item.mediaCandidates;
+
   @override
   void initState() {
     super.initState();
@@ -227,6 +233,7 @@ class _ReelState extends State<_Reel> {
       _heldPaused = false;
       _failed = false;
       _offline = false;
+      _srcIdx = 0;
       _load();
     }
     if (!old.active && widget.active) _heldPaused = false;
@@ -241,7 +248,7 @@ class _ReelState extends State<_Reel> {
   }
 
   Future<void> _load() async {
-    if (!widget.item.isVideo || widget.item.url.isEmpty) return;
+    if (!widget.item.isVideo || _srcIdx >= _candidates.length) return;
     final net = context.read<NetworkQualityService>();
     // OFFLINE: do not even try. A request that cannot succeed only leaves a
     // spinner that never ends; say so, and the build below retries on its own
@@ -266,7 +273,7 @@ class _ReelState extends State<_Reel> {
     }
     if (!mounted) return;
     final c = VideoPlayerController.networkUrl(
-        Uri.parse(reelMediaUrl(widget.item.url, video: true, lite: lite)),
+        Uri.parse(reelMediaUrl(_candidates[_srcIdx], video: true, lite: lite)),
         // The feed pauses and restores the song itself; it must not also grab
         // audio focus, which paused the song even while the reels were muted.
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
@@ -281,15 +288,19 @@ class _ReelState extends State<_Reel> {
       // otherwise leave the spinner up for good.
       await c.initialize().timeout(const Duration(seconds: 25));
     } catch (_) {
-      // A clip that will not load says so, with a way to try again, instead of
-      // a black rectangle the listener cannot tell from a broken app.
       if (mounted && _video == c) {
         c.removeListener(_onVideo);
         unawaited(c.dispose());
-        setState(() {
-          _video = null;
-          _failed = true;
-        });
+        _video = null;
+        if (_srcIdx + 1 < _candidates.length) {
+          // This host failed — try the next one before giving up.
+          setState(() => _srcIdx++);
+          unawaited(_load());
+        } else {
+          // Every candidate failed: say so, with a way to try again, instead
+          // of a black rectangle the listener cannot tell from a broken app.
+          setState(() => _failed = true);
+        }
       }
       return;
     }
@@ -326,6 +337,7 @@ class _ReelState extends State<_Reel> {
       _failed = false;
       _offline = false;
       _buffering = false;
+      _srcIdx = 0;
     });
     _load();
   }
@@ -403,15 +415,25 @@ class _ReelState extends State<_Reel> {
                 child: VideoPlayer(c),
               ),
             )
-          else if (item.isImage)
+          else if (item.isImage && _srcIdx < _candidates.length)
             CachedNetworkImage(
-              imageUrl: reelMediaUrl(item.url,
+              key: ValueKey(_srcIdx),
+              imageUrl: reelMediaUrl(_candidates[_srcIdx],
                   video: false,
                   lite: context.read<NetworkQualityService>().quality != NetworkQuality.good),
               memCacheWidth: 1080,
               fit: BoxFit.cover,
               placeholder: (_, __) => const ColoredBox(color: Colors.black),
-              errorWidget: (_, __, ___) => const _Backdrop(),
+              errorWidget: (_, __, ___) {
+                // This host failed — try the next one before giving up.
+                if (_srcIdx + 1 < _candidates.length) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) setState(() => _srcIdx++);
+                  });
+                  return const ColoredBox(color: Colors.black);
+                }
+                return const _Backdrop();
+              },
             )
           else if (_failed || _offline)
             const _Backdrop()

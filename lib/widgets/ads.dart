@@ -91,6 +91,10 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
   Timer? _slowTimer;
   bool _pausedMusic = false;
 
+  /// The primary URL, then each fallback in order — one dead host falls
+  /// through to the next rather than sitting on the house card.
+  int _srcIdx = 0;
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +107,7 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     if (old.item.url != widget.item.url || old.item.kind != widget.item.kind) {
       _disposeVideo();
+      _srcIdx = 0;
       _loadVideo();
     }
   }
@@ -123,10 +128,11 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
   }
 
   void _loadVideo() {
-    if (!widget.item.isVideo || widget.item.url.isEmpty) return;
+    final candidates = widget.item.mediaCandidates;
+    if (!widget.item.isVideo || _srcIdx >= candidates.length) return;
     // mixWithOthers: a muted ad must not take audio focus — play() on cover or
     // uncover (opening or closing the full player) paused the song.
-    final c = VideoPlayerController.networkUrl(Uri.parse(widget.item.url),
+    final c = VideoPlayerController.networkUrl(Uri.parse(candidates[_srcIdx]),
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
     _video = c;
     _slow = false;
@@ -150,8 +156,15 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
       _syncVideo();
       setState(() {});
     }).catchError((_) {
-      // A broken clip falls back to the house card rather than a black box.
-      if (mounted && _video == c) setState(() => _video = null);
+      if (!mounted || _video != c) return;
+      if (_srcIdx + 1 < candidates.length) {
+        // This host failed — try the next one before falling back to the card.
+        setState(() => _srcIdx++);
+        _loadVideo();
+      } else {
+        // Every candidate failed: the house card rather than a black box.
+        setState(() => _video = null);
+      }
     });
   }
 
@@ -306,11 +319,24 @@ class _AdCreativeState extends State<AdCreative> with WidgetsBindingObserver {
   Widget _media() {
     final item = widget.item;
     if (item.isImage) {
+      final candidates = item.mediaCandidates;
+      if (_srcIdx >= candidates.length) {
+        return _HouseCard(item: kHouseAds.first, compact: widget.compact);
+      }
       return CachedNetworkImage(
-        imageUrl: item.url,
+        key: ValueKey(_srcIdx),
+        imageUrl: candidates[_srcIdx],
         fit: BoxFit.cover,
-        errorWidget: (_, __, ___) =>
-            _HouseCard(item: kHouseAds.first, compact: widget.compact),
+        errorWidget: (_, __, ___) {
+          // This host failed — try the next one before falling back to the card.
+          if (_srcIdx + 1 < candidates.length) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => _srcIdx++);
+            });
+            return Container(color: AppInk.c700);
+          }
+          return _HouseCard(item: kHouseAds.first, compact: widget.compact);
+        },
         placeholder: (_, __) => Container(color: AppInk.c700),
       );
     }

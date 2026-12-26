@@ -24,10 +24,15 @@ const int kMaxAdString = 300;
 
 const String kDefaultAdLink = 'https://nirmaan.ai';
 
+/// Backup URLs per creative — beyond the primary [AdItem.url]. Twin of the
+/// website's `MAX_FALLBACK_URLS`.
+const int kMaxFallbackUrls = 5;
+
 class AdItem {
   const AdItem({
     this.kind = AdKind.builtin,
     this.url = '',
+    this.fallbackUrls = const [],
     this.title = '',
     this.subtitle = '',
     this.cta = '',
@@ -43,6 +48,13 @@ class AdItem {
 
   /// Image/video URL. Empty for a built-in card.
   final String url;
+
+  /// Backup URLs for the SAME picture/clip, tried in order when [url] (then
+  /// each one before it) fails to load — up to [kMaxFallbackUrls]. A second
+  /// host for a creative that must not go dark if one host is slow or down
+  /// (e.g. a Cloudinary original with a Google Drive copy behind it). Empty
+  /// when the admin added none.
+  final List<String> fallbackUrls;
   final String title;
   final String subtitle;
 
@@ -97,9 +109,17 @@ class AdItem {
     final url = kind == AdKind.builtin ? '' : safeMediaLink(raw['url']);
     // An image or video with no usable URL has nothing to show.
     if (kind != AdKind.builtin && url.isEmpty) return null;
+    final fallbackUrls = raw['fallbackUrls'] is List
+        ? (raw['fallbackUrls'] as List)
+            .map(safeMediaLink)
+            .where((u) => u.isNotEmpty)
+            .take(kMaxFallbackUrls)
+            .toList()
+        : const <String>[];
     return AdItem(
       kind: kind,
       url: url,
+      fallbackUrls: fallbackUrls,
       title: _str(raw['title']),
       subtitle: _str(raw['subtitle']),
       cta: _str(raw['cta']),
@@ -112,9 +132,15 @@ class AdItem {
     );
   }
 
+  /// [url], then each fallback, in the order to try them — the twin of the
+  /// website's `mediaCandidates`. Empty entries never make it this far (parsed).
+  List<String> get mediaCandidates =>
+      [url, ...fallbackUrls].where((u) => u.isNotEmpty).toList();
+
   Map<String, Object?> toMap() => {
         'kind': kind.name,
         if (url.isNotEmpty) 'url': url,
+        if (fallbackUrls.isNotEmpty) 'fallbackUrls': fallbackUrls,
         if (title.isNotEmpty) 'title': title,
         if (subtitle.isNotEmpty) 'subtitle': subtitle,
         if (cta.isNotEmpty) 'cta': cta,
