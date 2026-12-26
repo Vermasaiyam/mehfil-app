@@ -15,6 +15,7 @@ import 'interruptions.dart';
 import 'own_lists.dart';
 import 'audio_cache.dart';
 import 'debug_log.dart';
+import 'firebase_service.dart';
 import 'jiosaavn.dart';
 import 'resolver.dart';
 
@@ -1187,6 +1188,12 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
           await _startIfWanted();
           mlog('play', 'played from prewarm "${track.title}"');
           mlog('SWITCH', 'PREWARMED "${track.title}" straight off disk');
+          // 'play_source': cache / jiosaavn / youtube, fired once per real play at
+          // each of this function's success returns — not the restore/cue-only
+          // path above (play: false), which isn't a listen. Measures how much
+          // actual playback leans on the YouTube fallback vs JioSaavn's direct
+          // CDN, since nothing did before this.
+          FirebaseService.track('play_source', {'source': 'cache'});
           // These bytes were about to be swept. They are a whole song, already
           // downloaded and just listened to — keep them, under the cache's own
           // ceiling, and the next play of this song is a local file read.
@@ -1204,7 +1211,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       //    in the player, with none of YouTube's PO-token/IP-lock/rate-limit
       //    problems, and it needs only the song name (no videoId). Falls through
       //    to YouTube when the song isn't in JioSaavn's (Indian-heavy) catalogue.
-      if (await _playViaJioSaavn(track, token)) return;
+      if (await _playViaJioSaavn(track, token)) {
+        FirebaseService.track('play_source', {'source': 'jiosaavn'});
+        return;
+      }
 
       // ── YouTube fallback — now we need a videoId (search by name if needed) ──
       if (videoId == null) {
@@ -1262,6 +1272,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
         if (candidates.isNotEmpty) {
           if (await _tryCandidates(videoId, candidates, token)) {
             _directStreamOk = true;
+            FirebaseService.track('play_source', {'source': 'youtube'});
             return;
           }
           // The first client's ranked list already spans codecs; a SECOND client
@@ -1273,6 +1284,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
             if (token != _loadToken) return;
             if (more.isNotEmpty && await _tryCandidates(videoId, more, token)) {
               _directStreamOk = true;
+              FirebaseService.track('play_source', {'source': 'youtube'});
               return;
             }
           }
@@ -1288,7 +1300,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       //    starts almost at once instead of waiting for a whole file that
       //    googlevideo serves at ~playback speed (the "audio takes minutes while
       //    video is instant" report).
-      if (await _playViaProgressive(videoId, track, token)) return;
+      if (await _playViaProgressive(videoId, track, token)) {
+        FirebaseService.track('play_source', {'source': 'youtube'});
+        return;
+      }
       if (token != _loadToken) return;
 
       // Rate-limited by YouTube mid-ladder: step past this song (marked, not
@@ -1305,7 +1320,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       if (!canShowVideo) {
         // 5. Download the bytes with youtube_explode (its Dart HTTP works where
         //    the player's doesn't) and play the local file — and cache it.
-        if (await _playViaDownload(videoId, track, token)) return;
+        if (await _playViaDownload(videoId, track, token)) {
+          FirebaseService.track('play_source', {'source': 'youtube'});
+          return;
+        }
         if (token != _loadToken) return;
       }
       // Every fast audio path failed — hand off to video (or skip if none).
@@ -1890,6 +1908,7 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       _endLoading(token);
       if (onAudioNeedsVideo != null && onAudioNeedsVideo!(track)) {
         mlog('play', 'no audio → switching to video "${track.title}"');
+        FirebaseService.track('play_source', {'source': 'youtube'});
         return;
       }
       // Background: play the muxed file's sound through the audio engine (the
@@ -1897,7 +1916,10 @@ class MehfilAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler
       // muxed stream. Kept in place either way — plays as video once in front.
       mlog('play', 'no audio in background → try muxed audio, else skip "${track.title}"');
       unawaited(() async {
-        if (await _playMuxedInBackground(track, token)) return;
+        if (await _playMuxedInBackground(track, token)) {
+          FirebaseService.track('play_source', {'source': 'youtube'});
+          return;
+        }
         unawaited(_advance());
       }());
       return;
