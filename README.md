@@ -1,5 +1,9 @@
 # Mehfil — app
 
+**[⬇ Download the latest APK](https://github.com/Vermasaiyam/mehfil-releases/releases/latest)**
+— every real release lives in [mehfil-releases](https://github.com/Vermasaiyam/mehfil-releases),
+not this repo's own Releases tab (this repo only tags the source commit).
+
 A cross-platform music player (Flutter): paste any playlist or song link and it
 plays start to finish on one quiet screen — and, unlike the website, **keeps
 playing on phones with the screen off**, with full lock-screen, headset and
