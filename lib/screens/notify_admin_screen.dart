@@ -3,13 +3,16 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
 
 import 'package:flutter/services.dart';
 
 import '../config.dart';
 import '../page_links.dart';
 import '../models/broadcast.dart';
+import '../models/track.dart';
 import '../services/profanity.dart';
+import '../state/player_controller.dart';
 import '../theme.dart';
 
 /// ONE MESSAGE TO EVERYONE WHO HAS MEHFIL — written here, sent by the website.
@@ -41,6 +44,9 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
   final _country = TextEditingController();
   final _state = TextEditingController();
   final _city = TextEditingController();
+  final _linkArtist = TextEditingController();
+  final _linkSong = TextEditingController();
+  final _linkSongBy = TextEditingController();
   String _platform = 'all';
   String _account = 'all';
   bool _confirming = false;
@@ -49,7 +55,19 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
 
   @override
   void dispose() {
-    for (final c in [_title, _body, _image, _media, _link, _country, _state, _city]) {
+    for (final c in [
+      _title,
+      _body,
+      _image,
+      _media,
+      _link,
+      _country,
+      _state,
+      _city,
+      _linkArtist,
+      _linkSong,
+      _linkSongBy,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -159,7 +177,19 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
                 ? data['error'] as String
                 : message);
         if (ok) {
-          for (final c in [_title, _body, _image, _media, _link, _country, _state, _city]) {
+          for (final c in [
+            _title,
+            _body,
+            _image,
+            _media,
+            _link,
+            _country,
+            _state,
+            _city,
+            _linkArtist,
+            _linkSong,
+            _linkSongBy,
+          ]) {
             c.clear();
           }
           _platform = 'all';
@@ -215,6 +245,7 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
             _field(_link, 'Link (https, optional)', kMaxBroadcastUrl,
                 help: 'Where a tap goes. Leave it empty and a tap just opens '
                     'Mehfil with the message.'),
+            _linkPicker(),
             _pageLinks(),
             const SizedBox(height: 8),
             const Text('Who gets it',
@@ -333,6 +364,64 @@ class _NotifyAdminScreenState extends State<NotifyAdminScreen> {
                 },
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// Builds the Link field FOR you, in the exact shape the app and the
+  /// website already open on a tap — an artist's screen, or a song already
+  /// playing — instead of a hand-typed link silently falling back to the
+  /// plain message screen over a typo or the wrong query string.
+  Widget _linkPicker() {
+    final c = context.read<PlayerController>();
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Link to an artist or a song',
+            style: TextStyle(color: Cream.c200, fontSize: 14)),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _field(_linkArtist, 'Artist name', 120),
+              ),
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: FilledButton.tonal(
+                  onPressed: _linkArtist.text.trim().isEmpty
+                      ? null
+                      : () => setState(() =>
+                          _link.text = c.linkForArtist(_linkArtist.text.trim())),
+                  child: const Text('Use'),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _field(_linkSong, 'Song title', 200)),
+              const SizedBox(width: 8),
+              Expanded(child: _field(_linkSongBy, 'By (artist, optional)', 120)),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonal(
+              onPressed: _linkSong.text.trim().isEmpty
+                  ? null
+                  : () => setState(() => _link.text = c.linkForTrack(Track(
+                      title: _linkSong.text.trim(),
+                      artist: _linkSongBy.text.trim().isEmpty
+                          ? null
+                          : _linkSongBy.text.trim()))),
+              child: const Text('Use'),
+            ),
+          ),
         ],
       ),
     );
