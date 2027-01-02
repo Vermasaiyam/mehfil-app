@@ -330,6 +330,9 @@ Future<void> bootstrap() async {
     unawaited(adsService.init());
     authService.addListener(
         () => unawaited(adsService.refreshAdmin(authService.user?.uid)));
+    // New error/review reports page the admin, not just anyone: join/leave
+    // that topic the moment admin status is known or changes.
+    adsService.addListener(() => PushService.instance.setAdmin(adsService.isAdmin));
     // Integrity check runs in the background; the UI reads the result later and
     // only ever shows a dismissible notice.
     unawaited(SecurityService.check());

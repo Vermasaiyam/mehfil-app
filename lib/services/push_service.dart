@@ -94,6 +94,19 @@ class PushService {
 
   bool _started = false;
 
+  /// Set by main on every `AdsService.isAdmin` change — not read from here
+  /// directly, to avoid a circular import (main.dart holds the global
+  /// `adsService` and already imports this file for [instance]).
+  bool _admin = false;
+
+  /// An admin's device joins `admin_alerts` (new error/review reports); anyone
+  /// else's never does. Re-syncs the topic at once if this flips mid-session.
+  void setAdmin(bool admin) {
+    if (admin == _admin) return;
+    _admin = admin;
+    unawaited(syncTopics());
+  }
+
   /// Ask, subscribe, and listen. Safe to call more than once.
   Future<void> start() async {
     // Android only. On the web build this would pop the browser's permission
@@ -153,6 +166,7 @@ class PushService {
         'p_app',
         member ? 'u_member' : 'u_guest',
         ...?regionNotifier.value?.topics,
+        if (_admin) 'admin_alerts',
       };
       final prefs = await SharedPreferences.getInstance();
       final had = (prefs.getStringList(_topicsKey) ?? const <String>[]).toSet();
